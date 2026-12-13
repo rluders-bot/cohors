@@ -2,6 +2,10 @@
 title: State
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/state_machine/state.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `State` class represents an individual state within the `StateMachine`. It encapsulates specific behavior, such as movement, attacking, or idle actions, and provides hooks for lifecycle events like entering, updating, and exiting the state.
 
 ## **Class**

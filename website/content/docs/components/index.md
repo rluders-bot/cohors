@@ -3,6 +3,10 @@ title: Components
 description: Reusable capabilities attached to framework entities.
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 
 Components are modular pieces of functionality that can be attached to entities. They allow for extending entity behavior without creating tightly coupled, monolithic systems.
 

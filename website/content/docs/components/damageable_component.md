@@ -2,6 +2,10 @@
 title: DamageableComponent
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/combat/damageable_component.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `DamageableComponent` manages an entity's health, handling damage, healing, and destruction logic. It supports events to notify when the entity takes damage, is healed, or is destroyed. This component can be used for units, buildings, and other destructible entities.
 
 ## **Class**

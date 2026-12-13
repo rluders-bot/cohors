@@ -2,6 +2,10 @@
 title: QueueComponent
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/construction/queue_component.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `QueueComponent` stores a bounded list of items. It does not process
 production, instantiate queued scenes, or emit a production-complete signal.
 Production timing is not part of this component.

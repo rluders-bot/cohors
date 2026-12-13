@@ -2,6 +2,10 @@
 title: SelectableComponent
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/selection/selectable_component.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `SelectableComponent` adds selection functionality to entities, allowing them to be highlighted when selected and deselected when no longer part of the player’s active selection. This component uses a `Sprite3D` node for visual feedback and integrates with systems like `SelectionManager`.
 
 ## **Class**

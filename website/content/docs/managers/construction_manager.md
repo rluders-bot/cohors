@@ -2,6 +2,10 @@
 title: ConstructionManager
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/construction/construction_manager.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `ConstructionManager` processes queued `PackedScene` resources using its
 assigned `QueueComponent` and a production timer. It does not instantiate the
 scene automatically.

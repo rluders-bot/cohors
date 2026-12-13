@@ -2,6 +2,10 @@
 title: StateMachine
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/state_machine/state_machine.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `StateMachine` is a generic system for managing the state of an entity. It transitions between states, executes their behaviors, and coordinates lifecycle events like entering, updating, and exiting a state. This is used extensively for units and buildings to handle actions like moving, attacking, and collecting resources.
 
 ## **Class**

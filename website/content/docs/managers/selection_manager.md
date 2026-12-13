@@ -2,6 +2,10 @@
 title: SelectionManager
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/selection/selection_manager.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `SelectionManager` handles click and drag selection for its configured
 team. It places selected entities in the `team_<team>_selected` group used by
 the `CommandManager`.

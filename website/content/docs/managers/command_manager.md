@@ -2,6 +2,10 @@
 title: CommandManager
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/command/command_manager.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `CommandManager` resolves the current click target and routes commands to
 the selected team's group. Entity targets are classified as `follow` or
 `attack`; surface targets receive a `move` command.

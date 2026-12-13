@@ -2,6 +2,10 @@
 title: CollectableComponent
 ---
 
+> [!WARNING]
+> **Historical reference — not the current module layout.** The implementation now lives in [the feature-oriented addon source](https://github.com/rluders/cohors/blob/main/addons/rts_framework/features/resource/collectable_component.gd). Use the source as authoritative; see the [repository structure guide](https://github.com/rluders/cohors/blob/main/docs/STRUCTURE.md).
+
+
 The `CollectableComponent` manages its own resource amount and reports
 collection and depletion through signals. Its amount is separate from
 `ResourceEntity.resource_amount`; using this component does not update the
