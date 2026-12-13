@@ -32,7 +32,7 @@ Cohors is maintained as a monorepo with three workspaces:
 - **Demo:** the runnable consumer project and showcase content in [demo](demo).
 - **Website:** the Next.js/Fumadocs documentation site in [website](website), published at [rluders.github.io/cohors](https://rluders.github.io/cohors/).
 
-Internal engineering plans and contributor documentation live in [docs](docs); customer-facing documentation lives in [website/content/docs](website/content/docs). See [the repository structure guide](docs/STRUCTURE.md) for workspace boundaries and validation commands.
+Internal engineering plans and contributor documentation live in [docs](docs); customer-facing documentation lives in [website/content/docs](website/content/docs). See [the repository structure guide](docs/STRUCTURE.md) for the verified source tree, canonical-versus-historical documentation map, runtime baseline, workspace boundaries, and validation commands. The milestone execution plans under [docs/planning/execution](docs/planning/execution) are the source of truth for task scope and dependencies.
 
 ## Introduction
 
@@ -58,19 +58,19 @@ Entities are the primary building blocks of the game world. They represent units
 
 Components are modular pieces of functionality that can be attached to entities. They allow for extending entity behavior without creating tightly coupled, monolithic systems.
 
-[Read more](https://rluders.github.io/cohors/en/docs/components)
+[Read more](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features)
 
 ### State System
 
 The State System provides a flexible and reusable way to manage entity behavior. It uses a `StateMachine` to coordinate transitions between individual `State` instances.
 
-[Read more](https://rluders.github.io/cohors/en/docs/states)
+[Read more](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features/state_machine)
 
 ### Managers
 
 Managers are specialized systems that handle specific gameplay mechanics. They are responsible for coordinating interactions, such as unit selection and command issuance.
 
-[Read more](https://rluders.github.io/cohors/en/docs/managers)
+[Read more](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features)
 
 ## Key Features
 

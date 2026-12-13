@@ -4,7 +4,7 @@ description: The framework's base, unit, building, and resource entities.
 ---
 
 
-Entities are the primary building blocks of the game world. They represent units, buildings, resources, and other in-game objects. Each entity can be enhanced by attaching modular components.
+Entities are the primary building blocks of the game world. They represent units, buildings, resources, and other in-game objects. Each entity can be enhanced by attaching modular components. Component implementations are organized by feature rather than in a top-level components directory: selection lives in [features/selection](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features/selection), combat/damage in [features/combat](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features/combat), resource collection in [features/resource](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features/resource), and production queues in [features/construction](https://github.com/rluders/cohors/tree/main/addons/rts_framework/features/construction).
 
 - [BaseEntity](./base_entity.md): A generic class for all game entities.
 - [UnitEntity](./unit_entity.md): Represents movable units (e.g., soldiers, tanks).

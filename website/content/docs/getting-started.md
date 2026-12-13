@@ -47,4 +47,8 @@ For selection and commands to work, configure the corresponding input actions
 requirements in context.
 
 Continue with the [core systems](./core/index.md), [entities](./entities/index.md),
-[components](./components/index.md), and [managers](./managers/index.md) references.
+and [published feature guides](./features/vision/index.md). The former
+[components](./components/index.md), [managers](./managers/index.md), and
+[states](./states/index.md) routes are retained as historical references with
+deprecation notices; use the feature-oriented source paths linked from those
+pages when looking up implementation.

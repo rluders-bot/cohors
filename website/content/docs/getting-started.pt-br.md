@@ -27,8 +27,8 @@ pela [cena de demonstração](https://github.com/rluders/cohors/blob/main/demo/g
 2. Abra o projeto e aguarde o Godot carregar os scripts do addon, para que os
    tipos globais `class_name` fiquem disponíveis.
 3. Ative o plugin em **Projeto > Configurações do Projeto > Plugins**. O plugin
-   não registra tipos adicionais de nós no editor; os scripts do addon
-   disponibilizam as classes do framework.
+   atualmente não registra tipos adicionais de nós no editor; os scripts do
+   addon disponibilizam as classes do framework.
 4. Se usar os gerenciadores de seleção ou comandos, adicione o script
    `Raycaster` como singleton automático com o nome `Raycaster`. Esses
    gerenciadores o chamam como singleton global. A configuração está no
@@ -52,5 +52,8 @@ coloque um `SelectableComponent` como filho de `Components`
 esses requisitos em contexto.
 
 Continue pelas referências de [sistemas principais](./core/index.md),
-[entidades](./entities/index.md), [componentes](./components/index.md) e
-[gerenciadores](./managers/index.md).
+[entidades](./entities/index.md) e [guias de recursos publicados](./features/vision/index.md).
+As antigas rotas de [componentes](./components/index.md), [gerenciadores](./managers/index.md)
+e [estados](./states/index.md) permanecem como referências históricas com avisos
+de descontinuação; consulte os caminhos orientados a funcionalidades indicados
+nessas páginas para encontrar a implementação atual.
