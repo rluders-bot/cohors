@@ -1,0 +1,164 @@
+#pragma warning disable IDE1006 // Method names are snake_case so GDScript can call them.
+using System;
+using Godot;
+
+namespace RTSFramework.Spatial;
+
+/// <summary>
+/// GDScript facade over <see cref="SpatialHash"/> (C-10, M3-03). Positions are simulation-plane
+/// <c>Vector2</c>s (2D: x, y; 3D: x, z, as the spatial adapter's <c>get_sim_position</c>), IDs are packed
+/// <c>EntityId</c> ints. Bulk calls take and return packed arrays and cross the boundary once per batch
+/// (ADR-009).
+///
+/// Batch results are a Dictionary in compressed rows: <c>ids</c> (PackedInt64Array), <c>offsets</c>
+/// (PackedInt32Array, one more than the query count; query i is <c>ids[offsets[i]..offsets[i + 1])</c>),
+/// and <c>totals</c> (PackedInt32Array, matches before the <see cref="MaxResults"/> cap). A malformed
+/// batch returns <c>{"error": message}</c> and pushes an error.
+/// </summary>
+[GlobalClass]
+public partial class SpatialHashIndex : RefCounted
+{
+	private readonly SpatialHash _hash = new();
+	private int _lastTotal;
+
+	/// <summary>Cell edge in simulation units. Changing it rehashes every stored point.</summary>
+	[Export]
+	public float CellSize
+	{
+		get => _hash.CellSize;
+		set
+		{
+			if (float.IsFinite(value) && value > 0f)
+			{
+				_hash.SetCellSize(value);
+			}
+			else
+			{
+				GD.PushError($"SpatialHashIndex: cell size must be finite and > 0, got {value}");
+			}
+		}
+	}
+
+	/// <summary>Result cap per query: the nearest IDs are kept, <c>totals</c> reports the rest.</summary>
+	[Export]
+	public int MaxResults
+	{
+		get => _hash.MaxResults;
+		set
+		{
+			if (value >= 1)
+			{
+				_hash.MaxResults = value;
+			}
+			else
+			{
+				GD.PushError($"SpatialHashIndex: max results must be >= 1, got {value}");
+			}
+		}
+	}
+
+	/// <summary>The C# index, for C# callers.</summary>
+	public SpatialHash Hash => _hash;
+
+	public bool insert(long id, Vector2 position) => _hash.Insert(id, position.X, position.Y);
+
+	public bool update(long id, Vector2 position) => _hash.Update(id, position.X, position.Y);
+
+	public bool remove(long id) => _hash.Remove(id);
+
+	public bool has(long id) => _hash.Contains(id);
+
+	public void clear() => _hash.Clear();
+
+	public int get_count() => _hash.Count;
+
+	/// <summary>Inserts or moves every ID (upsert); returns how many were accepted. -1 if the lengths differ.</summary>
+	public int set_positions(long[] ids, Vector2[] positions)
+	{
+		if (ids.Length != positions.Length)
+		{
+			GD.PushError("SpatialHashIndex.set_positions: ids and positions must have the same length");
+			return -1;
+		}
+		var accepted = 0;
+		for (var i = 0; i < ids.Length; i++)
+		{
+			accepted += _hash.Set(ids[i], positions[i].X, positions[i].Y) ? 1 : 0;
+		}
+		return accepted;
+	}
+
+	/// <summary>Removes every listed ID; returns how many were stored.</summary>
+	public int remove_many(long[] ids)
+	{
+		var removed = 0;
+		foreach (var id in ids)
+		{
+			removed += _hash.Remove(id) ? 1 : 0;
+		}
+		return removed;
+	}
+
+	/// <summary>IDs within <paramref name="radius"/> (inclusive), nearest first; exclude_id 0 excludes nothing.</summary>
+	public long[] query_radius(Vector2 center, float radius, long exclude_id)
+	{
+		var output = new long[_hash.MaxResults];
+		_lastTotal = _hash.QueryRadius(center.X, center.Y, radius, exclude_id, output, out var written);
+		return written == output.Length ? output : output[..written];
+	}
+
+	/// <summary>Matches found by the last <see cref="query_radius"/> before the cap.</summary>
+	public int get_last_total() => _lastTotal;
+
+	/// <summary>
+	/// One call for many queries. <paramref name="radii"/> holds one radius or one per centre;
+	/// <paramref name="exclude_ids"/> is empty or one per centre.
+	/// </summary>
+	public Godot.Collections.Dictionary query_radius_batch(Vector2[] centers, float[] radii, long[] exclude_ids)
+	{
+		if (centers.Length > 0 && radii.Length != 1 && radii.Length != centers.Length)
+		{
+			return Error("radii must hold one value or one per centre");
+		}
+		if (exclude_ids.Length != 0 && exclude_ids.Length != centers.Length)
+		{
+			return Error("exclude_ids must be empty or hold one per centre");
+		}
+		var xs = new float[centers.Length];
+		var ys = new float[centers.Length];
+		for (var i = 0; i < centers.Length; i++)
+		{
+			xs[i] = centers[i].X;
+			ys[i] = centers[i].Y;
+		}
+		return Pack(_hash.QueryBatch(xs, ys, radii.Length == 0 ? new[] { 0f } : radii, exclude_ids));
+	}
+
+	/// <summary>Neighbours of stored IDs, each row excluding its own ID (the separation query).</summary>
+	public Godot.Collections.Dictionary query_neighbors(long[] ids, float radius) => Pack(_hash.QueryNeighbors(ids, radius));
+
+	/// <summary>Approximate managed bytes held by the index (<see cref="SpatialHash.EstimatedBytes"/>).</summary>
+	public long get_memory_bytes() => _hash.EstimatedBytes();
+
+	public Godot.Collections.Dictionary get_stats() => new()
+	{
+		{ "count", _hash.Count },
+		{ "cells", _hash.CellCount },
+		{ "cell_size", _hash.CellSize },
+		{ "max_results", _hash.MaxResults },
+		{ "memory_bytes", _hash.EstimatedBytes() },
+	};
+
+	private static Godot.Collections.Dictionary Pack(SpatialBatchResult result) => new()
+	{
+		{ "ids", result.Ids },
+		{ "offsets", result.Offsets },
+		{ "totals", result.Totals },
+	};
+
+	private static Godot.Collections.Dictionary Error(string message)
+	{
+		GD.PushError($"SpatialHashIndex.query_radius_batch: {message}");
+		return new Godot.Collections.Dictionary { { "error", message } };
+	}
+}

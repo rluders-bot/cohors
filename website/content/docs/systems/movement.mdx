@@ -70,6 +70,22 @@ A **uniform spatial hash** buckets units by cell, so a query only checks nearby 
   </Boundary>
 </Diagram>
 
+<Status state="done" milestone="M3-03" /> The C# hash and its GDScript facade, `SpatialHashIndex`,
+are available; the C++ port (M3-04) will return the same results.
+
+- **IDs and positions.** Packed `EntityId`s at simulation-plane `Vector2` positions: (x, y) in 2D,
+  (x, z) in 3D. `insert`, `update`, `remove`, `clear`, and the batch `set_positions(ids, positions)`.
+- **Queries.** `query_radius(center, radius, exclude_id)` returns a `PackedInt64Array`.
+  `query_radius_batch(centers, radii, exclude_ids)` and `query_neighbors(ids, radius)` answer many
+  queries in one call and return `ids`, `offsets` (row *i* is `ids[offsets[i] .. offsets[i + 1])`),
+  and `totals`.
+- **Inclusive and deterministic.** Every ID at distance ≤ radius is returned, ordered by distance and
+  then by ID, whatever the insertion order or cell size.
+- **Result cap.** `MaxResults` (default 32) keeps the nearest IDs; `totals` always reports every
+  match, so a capped row is visible instead of silently dropping neighbours.
+- **Cell size.** `CellSize` (default 4) works best close to the usual query radius; changing it
+  rehashes the index and changes only the cost.
+
 The hash is checked against a loose quadtree on clustered distributions in the M3 benchmarks, since
 ADR-007 is provisional.
 
