@@ -264,6 +264,65 @@ public class SpatialHashTest
 	}
 
 	[TestCase]
+	public void BufferBatchFormsMatchTheAllocatingForms()
+	{
+		ISpatialIndex index = new SpatialHash(cellSize: 2f, maxResults: 6);
+		var points = RandomPoints((SpatialHash)index, 400, 17, 20f);
+		var ids = points.Keys.OrderBy(id => unchecked((ulong)id)).Append(Id(999_999)).ToArray();
+		var xs = ids.Select(id => points.TryGetValue(id, out var p) ? p.X : 0f).ToArray();
+		var ys = ids.Select(id => points.TryGetValue(id, out var p) ? p.Y : 0f).ToArray();
+		var outIds = new long[ids.Length * index.MaxResults];
+		var offsets = new int[ids.Length + 1];
+		var totals = new int[ids.Length];
+
+		var expected = index.QueryBatch(xs, ys, new[] { 3f }, ids);
+		var written = index.QueryBatch(xs, ys, new[] { 3f }, ids, outIds, offsets, totals);
+		AssertThat(outIds[..written]).IsEqual(expected.Ids);
+		AssertThat(offsets).IsEqual(expected.Offsets);
+		AssertThat(totals).IsEqual(expected.Totals);
+
+		expected = index.QueryNeighbors(ids, 3f);
+		written = index.QueryNeighbors(ids, 3f, outIds, offsets, totals);
+		AssertThat(outIds[..written]).IsEqual(expected.Ids);
+		AssertThat(offsets).IsEqual(expected.Offsets);
+		AssertThat(totals).IsEqual(expected.Totals);
+		AssertThat(totals[^1]).IsEqual(0);
+
+		AssertThrown(() => index.QueryNeighbors(ids, 3f, new long[1], offsets, totals)).IsInstanceOf<ArgumentException>();
+		AssertThrown(() => index.QueryNeighbors(ids, 3f, outIds, new int[ids.Length], totals)).IsInstanceOf<ArgumentException>();
+	}
+
+	[TestCase]
+	public void FarFromTheOriginCellIndicesClampAndMatchBruteForce()
+	{
+		// At |v| ~ 1e10 a float step is 1,024 and floor(v / 1) is far outside the int range, so every
+		// point clamps into the edge cells: the prefilter and distance test still select exactly.
+		var hash = new SpatialHash(cellSize: 1f, maxResults: 10_000);
+		var points = new Dictionary<long, (float X, float Y)>();
+		var rng = new Random(9);
+		uint next = 0;
+		foreach (var (bx, by) in new[] { (1e10f, 1e10f), (-1e10f, -1e10f), (1e10f, -1e10f), (-1e10f, 1e10f), (2.147483e9f, 0f), (0f, 0f) })
+		{
+			for (var i = 0; i < 60; i++)
+			{
+				var x = bx + rng.Next(-8, 9) * 1024f;
+				var y = by + rng.Next(-8, 9) * 1024f;
+				var id = Id(next++);
+				AssertThat(hash.Insert(id, x, y)).IsTrue();
+				points[id] = (x, y);
+			}
+		}
+		foreach (var (cx, cy) in new[] { (1e10f, 1e10f), (-1e10f, -1e10f), (1e10f, -1e10f), (-1e10f, 1e10f), (2.147483e9f, 0f), (2.2e9f, 0f), (0f, 0f) })
+		{
+			foreach (var r in new[] { 0f, 1023f, 1024f, 3000f, 1e5f, 3e10f })
+			{
+				AssertThat(hash.QueryRadius(cx, cy, r)).IsEqual(BruteForce(points, cx, cy, r));
+			}
+		}
+		AssertThat(hash.QueryRadius(0f, 0f, 3e10f).Length).IsEqual(points.Count);
+	}
+
+	[TestCase]
 	public void OrderingIsIndependentOfInsertionOrderAndCellSize()
 	{
 		var rng = new Random(42);
@@ -308,5 +367,24 @@ public class SpatialHashTest
 		AssertThrown(() => hash.QueryBatch(new[] { 0f, 1f }, new[] { 0f, 1f }, new[] { 1f, 2f, 3f }, Array.Empty<long>()))
 			.IsInstanceOf<ArgumentException>();
 		AssertThat(hash.EstimatedBytes()).IsGreater(0);
+	}
+}
+
+/// <summary>M3-03: the GDScript facade holds any <see cref="ISpatialIndex"/> backend (C-10).</summary>
+[TestSuite]
+[RequireGodotRuntime]
+public class SpatialHashIndexBackendTest
+{
+	[TestCase]
+	public void FacadeHoldsAnyBackend()
+	{
+		var backend = new SpatialHash(cellSize: 2f, maxResults: 4);
+		var facade = new SpatialHashIndex(backend);
+		AssertThat(facade.Index).IsSame(backend);
+		AssertThat(facade.insert(new EntityId(1, 1).ToGodot(), new Godot.Vector2(1f, 1f))).IsTrue();
+		AssertThat(backend.Contains(new EntityId(1, 1).ToGodot())).IsTrue();
+		facade.CellSize = 5f;
+		AssertThat(backend.CellSize).IsEqual(5f);
+		AssertThrown(() => new SpatialHashIndex(null!)).IsInstanceOf<ArgumentNullException>();
 	}
 }

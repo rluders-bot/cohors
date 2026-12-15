@@ -5,7 +5,8 @@ using Godot;
 namespace RTSFramework.Spatial;
 
 /// <summary>
-/// GDScript facade over <see cref="SpatialHash"/> (C-10, M3-03). Positions are simulation-plane
+/// GDScript facade over an <see cref="ISpatialIndex"/> backend (C-10, M3-03; <see cref="SpatialHash"/>
+/// by default, the C++ port in M3-04). Positions are simulation-plane
 /// <c>Vector2</c>s (2D: x, y; 3D: x, z, as the spatial adapter's <c>get_sim_position</c>), IDs are packed
 /// <c>EntityId</c> ints. Bulk calls take and return packed arrays and cross the boundary once per batch
 /// (ADR-009).
@@ -18,19 +19,27 @@ namespace RTSFramework.Spatial;
 [GlobalClass]
 public partial class SpatialHashIndex : RefCounted
 {
-	private readonly SpatialHash _hash = new();
+	private readonly ISpatialIndex _index;
 	private int _lastTotal;
+
+	public SpatialHashIndex()
+		: this(new SpatialHash())
+	{
+	}
+
+	/// <summary>A facade over another backend, for C# callers and backend equivalence tests.</summary>
+	public SpatialHashIndex(ISpatialIndex backend) => _index = backend ?? throw new ArgumentNullException(nameof(backend));
 
 	/// <summary>Cell edge in simulation units. Changing it rehashes every stored point.</summary>
 	[Export]
 	public float CellSize
 	{
-		get => _hash.CellSize;
+		get => _index.CellSize;
 		set
 		{
 			if (float.IsFinite(value) && value > 0f)
 			{
-				_hash.SetCellSize(value);
+				_index.SetCellSize(value);
 			}
 			else
 			{
@@ -43,12 +52,12 @@ public partial class SpatialHashIndex : RefCounted
 	[Export]
 	public int MaxResults
 	{
-		get => _hash.MaxResults;
+		get => _index.MaxResults;
 		set
 		{
 			if (value >= 1)
 			{
-				_hash.MaxResults = value;
+				_index.MaxResults = value;
 			}
 			else
 			{
@@ -57,20 +66,20 @@ public partial class SpatialHashIndex : RefCounted
 		}
 	}
 
-	/// <summary>The C# index, for C# callers.</summary>
-	public SpatialHash Hash => _hash;
+	/// <summary>The backend, for C# callers.</summary>
+	public ISpatialIndex Index => _index;
 
-	public bool insert(long id, Vector2 position) => _hash.Insert(id, position.X, position.Y);
+	public bool insert(long id, Vector2 position) => _index.Insert(id, position.X, position.Y);
 
-	public bool update(long id, Vector2 position) => _hash.Update(id, position.X, position.Y);
+	public bool update(long id, Vector2 position) => _index.Update(id, position.X, position.Y);
 
-	public bool remove(long id) => _hash.Remove(id);
+	public bool remove(long id) => _index.Remove(id);
 
-	public bool has(long id) => _hash.Contains(id);
+	public bool has(long id) => _index.Contains(id);
 
-	public void clear() => _hash.Clear();
+	public void clear() => _index.Clear();
 
-	public int get_count() => _hash.Count;
+	public int get_count() => _index.Count;
 
 	/// <summary>Inserts or moves every ID (upsert); returns how many were accepted. -1 if the lengths differ.</summary>
 	public int set_positions(long[] ids, Vector2[] positions)
@@ -83,7 +92,7 @@ public partial class SpatialHashIndex : RefCounted
 		var accepted = 0;
 		for (var i = 0; i < ids.Length; i++)
 		{
-			accepted += _hash.Set(ids[i], positions[i].X, positions[i].Y) ? 1 : 0;
+			accepted += _index.Set(ids[i], positions[i].X, positions[i].Y) ? 1 : 0;
 		}
 		return accepted;
 	}
@@ -94,7 +103,7 @@ public partial class SpatialHashIndex : RefCounted
 		var removed = 0;
 		foreach (var id in ids)
 		{
-			removed += _hash.Remove(id) ? 1 : 0;
+			removed += _index.Remove(id) ? 1 : 0;
 		}
 		return removed;
 	}
@@ -102,8 +111,8 @@ public partial class SpatialHashIndex : RefCounted
 	/// <summary>IDs within <paramref name="radius"/> (inclusive), nearest first; exclude_id 0 excludes nothing.</summary>
 	public long[] query_radius(Vector2 center, float radius, long exclude_id)
 	{
-		var output = new long[_hash.MaxResults];
-		_lastTotal = _hash.QueryRadius(center.X, center.Y, radius, exclude_id, output, out var written);
+		var output = new long[_index.MaxResults];
+		_lastTotal = _index.QueryRadius(center.X, center.Y, radius, exclude_id, output, out var written);
 		return written == output.Length ? output : output[..written];
 	}
 
@@ -131,22 +140,22 @@ public partial class SpatialHashIndex : RefCounted
 			xs[i] = centers[i].X;
 			ys[i] = centers[i].Y;
 		}
-		return Pack(_hash.QueryBatch(xs, ys, radii.Length == 0 ? new[] { 0f } : radii, exclude_ids));
+		return Pack(_index.QueryBatch(xs, ys, radii.Length == 0 ? new[] { 0f } : radii, exclude_ids));
 	}
 
 	/// <summary>Neighbours of stored IDs, each row excluding its own ID (the separation query).</summary>
-	public Godot.Collections.Dictionary query_neighbors(long[] ids, float radius) => Pack(_hash.QueryNeighbors(ids, radius));
+	public Godot.Collections.Dictionary query_neighbors(long[] ids, float radius) => Pack(_index.QueryNeighbors(ids, radius));
 
-	/// <summary>Approximate managed bytes held by the index (<see cref="SpatialHash.EstimatedBytes"/>).</summary>
-	public long get_memory_bytes() => _hash.EstimatedBytes();
+	/// <summary>Approximate managed bytes held by the index (<see cref="ISpatialIndex.EstimatedBytes"/>).</summary>
+	public long get_memory_bytes() => _index.EstimatedBytes();
 
 	public Godot.Collections.Dictionary get_stats() => new()
 	{
-		{ "count", _hash.Count },
-		{ "cells", _hash.CellCount },
-		{ "cell_size", _hash.CellSize },
-		{ "max_results", _hash.MaxResults },
-		{ "memory_bytes", _hash.EstimatedBytes() },
+		{ "count", _index.Count },
+		{ "cells", _index.CellCount },
+		{ "cell_size", _index.CellSize },
+		{ "max_results", _index.MaxResults },
+		{ "memory_bytes", _index.EstimatedBytes() },
 	};
 
 	private static Godot.Collections.Dictionary Pack(SpatialBatchResult result) => new()

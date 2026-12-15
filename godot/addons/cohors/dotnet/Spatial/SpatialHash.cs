@@ -53,13 +53,8 @@ public sealed class SpatialHash : ISpatialIndex
 
 	public int Count => _slotById.Count;
 
-	/// <summary>Occupied cells.</summary>
 	public int CellCount => _cells.Count;
 
-	/// <summary>
-	/// Changes the cell size and rehashes every stored point; query results are unchanged (only their
-	/// cost changes). Not a per-tick operation.
-	/// </summary>
 	public void SetCellSize(float cellSize)
 	{
 		var size = ValidCellSize(cellSize);
@@ -174,28 +169,16 @@ public sealed class SpatialHash : ISpatialIndex
 
 	public SpatialBatchResult QueryBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds)
 	{
+		ValidateBatch(xs, ys, radii, excludeIds);
 		var count = xs.Length;
-		if (ys.Length != count)
-		{
-			throw new ArgumentException("xs and ys must have the same length");
-		}
-		if (radii.Length != 1 && radii.Length != count && count > 0)
-		{
-			throw new ArgumentException("radii must hold one value or one per query");
-		}
-		if (excludeIds.Length != 0 && excludeIds.Length != count)
-		{
-			throw new ArgumentException("excludeIds must be empty or hold one per query");
-		}
 		var offsets = new int[count + 1];
 		var totals = new int[count];
 		var ids = new List<long>(count * Math.Min(_maxResults, 8));
 		for (var q = 0; q < count; q++)
 		{
 			var radius = radii.Length == 1 ? radii[0] : radii[q];
-			var total = Collect(xs[q], ys[q], radius, excludeIds.Length == 0 ? 0 : excludeIds[q]);
-			totals[q] = total;
-			var kept = Math.Min(total, _maxResults);
+			totals[q] = Collect(xs[q], ys[q], radius, excludeIds.Length == 0 ? 0 : excludeIds[q]);
+			var kept = Math.Min(totals[q], _maxResults);
 			for (var i = 0; i < kept; i++)
 			{
 				ids.Add(_scratch[i].Id);
@@ -205,34 +188,56 @@ public sealed class SpatialHash : ISpatialIndex
 		return new SpatialBatchResult(ids.ToArray(), offsets, totals);
 	}
 
+	public int QueryBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds, Span<long> ids, Span<int> offsets, Span<int> totals)
+	{
+		ValidateBatch(xs, ys, radii, excludeIds);
+		ValidateBuffers(xs.Length, offsets, totals);
+		var written = 0;
+		for (var q = 0; q < xs.Length; q++)
+		{
+			var radius = radii.Length == 1 ? radii[0] : radii[q];
+			var total = Collect(xs[q], ys[q], radius, excludeIds.Length == 0 ? 0 : excludeIds[q]);
+			WriteRow(q, total, ids, offsets, totals, ref written);
+		}
+		return written;
+	}
+
 	/// <summary>
 	/// Neighbours of stored IDs (the separation slice): query <c>i</c> is centred on <c>ids[i]</c>'s
 	/// stored position and excludes <c>ids[i]</c> itself. A missing ID gives an empty row.
 	/// </summary>
 	public SpatialBatchResult QueryNeighbors(ReadOnlySpan<long> ids, float radius)
 	{
-		var xs = new float[ids.Length];
-		var ys = new float[ids.Length];
-		var radii = new float[ids.Length];
-		for (var i = 0; i < ids.Length; i++)
+		var offsets = new int[ids.Length + 1];
+		var totals = new int[ids.Length];
+		var output = new List<long>(ids.Length * Math.Min(_maxResults, 8));
+		for (var q = 0; q < ids.Length; q++)
 		{
-			if (_slotById.TryGetValue(ids[i], out var slot))
+			totals[q] = CollectNeighbors(ids[q], radius);
+			var kept = Math.Min(totals[q], _maxResults);
+			for (var i = 0; i < kept; i++)
 			{
-				xs[i] = _xs[slot];
-				ys[i] = _ys[slot];
-				radii[i] = radius;
+				output.Add(_scratch[i].Id);
 			}
-			else
-			{
-				radii[i] = -1f;
-			}
+			offsets[q + 1] = output.Count;
 		}
-		return QueryBatch(xs, ys, radii, ids);
+		return new SpatialBatchResult(output.ToArray(), offsets, totals);
+	}
+
+	public int QueryNeighbors(ReadOnlySpan<long> ids, float radius, Span<long> output, Span<int> offsets, Span<int> totals)
+	{
+		ValidateBuffers(ids.Length, offsets, totals);
+		var written = 0;
+		for (var q = 0; q < ids.Length; q++)
+		{
+			WriteRow(q, CollectNeighbors(ids[q], radius), output, offsets, totals, ref written);
+		}
+		return written;
 	}
 
 	/// <summary>
-	/// Approximate managed bytes held by the index: slot arrays, both maps, the cell lists, and the
-	/// query scratch buffer. An estimate for budgets and benchmarks, not an exact heap measurement.
+	/// Slot arrays, both maps, the cell lists, and the query scratch buffer; an estimate, not an exact
+	/// heap measurement.
 	/// </summary>
 	public long EstimatedBytes()
 	{
@@ -251,6 +256,51 @@ public sealed class SpatialHash : ISpatialIndex
 		bytes += (long)_freeSlots.Count * sizeof(int);
 		bytes += (long)_scratch.Length * 16;
 		return bytes;
+	}
+
+	private int CollectNeighbors(long id, float radius) =>
+		_slotById.TryGetValue(id, out var slot) ? Collect(_xs[slot], _ys[slot], radius, id) : 0;
+
+	/// <summary>Copies the kept part of the scratch buffer into row <paramref name="q"/> of caller buffers.</summary>
+	private void WriteRow(int q, int total, Span<long> ids, Span<int> offsets, Span<int> totals, ref int written)
+	{
+		var kept = Math.Min(total, _maxResults);
+		if (written + kept > ids.Length)
+		{
+			throw new ArgumentException("ids buffer too small: query count x MaxResults always fits", nameof(ids));
+		}
+		for (var i = 0; i < kept; i++)
+		{
+			ids[written + i] = _scratch[i].Id;
+		}
+		written += kept;
+		totals[q] = total;
+		offsets[q + 1] = written;
+	}
+
+	private static void ValidateBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds)
+	{
+		if (ys.Length != xs.Length)
+		{
+			throw new ArgumentException("xs and ys must have the same length");
+		}
+		if (radii.Length != 1 && radii.Length != xs.Length && xs.Length > 0)
+		{
+			throw new ArgumentException("radii must hold one value or one per query");
+		}
+		if (excludeIds.Length != 0 && excludeIds.Length != xs.Length)
+		{
+			throw new ArgumentException("excludeIds must be empty or hold one per query");
+		}
+	}
+
+	private static void ValidateBuffers(int count, Span<int> offsets, Span<int> totals)
+	{
+		if (offsets.Length < count + 1 || totals.Length < count)
+		{
+			throw new ArgumentException("offsets must hold query count + 1 entries and totals query count");
+		}
+		offsets[0] = 0;
 	}
 
 	/// <summary>Fills the scratch buffer with every match, sorted; returns the match count.</summary>

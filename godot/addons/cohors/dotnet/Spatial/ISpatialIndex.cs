@@ -16,18 +16,39 @@ using System;
 /// depends on insertion order or hashing.</item>
 /// <item>A query returns at most <see cref="MaxResults"/> IDs: the nearest ones in that order. The
 /// total match count is always reported, so a caller can tell the result was capped.</item>
+/// <item>The normative cell and distance rules (double precision, <c>floor(v / CellSize)</c> clamped
+/// to the int range, the <c>|dx| &lt;= r &amp;&amp; |dy| &lt;= r</c> prefilter) are in
+/// <c>docs/spatial-index.md</c>; every backend applies them exactly.</item>
 /// </list>
+///
+/// Each batch query has an allocating form and a form that writes into caller buffers (no allocation
+/// per call, for per-tick callers such as M3-05 steering). The buffer forms fill
+/// <c>offsets[0 .. count]</c> and <c>totals[0 .. count)</c> as in <see cref="SpatialBatchResult"/> and
+/// return the IDs written; an <c>ids</c> buffer of query count × <see cref="MaxResults"/> always fits,
+/// and a smaller one that runs out throws <see cref="ArgumentException"/>.
 /// </summary>
 public interface ISpatialIndex
 {
 	/// <summary>Cell edge length in simulation units.</summary>
 	float CellSize { get; }
 
-	/// <summary>Result cap per query.</summary>
-	int MaxResults { get; }
+	/// <summary>Result cap per query, >= 1.</summary>
+	int MaxResults { get; set; }
 
 	/// <summary>Stored IDs.</summary>
 	int Count { get; }
+
+	/// <summary>Occupied cells (a diagnostic; backends without cells report their node count).</summary>
+	int CellCount { get; }
+
+	/// <summary>
+	/// Changes the cell size (finite, > 0) and rehashes every stored point. Query results do not change,
+	/// only their cost. Not a per-tick operation.
+	/// </summary>
+	void SetCellSize(float cellSize);
+
+	/// <summary>Approximate bytes held by the index, for budgets and benchmarks.</summary>
+	long EstimatedBytes();
 
 	bool Insert(long id, float x, float y);
 
@@ -55,6 +76,19 @@ public interface ISpatialIndex
 	/// every query or one per query; <paramref name="excludeIds"/> is empty or one per query.
 	/// </summary>
 	SpatialBatchResult QueryBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds);
+
+	/// <summary><see cref="QueryBatch(ReadOnlySpan{float}, ReadOnlySpan{float}, ReadOnlySpan{float}, ReadOnlySpan{long})"/> into caller buffers.</summary>
+	int QueryBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds, Span<long> ids, Span<int> offsets, Span<int> totals);
+
+	/// <summary>
+	/// Neighbours of stored IDs, the separation query: query <c>i</c> is centred on <c>ids[i]</c>'s stored
+	/// position with <paramref name="radius"/> and excludes <c>ids[i]</c> itself. A missing ID gives an
+	/// empty row.
+	/// </summary>
+	SpatialBatchResult QueryNeighbors(ReadOnlySpan<long> ids, float radius);
+
+	/// <summary><see cref="QueryNeighbors(ReadOnlySpan{long}, float)"/> into caller buffers.</summary>
+	int QueryNeighbors(ReadOnlySpan<long> ids, float radius, Span<long> output, Span<int> offsets, Span<int> totals);
 }
 
 /// <summary>

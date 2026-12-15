@@ -27,6 +27,33 @@ the same IDs in the same order. Steering does not use it yet; that comes in M3-0
   neighbours.
 - **Batch.** `query_radius_batch` and `query_neighbors` resolve many queries in one call, and query
   *i* gives exactly what the single `query_radius` gives for the same arguments.
+- **Backend.** The facade `SpatialHashIndex` holds an `ISpatialIndex`, never the concrete hash; a
+  C# caller can pass another backend (the C++ port in M3-04) to its constructor, and `Index` returns
+  it. `QueryNeighbors`, `SetCellSize`, `CellCount`, and `EstimatedBytes` are on the interface, so the
+  facade needs nothing else.
+
+### Normative rules
+
+Every backend applies these four rules exactly; the M3-04 equivalence tests compare backends
+bit for bit on them. `x`, `y`, and `r` are the stored `float` values widened to `double`.
+
+1. **Distances in double.** `dx = px - x` and `dy = py - y` are computed in `double` (exact for
+   float inputs), and the test is `dx * dx + dy * dy <= r * r`, also in `double`. Results are
+   sorted by that `double` squared distance, then by unsigned packed ID.
+2. **Cell index in double.** A coordinate `v` falls in cell `floor(v / CellSize)`, with the division
+   and `floor` in `double` (`CellSize` widened from `float`). A query visits the cells from
+   `floor((x - r) / CellSize)` to `floor((x + r) / CellSize)`, and the same in `y`, with `x - r` and
+   `x + r` in `double`.
+3. **Clamp to the int range.** Every cell index from rule 2 is clamped to
+   `[int.MinValue, int.MaxValue]` (32-bit signed) before use, so coordinates far from the origin
+   (around ±1e10 with cell size 1) share the edge cells instead of overflowing. A query applies the
+   same clamp to its cell range, so it still visits the cell those points are in.
+4. **Prefilter before the distance test.** A point is a match only if `|dx| <= r && |dy| <= r` and
+   then the rule 1 test passes. The prefilter never rejects a point inside the radius; it is part of
+   the contract so that the boundary cases (an infinite radius, rounding near `r`) give the same
+   answer in every backend.
+
+A negative or NaN radius, or a non-finite centre, gives an empty result before these rules apply.
 
 ### Result cap
 
@@ -49,6 +76,12 @@ A batch returns compressed rows in a Dictionary:
 
 A malformed batch (radii not one value or one per centre, excludes not empty or one per centre)
 returns `{"error": message}` and pushes an error. `set_positions` returns -1 when the lengths differ.
+
+The GDScript facade and the C# `QueryBatch`/`QueryNeighbors` forms that return a
+`SpatialBatchResult` allocate their rows on each call. For per-tick callers (M3-05 steering), the
+interface also has buffer forms that write into caller-owned `ids`, `offsets`, and `totals` spans and
+allocate nothing per call; an `ids` buffer of query count × `MaxResults` always fits, and a smaller one
+that runs out throws `ArgumentException`.
 
 ```gdscript
 var index: RefCounted = load("res://addons/cohors/dotnet/Spatial/SpatialHashIndex.cs").new()
