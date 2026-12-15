@@ -171,6 +171,66 @@ public partial class MovementBackend : Node
 		return new Godot.Collections.Array { outPositions, outVelocities, outFacings };
 	}
 
+	/// <summary>
+	/// Neighbour lists for a batch on the simulation plane (M3-02 interim; the spatial hash, M3-03,
+	/// replaces it): for every agent, each other agent closer than <paramref name="radius"/>, in
+	/// ascending index order, as <c>[neighbor_offsets, neighbor_indices]</c> (PackedInt32Array, the
+	/// layout <see cref="compute_desired_velocities_2d"/> takes). A uniform grid of radius-sized cells
+	/// keeps it linear in the batch size. A radius at or below zero, or fewer than two agents, gives two
+	/// empty arrays (no neighbours). It reads no profile, so it also works unprepared.
+	/// </summary>
+	public Godot.Collections.Array neighbor_lists_2d(Vector2[] positions, float radius)
+	{
+		var n = positions.Length;
+		if (n < 2 || !(radius > 0f) || !float.IsFinite(radius))
+		{
+			return new Godot.Collections.Array { Array.Empty<int>(), Array.Empty<int>() };
+		}
+		var cells = new System.Collections.Generic.Dictionary<(int, int), System.Collections.Generic.List<int>>();
+		var keys = new (int, int)[n];
+		for (var i = 0; i < n; i++)
+		{
+			var key = ((int)MathF.Floor(positions[i].X / radius), (int)MathF.Floor(positions[i].Y / radius));
+			keys[i] = key;
+			if (!cells.TryGetValue(key, out var bucket))
+			{
+				bucket = new System.Collections.Generic.List<int>();
+				cells[key] = bucket;
+			}
+			bucket.Add(i);
+		}
+		var offsets = new int[n + 1];
+		var indices = new System.Collections.Generic.List<int>(n * 4);
+		var found = new System.Collections.Generic.List<int>();
+		var radiusSquared = radius * radius;
+		for (var i = 0; i < n; i++)
+		{
+			found.Clear();
+			var (cx, cy) = keys[i];
+			for (var dy = -1; dy <= 1; dy++)
+			{
+				for (var dx = -1; dx <= 1; dx++)
+				{
+					if (!cells.TryGetValue((cx + dx, cy + dy), out var bucket))
+					{
+						continue;
+					}
+					foreach (var j in bucket)
+					{
+						if (j != i && positions[j].DistanceSquaredTo(positions[i]) < radiusSquared)
+						{
+							found.Add(j);
+						}
+					}
+				}
+			}
+			found.Sort();
+			indices.AddRange(found);
+			offsets[i + 1] = indices.Count;
+		}
+		return new Godot.Collections.Array { offsets, indices.ToArray() };
+	}
+
 	private Vec2 Desired(int i, Vec2[] positions, Vec2 velocity, Vec2 target, byte mode,
 		int[] offsets, int[] indices, SteeringObstacle[] obstacles)
 	{

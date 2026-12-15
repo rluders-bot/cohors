@@ -36,8 +36,15 @@ position, while keeping units apart, out of walls, and in formation.
 />
 
 <Status state="done" milestone="M3-01" /> The C# stages (seek, arrive, separation, obstacle avoidance),
-the integration step, the `MovementProfile` resource, and the batch `MovementBackend` node exist. Units
-start to use them in M3-02.
+the integration step, the `MovementProfile` resource, and the batch `MovementBackend` node exist.
+
+<Status state="done" milestone="M3-02" /> Units move through them. Add one `MovementSystem` node to the
+world and point it at a navigation backend. Every `UnitEntity` (3D) and `UnitEntity2D` (2D) registers
+with it. Once per physics tick, the system asks for paths in one batch, runs the stages, and integrates
+every unit. It writes each unit's transform through the unit's spatial adapter. 2D and 3D units run the
+same code, and no unit needs a `NavigationAgent`. `move(target)` ends with `movement_finished` (once) or
+with `movement_failed(reason)`, for example `unreachable`. Stuck prevention and facing smoothing are
+settings on the `MovementProfile`. See the `demo/movement/` scenes.
 
 The stages run in a fixed order: the target stage (seek toward a waypoint, arrive at the final point),
 then separation, then avoidance. The pipeline sums them in that order and caps the result at the max

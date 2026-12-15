@@ -62,6 +62,46 @@ const FIELDS: Array[String] = [
 		avoidance_weight = value
 		emit_changed()
 
+@export_group("Entity timers (M3-02)")
+## Stuck prevention: ticks of speed history to compare; 0 disables it. Read by UnitMover, not by the
+## C# stages.
+@export_range(0, 120, 1, "or_greater") var stuck_window_ticks := 10:
+	set(value):
+		stuck_window_ticks = value
+		emit_changed()
+## A moving unit is stuck when its summed speed over the window is below this fraction of the speed
+## its target stage asked for over the same ticks (max_speed while seeking, less while arriving).
+@export_range(0.0, 1.0, 0.05) var stuck_speed_fraction := 0.3:
+	set(value):
+		stuck_speed_fraction = value
+		emit_changed()
+## Ticks of forced side-stepping once stuck.
+@export_range(0, 120, 1, "or_greater") var stuck_side_ticks := 15:
+	set(value):
+		stuck_side_ticks = value
+		emit_changed()
+## Facing smoothing: the facing is the mean of the last N movement directions; 1 or 0 disables it.
+@export_range(0, 120, 1, "or_greater") var facing_smoothing_ticks := 10:
+	set(value):
+		facing_smoothing_ticks = value
+		emit_changed()
+## Slower units count as standing still: their facing is left unchanged and they are not moving
+## passively.
+@export var rest_speed := 0.01:
+	set(value):
+		rest_speed = value
+		emit_changed()
+
+
+static var _shared_default: MovementProfile
+
+
+## One default profile shared by every unit without its own, so they batch together.
+static func shared_default() -> MovementProfile:
+	if _shared_default == null:
+		_shared_default = MovementProfile.new()
+	return _shared_default
+
 
 ## Every impossible or contradictory setting, as readable messages; empty when the profile is usable.
 ## A NaN or infinite value is reported once as not finite (as SteeringConfig.Validate() does in C#).
@@ -83,6 +123,13 @@ func get_warnings() -> PackedStringArray:
 		var value: float = get(property)
 		if is_finite(value) and value < 0.0:
 			warnings.append("%s must not be negative (is %s)" % [property, value])
+	for property: String in ["stuck_window_ticks", "stuck_side_ticks", "facing_smoothing_ticks"]:
+		if get(property) < 0:
+			warnings.append("%s must not be negative (is %s)" % [property, get(property)])
+	if not is_finite(stuck_speed_fraction) or stuck_speed_fraction < 0.0:
+		warnings.append("stuck_speed_fraction must be a finite number of at least 0 (is %s)" % stuck_speed_fraction)
+	if not is_finite(rest_speed) or rest_speed < 0.0:
+		warnings.append("rest_speed must be a finite number of at least 0 (is %s)" % rest_speed)
 	return warnings
 
 

@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="DemoCatalog" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="DemoCatalog" load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://demo/common/launcher/demo_catalog.gd" id="1_catalog"]
 [ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="2_entry"]
@@ -24,6 +24,13 @@ description = "Line, grid, wedge, and circle FormationLayout slots drawn from th
 scene_2d = "res://demo/formation/formation_layout_2d.tscn"
 scene_3d = "res://demo/formation/formation_layout_3d.tscn"
 
+[sub_resource type="Resource" id="Resource_movement"]
+script = ExtResource("2_entry")
+title = "Movement"
+description = "Units follow grid paths with the C# steering stages through one MovementSystem, no NavigationAgent (M3-02). Left click: move every unit there."
+scene_2d = "res://demo/movement/movement_2d.tscn"
+scene_3d = "res://demo/movement/movement_3d.tscn"
+
 [resource]
 script = ExtResource("1_catalog")
-entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation")])
+entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement")])

@@ -180,3 +180,40 @@ func test_malformed_batches_give_empty_results() -> void:
 	var bad_obstacles := PackedFloat32Array([1.0, 2.0])
 	assert_int(_backend.compute_desired_velocities_2d(b.positions, b.velocities, b.targets, b.modes, b.offsets, b.indices, bad_obstacles).size()).is_equal(0)
 	assert_int(_backend.integrate_2d(b.positions, b.velocities, PackedVector2Array(), b.velocities, 0.1).size()).is_equal(0)
+
+
+func test_neighbor_lists_match_a_brute_force_search_in_ascending_order() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var positions := PackedVector2Array()
+	for i in 300:
+		positions.append(Vector2(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0)))
+	positions.append(positions[0])  # a coincident pair
+	var radius := 1.5
+	var lists: Array = _backend.neighbor_lists_2d(positions, radius)
+	var offsets: PackedInt32Array = lists[0]
+	var indices: PackedInt32Array = lists[1]
+	assert_int(offsets.size()).is_equal(positions.size() + 1)
+	for i in positions.size():
+		var expected := PackedInt32Array()
+		for j in positions.size():
+			if j != i and positions[i].distance_squared_to(positions[j]) < radius * radius:
+				expected.append(j)
+		assert_array(indices.slice(offsets[i], offsets[i + 1])).is_equal(expected)
+	# The lists plug straight into the stages.
+	var count := positions.size()
+	var zeros := PackedVector2Array()
+	zeros.resize(count)
+	var modes := PackedByteArray()
+	modes.resize(count)
+	assert_int(_backend.compute_desired_velocities_2d(positions, zeros, zeros, modes, offsets, indices, PackedFloat32Array()).size()).is_equal(count)
+
+
+func test_neighbor_lists_are_empty_without_a_radius_or_a_pair() -> void:
+	for lists: Array in [
+		_backend.neighbor_lists_2d(PackedVector2Array([Vector2.ZERO, Vector2.ONE]), 0.0),
+		_backend.neighbor_lists_2d(PackedVector2Array([Vector2.ZERO]), 2.0),
+		_backend.neighbor_lists_2d(PackedVector2Array([Vector2.ZERO, Vector2.ONE]), NAN),
+	]:
+		assert_int((lists[0] as PackedInt32Array).size()).is_equal(0)
+		assert_int((lists[1] as PackedInt32Array).size()).is_equal(0)
