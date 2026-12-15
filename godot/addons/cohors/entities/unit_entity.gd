@@ -4,7 +4,9 @@ class_name UnitEntity
 ## (C-03), stepped by the world's MovementSystem with paths from its navigation backend (C-07). No
 ## NavigationAgent3D is read. UnitEntity2D is the 2D variant and runs the same movement code.
 
-## Emitted once when a move order reaches its goal.
+## Emitted once per completed move order: when the unit is within arrival_tolerance of the goal, or
+## when it is stuck anywhere inside arrival_radius of the goal (other units crowd it; up to 2 m away
+## with the default profile). Check the distance if gameplay needs the exact point.
 signal movement_finished
 ## Emitted when a move order cannot be carried out (reason: UnitMover.REASON_*), instead of
 ## movement_finished; the unit stays where it is.

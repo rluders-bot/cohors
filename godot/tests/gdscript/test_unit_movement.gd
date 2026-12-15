@@ -392,3 +392,75 @@ func test_movement_demo_moves_its_units_in_2d_and_3d() -> void:
 		assert_int(finished[0]).override_failure_message("%s: %d units arrived" % [path, finished[0]]).is_equal(demo.units.size())
 		remove_child(demo)
 		demo.free()
+
+
+## A solid wall on x = 10 for the full grid height.
+func _full_wall() -> Array[Vector2i]:
+	var walls: Array[Vector2i] = []
+	for y in HEIGHT:
+		walls.append(Vector2i(10, y))
+	return walls
+
+
+## Units (by index) whose position is in a blocked cell or off the grid.
+func _units_in_walls(units: Array[Node], walls: Array[Vector2i]) -> Array:
+	var inside := []
+	for index in units.size():
+		var position := _sim(units[index])
+		var cell := Vector2i(position.floor())
+		if cell in walls or cell.x < 0 or cell.y < 0 or cell.x >= WIDTH or cell.y >= HEIGHT:
+			inside.append([index, position])
+	return inside
+
+
+func test_a_crowd_pushed_against_a_wall_stays_out_of_it_and_finishes() -> void:
+	# Review case: separation pushes a crowd ordered next to a wall into it; nothing may cross.
+	var walls := _full_wall()
+	for dimension: int in [SpatialDimension.DIM_2D, SpatialDimension.DIM_3D]:
+		_make_world(dimension, walls)
+		var units: Array[Node] = []
+		var finished := [0]
+		var failed := []
+		for i in 9:
+			var unit := _unit(dimension, Vector2(2.5 + i % 3, 4.5 + i / 3))
+			unit.movement_finished.connect(func() -> void: finished[0] += 1)
+			unit.movement_failed.connect(func(reason: StringName) -> void: failed.append(reason))
+			units.append(unit)
+		for unit in units:
+			unit.move(_goal(dimension, Vector2(9.5, 5.5)))
+		var ticks := -1
+		for tick in 1800:
+			_system.step(DELTA)
+			var inside := _units_in_walls(units, walls)
+			assert_array(inside).override_failure_message("%dD tick %d: units in the wall %s" % [dimension, tick, inside]).is_empty()
+			if not inside.is_empty():
+				break
+			if finished[0] == units.size():
+				ticks = tick
+				break
+		assert_array(failed).is_empty()
+		assert_int(ticks).override_failure_message("%dD: only %d of 9 units finished" % [dimension, finished[0]]).is_greater(0)
+		# Settled units stay out of the wall too.
+		for tick in 300:
+			_system.step(DELTA)
+		assert_array(_units_in_walls(units, walls)).is_empty()
+		after_test()
+
+
+func test_idle_units_spreading_out_next_to_a_wall_stay_out_of_it() -> void:
+	# Review case: passive separation pushes, with no order, toward a wall.
+	var walls := _full_wall()
+	for dimension: int in [SpatialDimension.DIM_2D, SpatialDimension.DIM_3D]:
+		_make_world(dimension, walls)
+		var units: Array[Node] = []
+		for x: float in [9.8, 9.4, 9.0]:
+			units.append(_unit(dimension, Vector2(x, 5.5)))
+		for tick in 900:
+			_system.step(DELTA)
+			var inside := _units_in_walls(units, walls)
+			assert_array(inside).override_failure_message("%dD tick %d: units in the wall %s" % [dimension, tick, inside]).is_empty()
+			if not inside.is_empty():
+				break
+		# They did spread out (along the wall and away from it).
+		assert_float(_sim(units[0]).distance_to(_sim(units[1]))).is_greater(0.5)
+		after_test()

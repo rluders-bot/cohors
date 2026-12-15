@@ -7,7 +7,10 @@ extends Node
 ##   2. groups the movers by MovementProfile and, per group, advances the path cursors, builds the
 ##      neighbour lists, and makes one compute_desired_velocities_2d and one integrate_2d call on a
 ##      MovementBackend bound to that profile (C# stages, M3-01);
-##   3. applies the results through each unit's spatial adapter (C-03) and emits the unit signals
+##   3. keeps every step on walkable ground with one clamp_moves call on the navigation backend
+##      (C-07): whatever moved a unit (path, separation, a stuck side-step, a passive push), a step into
+##      blocked ground slides along it or stops. Physics colliders are not consulted;
+##   4. applies the results through each unit's spatial adapter (C-03) and emits the unit signals
 ##      after the whole batch is applied.
 ## Every unit works on its simulation plane, so 2D and 3D units share all of this code. Units find the
 ## system with MovementSystem.find_for(node), through the GROUP group, like the EntityRegistry.
@@ -174,8 +177,46 @@ func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMove
 		return
 	var new_positions: PackedVector2Array = result[0]
 	var new_velocities: PackedVector2Array = result[1]
+	_clamp_to_walkable(movers, positions, new_positions, new_velocities, delta)
 	for index in count:
 		movers[index].end_tick(new_positions[index], new_velocities[index])
+
+
+## Keeps every step on walkable ground: one clamp_moves call (C-07) for the units of the backend's
+## dimension that moved. A clamped unit takes the clamped position, and its velocity becomes the step
+## it really made (it slides along a wall or stops against it), so stuck prevention sees it held.
+## Without a backend, or when the backend returns nothing (unprepared), the steps are kept as integrated.
+func _clamp_to_walkable(movers: Array[UnitMover], before: PackedVector2Array, after: PackedVector2Array,
+		velocities: PackedVector2Array, delta: float) -> void:
+	if navigation_backend == null or not is_instance_valid(navigation_backend) or delta <= 0.0:
+		return
+	var dimension: int = navigation_backend.get_dimension()
+	var is_2d := dimension == SpatialDimension.DIM_2D
+	var indices := PackedInt32Array()
+	var froms: Variant = PackedVector2Array() if is_2d else PackedVector3Array()
+	var tos: Variant = PackedVector2Array() if is_2d else PackedVector3Array()
+	for index in movers.size():
+		if after[index] == before[index] or movers[index].get_dimension() != dimension:
+			continue
+		indices.append(index)
+		if is_2d:
+			froms.append(before[index])
+			tos.append(after[index])
+		else:
+			var height: float = movers[index].get_query_origin().y
+			froms.append(Vector3(before[index].x, height, before[index].y))
+			tos.append(Vector3(after[index].x, height, after[index].y))
+	if indices.is_empty():
+		return
+	var clamped: Variant = navigation_backend.clamp_moves(froms, tos)
+	if clamped == null or clamped.size() != indices.size():
+		return
+	for k in indices.size():
+		var index := indices[k]
+		var point: Vector2 = clamped[k] if is_2d else Vector2(clamped[k].x, clamped[k].z)
+		if point != after[index]:
+			after[index] = point
+			velocities[index] = (point - before[index]) / delta
 
 
 func _backend_for(profile: MovementProfile) -> Node:

@@ -6,7 +6,11 @@ class_name UnitEntity2D
 ## registers with the world's EntityRegistry (C-01) and finds components under `Components` like
 ## BaseEntity; 2D entities get a shared base when the entity layer is reworked (M4).
 
+## Emitted once per completed move order: when the unit is within arrival_tolerance of the goal, or
+## when it is stuck anywhere inside arrival_radius of the goal (other units crowd it; up to 2 m away
+## with the default profile). Check the distance if gameplay needs the exact point.
 signal movement_finished
+## Emitted instead of movement_finished when an order cannot be carried out (UnitMover.REASON_*).
 signal movement_failed(reason: StringName)
 signal passive_movement_started
 signal passive_movement_finished

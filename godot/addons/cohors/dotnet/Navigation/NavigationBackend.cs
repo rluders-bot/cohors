@@ -105,6 +105,95 @@ public partial class NavigationBackend : Node
 
 	public virtual Variant get_revision() => 0;
 
+	/// <summary>
+	/// Batch walkability clamp (C-07, M3-02): for each pair, where a step from <c>froms[i]</c> toward
+	/// <c>tos[i]</c> may end without leaving walkable ground. That is <c>tos[i]</c> when the straight
+	/// step stays walkable. Otherwise it slides along x only, then along y only (z in 3D). It keeps
+	/// <c>froms[i]</c> when no slide is walkable. A start that is already off walkable ground is not held: the step is returned as
+	/// given, so a unit can leave a cell that was blocked under it. The step is sampled every half
+	/// <c>cell_size</c>. Arrays are the dimension's packed type (3D results keep the y of
+	/// <c>tos</c>). The result is empty when the backend is unprepared or the input is malformed. A
+	/// backend without walkability data (an unsynchronized map) returns <c>tos</c>.
+	/// </summary>
+	public Variant clamp_moves(Variant froms, Variant tos)
+	{
+		_stepSpacing = IsPrepared ? Math.Max(0.001f, (float)Profile!.Get("cell_size") * 0.5f) : 1f;
+		if (get_dimension() == 2)
+		{
+			if (!IsPrepared || froms.VariantType != Variant.Type.PackedVector2Array || tos.VariantType != Variant.Type.PackedVector2Array)
+			{
+				return Array.Empty<Vector2>();
+			}
+			var from2 = froms.AsVector2Array();
+			var to2 = tos.AsVector2Array();
+			if (from2.Length != to2.Length)
+			{
+				return Array.Empty<Vector2>();
+			}
+			var output2 = new Vector2[to2.Length];
+			for (var i = 0; i < to2.Length; i++)
+			{
+				output2[i] = ClampOnPlane(from2[i], to2[i], 0f);
+			}
+			return output2;
+		}
+		if (!IsPrepared || froms.VariantType != Variant.Type.PackedVector3Array || tos.VariantType != Variant.Type.PackedVector3Array)
+		{
+			return Array.Empty<Vector3>();
+		}
+		var from3 = froms.AsVector3Array();
+		var to3 = tos.AsVector3Array();
+		if (from3.Length != to3.Length)
+		{
+			return Array.Empty<Vector3>();
+		}
+		var output3 = new Vector3[to3.Length];
+		for (var i = 0; i < to3.Length; i++)
+		{
+			var plane = ClampOnPlane(new Vector2(from3[i].X, from3[i].Z), new Vector2(to3[i].X, to3[i].Z), to3[i].Y);
+			output3[i] = new Vector3(plane.X, to3[i].Y, plane.Y);
+		}
+		return output3;
+	}
+
+	/// <summary>
+	/// Whether a point on the ground plane ((x, y) in 2D, (x, z) in 3D) is walkable. The default has no
+	/// walkability data and accepts everything. <paramref name="height"/> is the query height in 3D.
+	/// </summary>
+	protected virtual bool IsWalkablePoint(Vector2 point, float height) => true;
+
+	/// <summary>Half the profile's cell_size, read once per clamp_moves batch.</summary>
+	private float _stepSpacing = 1f;
+
+	private Vector2 ClampOnPlane(Vector2 from, Vector2 to, float height)
+	{
+		// The start is only checked when the step is blocked: one walkability query per free step.
+		if (StepIsWalkable(from, to, height) || !IsWalkablePoint(from, height))
+		{
+			return to;
+		}
+		var alongX = new Vector2(to.X, from.Y);
+		if (StepIsWalkable(from, alongX, height))
+		{
+			return alongX;
+		}
+		var alongY = new Vector2(from.X, to.Y);
+		return StepIsWalkable(from, alongY, height) ? alongY : from;
+	}
+
+	private bool StepIsWalkable(Vector2 from, Vector2 to, float height)
+	{
+		var samples = Math.Max(1, (int)Math.Ceiling(from.DistanceTo(to) / _stepSpacing));
+		for (var k = 1; k <= samples; k++)
+		{
+			if (!IsWalkablePoint(from.Lerp(to, (float)k / samples), height))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/// <summary>The uncapped 3D path for a prepared backend, start first; empty when unreachable.</summary>
 	protected virtual Vector3[] FindPath3D(Vector3 from, Vector3 to) => Array.Empty<Vector3>();
 

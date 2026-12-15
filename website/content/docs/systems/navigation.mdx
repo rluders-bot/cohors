@@ -59,6 +59,7 @@ Names are snake_case in both languages, because GDScript calls C# methods by the
 | `next_path_position(from, to)` | first path point away from `from`, or `from` when there is no path |
 | `is_reachable(from, to)` | `bool` |
 | `get_revision()` | opaque map or grid revision; compare with `==` only |
+| `clamp_moves(froms, tos)` | batch walkability clamp (M3-02): per pair, `tos[i]` when the straight step stays on walkable ground, else the step slid along x or along y/z, else `froms[i]`; a start already off walkable ground is not held; empty when unprepared or malformed |
 
 - **No nulls:** an empty result is returned where one is defined.
 - **Long paths** keep their first `max_path_points` points; re-query to continue.
@@ -66,7 +67,7 @@ Names are snake_case in both languages, because GDScript calls C# methods by the
   within `query_budget`. Nothing is called per entity per frame.
 - **C#:** extend `RTSFramework.Navigation.NavigationBackend` and override `FindPath3D` and/or
   `FindPath2D`; the base binds the profile, applies the point cap, and provides the batch and
-  next-position forms. **GDScript:** a `Node` with the same seven methods.
+  next-position forms. **GDScript:** a `Node` with the same eight methods.
 - `NavigationBackendContract.missing_methods(node)` / `implements(node)` check a backend. GDScript
   cannot use C# class names as static types, so load a C# backend by path and type it as `Node`.
 - A conformance suite runs every case against a GDScript fake and a C# fake.

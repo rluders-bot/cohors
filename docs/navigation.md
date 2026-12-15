@@ -20,6 +20,7 @@ checks a node.
 | `next_path_position(from, to)` | the first path point away from `from`, or `from` when there is no path |
 | `is_reachable(from, to)` | `bool` |
 | `get_revision()` | an opaque map or grid revision; compare with `==` only, never order |
+| `clamp_moves(froms, tos)` | batch walkability clamp (M3-02): per pair, `tos[i]` when the straight step stays on walkable ground, else the step slid along x or along y/z, else `froms[i]`; a start already off walkable ground is not held; empty when unprepared or malformed |
 
 - **Positions** are `Vector2` in 2D and `Vector3` in 3D.
 - **No nulls:** a method never returns `null` where an empty result is defined.
@@ -30,9 +31,11 @@ checks a node.
 
 **C#:** extend `RTSFramework.Navigation.NavigationBackend` (`addons/cohors/dotnet/Navigation/`) and
 override `FindPath3D` and/or `FindPath2D`, plus `get_revision` when needed. The base binds the
-profile, applies the point cap, and provides the batch and next-position forms.
+profile, applies the point cap, and provides the batch and next-position forms. It also provides
+`clamp_moves` over `IsWalkablePoint`, which accepts everything by default. The grid backend overrides
+it with blocked cells, and the navmesh backends with the map's closest point through a cache.
 
-**GDScript:** a `Node` with the same seven methods.
+**GDScript:** a `Node` with the same eight methods.
 
 GDScript cannot use C# global class names as static types. Load a C# backend by path
 (`load("res://addons/cohors/dotnet/Navigation/NavmeshBackend3D.cs").new()`), type it as `Node`, and

@@ -22,13 +22,22 @@ extends RefCounted
 ##                                                there is no path; never null
 ##   is_reachable(from, to) -> bool
 ##   get_revision() -> Variant                    opaque map/grid revision; compare with == only
+##   clamp_moves(froms, tos) -> Packed*Array      batch walkability clamp (M3-02): per pair, tos[i]
+##                                                when the straight step from froms[i] stays on
+##                                                walkable ground; else the step slid along x only,
+##                                                or along y/z only; else froms[i]. A start already off
+##                                                walkable ground is not held. Sampled every half
+##                                                cell_size; 3D results keep the y of tos. Empty when
+##                                                unprepared or malformed; tos when the backend has no
+##                                                walkability data yet
 ##
 ## Synchronous: every method answers immediately. find_paths is the batching seam: callers collect
 ## queries and submit them per tick (within profile.query_budget); nothing in the contract is called
-## per entity per frame.
+## per entity per frame. clamp_moves is likewise one call per movement batch per tick.
 
 const METHODS: Array[String] = [
 	"get_dimension", "prepare", "find_path", "find_paths", "next_path_position", "is_reachable", "get_revision",
+	"clamp_moves",
 ]
 
 

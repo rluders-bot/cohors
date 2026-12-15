@@ -120,6 +120,10 @@ public partial class GridNavigationBackend : NavigationBackend
 
 	public override Variant get_revision() => (long)(World?.Revision ?? 0UL);
 
+	/// <summary>A point is walkable when its cell is in the grid and not blocked; without a grid, all is.</summary>
+	protected override bool IsWalkablePoint(Vector2 point, float height) =>
+		World is not { } world || world.IsWalkable(world.WorldToCell(point.X, point.Y));
+
 	/// <summary>
 	/// The last query's diagnostics: {"status": String, "expanded": int, "cost": int, "cells": int};
 	/// empty before the first query.
