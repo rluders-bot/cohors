@@ -112,20 +112,41 @@ public readonly record struct SteeringConfig(
 		AvoidanceLookahead: 3f,
 		AvoidanceWeight: 1f);
 
-	/// <summary>Every impossible setting as a readable message; empty when the configuration is usable.</summary>
+	/// <summary>
+	/// Every impossible setting as a readable message; empty when the configuration is usable. A NaN or
+	/// infinite value is reported once as not finite; the bounds checks apply to finite values.
+	/// </summary>
 	public IReadOnlyList<string> Validate()
 	{
 		var errors = new List<string>();
-		if (!(MaxSpeed > 0f)) errors.Add($"max_speed must be greater than 0 (is {MaxSpeed})");
-		if (!(MaxAcceleration > 0f)) errors.Add($"max_acceleration must be greater than 0 (is {MaxAcceleration})");
-		if (!(ArrivalTolerance >= 0f)) errors.Add($"arrival_tolerance must not be negative (is {ArrivalTolerance})");
-		if (!(ArrivalRadius >= ArrivalTolerance)) errors.Add($"arrival_radius ({ArrivalRadius}) must be at least arrival_tolerance ({ArrivalTolerance})");
-		if (!(WaypointTolerance >= 0f)) errors.Add($"waypoint_tolerance must not be negative (is {WaypointTolerance})");
-		if (!(AgentRadius >= 0f)) errors.Add($"agent_radius must not be negative (is {AgentRadius})");
-		if (!(SeparationRadius >= 0f)) errors.Add($"separation_radius must not be negative (is {SeparationRadius})");
-		if (!(SeparationWeight >= 0f)) errors.Add($"separation_weight must not be negative (is {SeparationWeight})");
-		if (!(AvoidanceLookahead >= 0f)) errors.Add($"avoidance_lookahead must not be negative (is {AvoidanceLookahead})");
-		if (!(AvoidanceWeight >= 0f)) errors.Add($"avoidance_weight must not be negative (is {AvoidanceWeight})");
+		var fields = new (string Name, float Value)[]
+		{
+			("max_speed", MaxSpeed), ("max_acceleration", MaxAcceleration), ("arrival_radius", ArrivalRadius),
+			("arrival_tolerance", ArrivalTolerance), ("waypoint_tolerance", WaypointTolerance), ("agent_radius", AgentRadius),
+			("separation_radius", SeparationRadius), ("separation_weight", SeparationWeight),
+			("avoidance_lookahead", AvoidanceLookahead), ("avoidance_weight", AvoidanceWeight),
+		};
+		foreach (var (name, value) in fields)
+		{
+			if (!float.IsFinite(value))
+			{
+				errors.Add($"{name} must be a finite number (is {value})");
+			}
+		}
+		if (float.IsFinite(MaxSpeed) && MaxSpeed <= 0f) errors.Add($"max_speed must be greater than 0 (is {MaxSpeed})");
+		if (float.IsFinite(MaxAcceleration) && MaxAcceleration <= 0f) errors.Add($"max_acceleration must be greater than 0 (is {MaxAcceleration})");
+		if (float.IsFinite(ArrivalTolerance) && ArrivalTolerance < 0f) errors.Add($"arrival_tolerance must not be negative (is {ArrivalTolerance})");
+		if (float.IsFinite(ArrivalRadius) && float.IsFinite(ArrivalTolerance) && ArrivalRadius < ArrivalTolerance)
+		{
+			errors.Add($"arrival_radius ({ArrivalRadius}) must be at least arrival_tolerance ({ArrivalTolerance})");
+		}
+		foreach (var (name, value) in fields[4..])
+		{
+			if (float.IsFinite(value) && value < 0f)
+			{
+				errors.Add($"{name} must not be negative (is {value})");
+			}
+		}
 		return errors;
 	}
 }

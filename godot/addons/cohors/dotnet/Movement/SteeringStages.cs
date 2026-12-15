@@ -105,11 +105,26 @@ public static class SteeringStages
 	/// An obstacle exactly on the heading line gives the counter-clockwise perpendicular
 	/// <c>(-heading.y, heading.x)</c>. Its magnitude is max speed times the urgency
 	/// <c>1 - ahead / (lookahead + combinedRadius)</c>, clamped to 0..1.
+	///
+	/// Overlap comes first: when the agent already overlaps an obstacle (centre distance below the
+	/// combined radius), wherever its centre is and with or without a heading, the result is a
+	/// push-out at max speed along <c>position - centre</c> from the deepest overlap (ties keep the
+	/// first in input order). An agent exactly on an obstacle centre is pushed along the
+	/// counter-clockwise perpendicular of the heading, or +x without a heading.
 	/// </summary>
 	public static Vec2 Avoidance(Vec2 position, Vec2 heading, ReadOnlySpan<SteeringObstacle> obstacles, float agentRadius, float lookahead, float maxSpeed)
 	{
+		if (obstacles.IsEmpty)
+		{
+			return Vec2.Zero;
+		}
 		var direction = heading.Normalized();
-		if (direction == Vec2.Zero || obstacles.IsEmpty)
+		var pushOut = PushOut(position, direction, obstacles, agentRadius);
+		if (pushOut != Vec2.Zero)
+		{
+			return pushOut * Math.Max(0f, maxSpeed);
+		}
+		if (direction == Vec2.Zero)
 		{
 			return Vec2.Zero;
 		}
@@ -147,5 +162,35 @@ public static class SteeringStages
 		var side = bestLateral > 0f ? -direction.Perpendicular : direction.Perpendicular;
 		var urgency = bestReach > Vec2.Epsilon ? Math.Clamp(1f - bestAhead / bestReach, 0f, 1f) : 1f;
 		return side * (Math.Max(0f, maxSpeed) * urgency);
+	}
+
+	/// <summary>The unit push-out from the deepest overlapped obstacle, or zero when none overlaps.</summary>
+	private static Vec2 PushOut(Vec2 position, Vec2 direction, ReadOnlySpan<SteeringObstacle> obstacles, float agentRadius)
+	{
+		var found = false;
+		var bestDepth = 0f;
+		var bestAway = Vec2.Zero;
+		foreach (var obstacle in obstacles)
+		{
+			var away = position - obstacle.Center;
+			var distance = away.Length;
+			var depth = Math.Max(0f, agentRadius) + Math.Max(0f, obstacle.Radius) - distance;
+			if (depth > 0f && (!found || depth > bestDepth))
+			{
+				found = true;
+				bestDepth = depth;
+				bestAway = away;
+			}
+		}
+		if (!found)
+		{
+			return Vec2.Zero;
+		}
+		var unit = bestAway.Normalized();
+		if (unit != Vec2.Zero)
+		{
+			return unit;
+		}
+		return direction != Vec2.Zero ? direction.Perpendicular : new Vec2(1f, 0f);
 	}
 }

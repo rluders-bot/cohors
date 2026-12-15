@@ -190,6 +190,43 @@ public class SteeringStagesTest
 		AssertThat(v.Y < 0f).IsTrue();
 	}
 
+	[TestCase]
+	public void AvoidancePushesOutOfAnOverlappedObstacleBehindTheAgent()
+	{
+		// Centre behind the agent (ahead < 0) but within the combined radius 1.5: push out along position - centre.
+		var behind = new[] { new SteeringObstacle(new Vec2(-1f, 0f), 1f) };
+		var v = SteeringStages.Avoidance(Vec2.Zero, new Vec2(1f, 0f), behind, 0.5f, 4f, 10f);
+		AssertVec(v, 10f, 0f);
+		// Without a heading the push-out still applies.
+		var still = SteeringStages.Avoidance(new Vec2(0f, 0.5f), Vec2.Zero, new[] { new SteeringObstacle(Vec2.Zero, 1f) }, 0.5f, 4f, 10f);
+		AssertVec(still, 0f, 10f);
+	}
+
+	[TestCase]
+	public void AvoidancePushOutPicksTheDeepestOverlapAndHandlesACoincidentCentre()
+	{
+		var obstacles = new[]
+		{
+			new SteeringObstacle(new Vec2(1.2f, 0f), 1f), // depth 0.3, would push -x
+			new SteeringObstacle(new Vec2(0f, 0.5f), 1f), // depth 1.0, pushes -y
+		};
+		AssertVec(SteeringStages.Avoidance(Vec2.Zero, new Vec2(1f, 0f), obstacles, 0.5f, 4f, 10f), 0f, -10f);
+		var onCentre = new[] { new SteeringObstacle(Vec2.Zero, 1f) };
+		var withHeading = SteeringStages.Avoidance(Vec2.Zero, new Vec2(1f, 0f), onCentre, 0.5f, 4f, 10f);
+		AssertFinite(withHeading);
+		AssertVec(withHeading, 0f, 10f);
+		AssertVec(SteeringStages.Avoidance(Vec2.Zero, Vec2.Zero, onCentre, 0.5f, 4f, 10f), 10f, 0f);
+	}
+
+	[TestCase]
+	public void PipelinePushesAnArrivedAgentOutOfAnObstacle()
+	{
+		var obstacles = new[] { new SteeringObstacle(new Vec2(-1f, 0f), 1f) };
+		var desired = SteeringPipeline.DesiredVelocity(Vec2.Zero, Vec2.Zero, 0, Vec2.Zero, TargetMode.Arrive,
+			ReadOnlySpan<SteeringNeighbor>.Empty, obstacles, Config);
+		AssertThat(desired.X > 0f).IsTrue();
+	}
+
 	// --- Pipeline order and determinism ---
 
 	private static readonly SteeringConfig Config = SteeringConfig.Default with { MaxSpeed = 4f };
@@ -322,5 +359,8 @@ public class SteeringStagesTest
 		AssertThat(SteeringConfig.Default.Validate().Count).IsEqual(0);
 		var bad = SteeringConfig.Default with { MaxSpeed = 0f, ArrivalRadius = 0.05f, SeparationWeight = -1f, MaxAcceleration = float.NaN };
 		AssertThat(bad.Validate().Count).IsEqual(4);
+		// Non-finite values are reported once each, so INF cannot reach the stages and produce NaN.
+		var infinite = SteeringConfig.Default with { MaxSpeed = float.PositiveInfinity, AvoidanceWeight = float.NegativeInfinity, ArrivalTolerance = float.NaN };
+		AssertThat(infinite.Validate().Count).IsEqual(3);
 	}
 }

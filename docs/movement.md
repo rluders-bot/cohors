@@ -43,7 +43,7 @@ stage order and the neighbour order. No stage relies on hash-map iteration.
 | Seek | `normalize(target - position) * max_speed`. It is zero on the target and is never NaN. |
 | Arrive | Like seek, but inside `arrival_radius` the speed scales by `distance / arrival_radius`. Within `arrival_tolerance` the result is zero. |
 | Separation | The sum, over neighbours closer than `separation_radius`, of `away_unit * (1 - distance / radius)`, times `max_speed`. Two coincident agents push along ±x: the smaller key goes to -x and the larger to +x, so the pair stays symmetric. An agent that appears in its own neighbour list is ignored. |
-| Avoidance | It finds the nearest circle obstacle in the corridor ahead. The corridor runs `avoidance_lookahead` plus the combined radius along the heading. Its half-width is `agent_radius + obstacle radius`. The stage returns a perpendicular side-step away from the side that the obstacle centre is on. For an obstacle dead ahead, the side-step is the counter-clockwise perpendicular `(-h.y, h.x)`. The magnitude is `max_speed * (1 - ahead / reach)`. When two obstacles are at the same distance, the first in input order wins. |
+| Avoidance | It finds the nearest circle obstacle in the corridor ahead. The corridor runs `avoidance_lookahead` plus the combined radius along the heading. Its half-width is `agent_radius + obstacle radius`. The stage returns a perpendicular side-step away from the side that the obstacle centre is on. For an obstacle dead ahead, the side-step is the counter-clockwise perpendicular `(-h.y, h.x)`. The magnitude is `max_speed * (1 - ahead / reach)`. When two obstacles are at the same distance, the first in input order wins. **Overlap comes first:** if the agent already overlaps an obstacle (centre distance below the combined radius), the result is a push-out at `max_speed` along `position - centre`, from the deepest overlap. This holds even when the centre is behind the agent or the agent has no heading. An agent exactly on a centre is pushed along `(-h.y, h.x)`, or along +x when it has no heading. |
 
 Vectors at or below `Vec2.Epsilon` (1e-6) count as zero length. Normalizing them gives zero, so no
 stage divides by zero.
@@ -65,7 +65,8 @@ C-09 defines. M3-02 decides where the step runs.
 Use `max_speed`, `max_acceleration`, `arrival_radius`, `arrival_tolerance`, `waypoint_tolerance`,
 `agent_radius`, `separation_radius`, `separation_weight`, `avoidance_lookahead`, and
 `avoidance_weight`. The defaults are at 3D scale, so scale them for a 2D profile. `get_warnings()`
-lists impossible values, and `is_valid()` is true when there are none.
+lists impossible values, and `is_valid()` is true when there are none. A NaN or infinite value is
+reported as not finite, and `prepare()` rejects it, so it never reaches the stages.
 
 ## `MovementBackend` (GDScript)
 

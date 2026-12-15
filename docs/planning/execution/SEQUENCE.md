@@ -472,9 +472,9 @@ flowchart LR
   classDef done fill:#d1fadf,stroke:#12b76a;
   classDef ready fill:#dbeafe,stroke:#2563eb;
   classDef cancelled fill:#f2f4f7,stroke:#98a2b3,stroke-dasharray: 4 3;
-  class M0_01,M0_06,M0_02,M0_03,M0_12,M0_04,M0_07,M0_08,M0_05,M0_09,M0_11,M0_10,M0_5_01,M0_5_02,M0_5_03,M1_01,M1_04,M1_02,M1_05,M1_03,M1_06,M1_08,M1_09,M1_10,M1_11,M2_01,M2_02,M2_03,M2_04,M2_05,M2_06,M2_07,M2_08,M2_09,M2_10,M2_11 done;
+  class M0_01,M0_06,M0_02,M0_03,M0_12,M0_04,M0_07,M0_08,M0_05,M0_09,M0_11,M0_10,M0_5_01,M0_5_02,M0_5_03,M1_01,M1_04,M1_02,M1_05,M1_03,M1_06,M1_08,M1_09,M1_10,M1_11,M2_01,M2_02,M2_03,M2_04,M2_05,M2_06,M2_07,M2_08,M2_09,M2_10,M2_11,M3_01 done;
   class M0_5_04 cancelled;
-  class M3_01,M3_06,M3_03 ready;
+  class M3_02,M3_06,M3_03 ready;
 ```
 
 ## 5. Blockers, gates, and decisions

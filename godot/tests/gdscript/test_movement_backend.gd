@@ -80,6 +80,16 @@ func test_profile_warns_about_impossible_values() -> void:
 	assert_int(profile.get_warnings().size()).is_equal(2)
 
 
+
+func test_profile_rejects_non_finite_values_like_the_backend() -> void:
+	for property: String in MovementProfile.FIELDS:
+		for value: float in [NAN, INF, -INF]:
+			var profile := _profile()
+			profile.set(property, value)
+			assert_int(profile.get_warnings().size()).override_failure_message("%s = %s" % [property, value]).is_equal(1)
+			assert_bool(_backend.prepare(profile)).override_failure_message("%s = %s" % [property, value]).is_false()
+
+
 func test_batch_accepts_many_agents_and_returns_one_velocity_each() -> void:
 	var b := _batch()
 	var out := _compute_2d(b)
