@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="DemoCatalog" load_steps=5 format=3]
+[gd_resource type="Resource" script_class="DemoCatalog" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://demo/common/launcher/demo_catalog.gd" id="1_catalog"]
 [ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="2_entry"]
@@ -17,6 +17,13 @@ description = "Grid, costs, chunks, flow arrows, and a path over the grid backen
 scene_2d = "res://demo/navigation/navigation_overlay_2d.tscn"
 scene_3d = "res://demo/navigation/navigation_overlay_3d.tscn"
 
+[sub_resource type="Resource" id="Resource_formation"]
+script = ExtResource("2_entry")
+title = "Formation layouts"
+description = "Line, grid, wedge, and circle FormationLayout slots drawn from their preview descriptions (M3-06). Up/Down: unit count; Left/Right: rotate; A: anchor policy."
+scene_2d = "res://demo/formation/formation_layout_2d.tscn"
+scene_3d = "res://demo/formation/formation_layout_3d.tscn"
+
 [resource]
 script = ExtResource("1_catalog")
-entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation")])
+entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation")])
