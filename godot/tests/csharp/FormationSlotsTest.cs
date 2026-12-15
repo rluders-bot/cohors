@@ -200,13 +200,29 @@ public class FormationSlotsTest
 	}
 
 	[TestCase]
-	public void GenerationIsStableAndPrefixConsistentForLinesWedgesAndGrids()
+	public void GenerationIsStableAndOnlyAFrontWedgeIsPrefixConsistent()
 	{
-		var first = FormationSlots.Generate(Layout(FormationKind.Wedge, anchor: FormationAnchor.Front), 9);
-		var second = FormationSlots.Generate(Layout(FormationKind.Wedge, anchor: FormationAnchor.Front), 9);
+		var frontWedge = Layout(FormationKind.Wedge, anchor: FormationAnchor.Front);
+		var first = FormationSlots.Generate(frontWedge, 9);
+		var second = FormationSlots.Generate(frontWedge, 9);
 		AssertThat(first.SequenceEqual(second)).IsTrue();
-		var fewer = FormationSlots.Generate(Layout(FormationKind.Wedge, anchor: FormationAnchor.Front), 6);
-		AssertThat(first.Take(6).SequenceEqual(fewer)).IsTrue();
+		AssertThat(first.Take(6).SequenceEqual(FormationSlots.Generate(frontWedge, 6))).IsTrue();
+
+		// A line is centred on the count, so its first slot moves when units join.
+		var line = Layout(FormationKind.Line, spacing: 1f);
+		AssertSlot(FormationSlots.Generate(line, 3)[0], -1f, 0f);
+		AssertSlot(FormationSlots.Generate(line, 5)[0], -2f, 0f);
+		AssertThat(FormationSlots.Generate(line, 5).Take(3).SequenceEqual(FormationSlots.Generate(line, 3))).IsFalse();
+
+		// CENTER and BACK anchors shift every slot by an amount that depends on the count.
+		foreach (var anchor in new[] { FormationAnchor.Center, FormationAnchor.Back })
+		{
+			var wedge = Layout(FormationKind.Wedge, anchor: anchor);
+			var nine = FormationSlots.Generate(wedge, 9);
+			var six = FormationSlots.Generate(wedge, 6);
+			AssertThat(nine.Take(6).SequenceEqual(six)).OverrideFailureMessage($"{anchor} wedge kept its prefix").IsFalse();
+			AssertThat(MathF.Abs(nine[0].Y - six[0].Y) > Tolerance).IsTrue();
+		}
 	}
 
 	[TestCase]

@@ -46,8 +46,14 @@ rely on it.
 | `CIRCLE` | a ring whose neighbours are `spacing` apart (radius `spacing / (2 sin(π/n))`); one unit stands on the centre | from the front, clockwise |
 | `CUSTOM` | the authored `slot_offsets` | authored order |
 
-`LINE` and `WEDGE` are prefix-stable: the first *k* slots for *n* units equal the slots for *k*
-units. `GRID` is not, since adding units can change how many sit in each rank.
+Only `WEDGE` with the `FRONT` anchor is prefix-stable: the first *k* slots for *n* units equal the
+slots for *k* units, because the tip stays at the front edge whatever the count. A `CUSTOM` layout
+keeps its prefix only while the slot its anchor measures from (the front-most slot for `FRONT`, the
+rear-most for `BACK`) is among the first *k*; with `CENTER` it does not. For every other layout,
+adding or removing a unit can move all the slots: `LINE` and every `GRID` rank are centred on the
+count, `CIRCLE` changes its radius, `GRID` changes how many units sit in each rank, and the `CENTER`
+and `BACK` anchors shift every slot by an amount that depends on the count. Slot assignment must
+therefore regenerate the slots for the current count instead of reusing an older list.
 
 ## Validation
 
