@@ -14,7 +14,8 @@ extends Resource
 enum Kind {
 	## One rank, left to right.
 	LINE,
-	## `ranks` rows filled front rank first, each left to right; a partial last rank is centred.
+	## min(`ranks`, units) rows; units spread evenly, the front ranks take the extra ones; each rank
+	## left to right and centred.
 	GRID,
 	## A chevron: the tip, then a left and a right slot per rank behind it.
 	WEDGE,
@@ -106,7 +107,8 @@ func get_warnings() -> PackedStringArray:
 ## `facing` (a [from, to] arrow along local forward), and `warnings`. Draw it with draw_circle /
 ## draw_line, or in an editor gizmo.
 func get_preview_2d(count: int) -> Dictionary:
-	var slots := get_slots_2d(count)
+	var description: Dictionary = _get_generator().describe(self, count)
+	var slots := PackedVector2Array(description.slots)
 	var radius := _preview_radius(slots)
 	var bounds := Rect2()
 	for i in slots.size():
@@ -118,7 +120,7 @@ func get_preview_2d(count: int) -> Dictionary:
 		"slot_radius": radius,
 		"bounds": bounds,
 		"facing": PackedVector2Array([Vector2.ZERO, tip]),
-		"warnings": get_warnings(),
+		"warnings": PackedStringArray(description.warnings),
 	}
 
 

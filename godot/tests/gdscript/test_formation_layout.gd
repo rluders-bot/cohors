@@ -56,6 +56,15 @@ func test_order_is_stable_between_calls_and_instances() -> void:
 	assert_array(a.get_slots_2d(11)).is_equal(b.get_slots_2d(11))
 
 
+func test_grid_uses_every_authored_rank() -> void:
+	var layout := _layout(FormationLayout.Kind.GRID)
+	layout.ranks = 4
+	var rows := {}
+	for slot in layout.get_slots_2d(5):
+		rows[snappedf(slot.y, 0.001)] = true
+	assert_int(rows.size()).is_equal(4)
+
+
 func test_invalid_values_warn_and_return_no_slots() -> void:
 	var layout := _layout(FormationLayout.Kind.GRID, 0.0)
 	layout.ranks = 0

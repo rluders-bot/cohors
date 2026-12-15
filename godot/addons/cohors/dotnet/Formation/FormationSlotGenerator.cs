@@ -13,15 +13,19 @@ namespace RTSFramework.Formation;
 public partial class FormationSlotGenerator : RefCounted
 {
 	/// <summary>The local slot offsets on the movement plane (x right, forward -y), in slot order.</summary>
-	public Vector2[] generate(Resource layout, int count)
+	public Vector2[] generate(Resource layout, int count) => ToVectors(FormationSlots.Generate(Read(layout), count));
+
+	/// <summary>
+	/// Slots and warnings from one call, for previews: { "slots": Vector2[], "warnings": string[] }.
+	/// </summary>
+	public Godot.Collections.Dictionary describe(Resource layout, int count)
 	{
-		var slots = FormationSlots.Generate(Read(layout), count);
-		var result = new Vector2[slots.Length];
-		for (var i = 0; i < slots.Length; i++)
+		var parameters = Read(layout);
+		return new Godot.Collections.Dictionary
 		{
-			result[i] = new Vector2(slots[i].X, slots[i].Y);
-		}
-		return result;
+			["slots"] = ToVectors(FormationSlots.Generate(parameters, count)),
+			["warnings"] = FormationSlots.Validate(parameters).ToArray(),
+		};
 	}
 
 	public int slot_count(Resource layout, int requested) => FormationSlots.SlotCount(Read(layout), requested);
@@ -31,6 +35,16 @@ public partial class FormationSlotGenerator : RefCounted
 	public string[] validate(Resource layout) => FormationSlots.Validate(Read(layout)).ToArray();
 
 	public int hard_slot_limit() => FormationSlots.HardSlotLimit;
+
+	private static Vector2[] ToVectors(SlotOffset[] slots)
+	{
+		var result = new Vector2[slots.Length];
+		for (var i = 0; i < slots.Length; i++)
+		{
+			result[i] = new Vector2(slots[i].X, slots[i].Y);
+		}
+		return result;
+	}
 
 	private static FormationParameters Read(Resource layout)
 	{

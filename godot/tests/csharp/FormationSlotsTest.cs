@@ -80,6 +80,22 @@ public class FormationSlotsTest
 	}
 
 	[TestCase]
+	public void GridUsesEveryAuthoredRankWhenThereAreEnoughUnits()
+	{
+		// 5 units in 4 ranks: 4 rows, the front rank holds the extra unit.
+		var slots = FormationSlots.Generate(Layout(FormationKind.Grid, spacing: 2f, ranks: 4, anchor: FormationAnchor.Front), 5);
+		AssertThat(slots.Select(s => s.Y).Distinct().Count()).IsEqual(4);
+		AssertSlot(slots[0], -1f, 0f);
+		AssertSlot(slots[1], 1f, 0f);
+		AssertSlot(slots[2], 0f, 2f);
+		AssertSlot(slots[3], 0f, 4f);
+		AssertSlot(slots[4], 0f, 6f);
+		// 10 units in 4 ranks: 3, 3, 2, 2.
+		var ten = FormationSlots.Generate(Layout(FormationKind.Grid, spacing: 1f, ranks: 4, anchor: FormationAnchor.Front), 10);
+		AssertThat(ten.GroupBy(s => s.Y).Select(g => g.Count()).ToArray()).ContainsExactly(3, 3, 2, 2);
+	}
+
+	[TestCase]
 	public void GridWithMoreRanksThanUnitsIsAColumn()
 	{
 		var slots = FormationSlots.Generate(Layout(FormationKind.Grid, spacing: 1f, ranks: 4, anchor: FormationAnchor.Front), 3);

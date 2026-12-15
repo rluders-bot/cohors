@@ -41,13 +41,13 @@ rely on it.
 | Kind | Shape | Slot order |
 |---|---|---|
 | `LINE` | one rank centred on x = 0 | left to right |
-| `GRID` | `ranks` rows of `ceil(n / ranks)` columns; a partial last rank is centred | front rank first, each rank left to right |
+| `GRID` | `min(ranks, n)` rows; units spread evenly (`n / rows` each, the front `n % rows` rows take one more), every rank centred | front rank first, each rank left to right |
 | `WEDGE` | a chevron: the tip, then per rank one slot left and one right, each one `spacing` step (at 45°) behind and outside the previous | tip, then left, right per rank; an even count leaves the last rank with only its left slot |
 | `CIRCLE` | a ring whose neighbours are `spacing` apart (radius `spacing / (2 sin(π/n))`); one unit stands on the centre | from the front, clockwise |
 | `CUSTOM` | the authored `slot_offsets` | authored order |
 
-`LINE`, `WEDGE`, and `GRID` are prefix-stable: the first *k* slots for *n* units equal the slots for
-*k* units when the rank layout does not change (always for line and wedge).
+`LINE` and `WEDGE` are prefix-stable: the first *k* slots for *n* units equal the slots for *k*
+units. `GRID` is not, since adding units can change how many sit in each rank.
 
 ## Validation
 
@@ -55,13 +55,15 @@ rely on it.
 spacing, fewer than one grid rank, an unknown kind or anchor, a non-finite orientation or offset,
 `max_slots` outside 1..1024, more `slot_offsets` than `max_slots`, a `CUSTOM` layout without offsets,
 and slots that overlap. A layout with a fatal problem (spacing, ranks, kind, anchor, non-finite values)
-returns no slots; limit and overlap problems still return slots.
+returns no slots; limit and overlap problems still return slots. The overlap check runs at the
+layout's capacity (`max_slots` units, or every custom offset), so `slot_offsets` that only collide at
+a smaller unit count are not reported.
 
 ## Previews
 
 `get_preview_2d(n)` and `get_preview_3d(n)` return a gizmo-friendly description that needs no scene:
 `slots`, `slot_radius` (half the spacing), `bounds` (`Rect2` / flat `AABB`), `facing` (an arrow along
-local forward), and `warnings`. `godot/demo/formation/` draws them with `_draw` in 2D and one
+local forward), and `warnings`. The slots and warnings come from one C# call (`describe`). `godot/demo/formation/` draws them with `_draw` in 2D and one
 `ImmediateMesh` in 3D. Inspector integration is M7-01.
 
 ## Adding a layout

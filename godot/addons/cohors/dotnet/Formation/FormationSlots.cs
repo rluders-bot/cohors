@@ -223,19 +223,24 @@ public static class FormationSlots
 	}
 
 	/// <summary>
-	/// <paramref name="ranks"/> rows of ceil(count / ranks) columns, filled front rank first and left to
-	/// right; a partial last rank is centred. Fewer units than ranks give one slot per rank.
+	/// min(<paramref name="ranks"/>, count) rows. Units spread evenly over the rows: each holds
+	/// count / rows units and the front count % rows rows hold one more, so every authored rank is used
+	/// once there are enough units. Filled front rank first, each rank left to right and centred.
 	/// </summary>
 	private static SlotOffset[] Grid(int count, float spacing, int ranks)
 	{
-		var columns = (count + ranks - 1) / ranks;
+		var rows = Math.Min(ranks, count);
+		var perRow = count / rows;
+		var longer = count % rows;
 		var slots = new SlotOffset[count];
-		for (var i = 0; i < count; i++)
+		var i = 0;
+		for (var rank = 0; rank < rows; rank++)
 		{
-			var rank = i / columns;
-			var column = i % columns;
-			var inRank = Math.Min(columns, count - rank * columns);
-			slots[i] = new SlotOffset((column - (inRank - 1) * 0.5f) * spacing, rank * spacing);
+			var inRank = perRow + (rank < longer ? 1 : 0);
+			for (var column = 0; column < inRank; column++)
+			{
+				slots[i++] = new SlotOffset((column - (inRank - 1) * 0.5f) * spacing, rank * spacing);
+			}
 		}
 		return slots;
 	}
