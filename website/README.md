@@ -54,8 +54,8 @@ which the Pages workflow sets to `'true'` for its build step. When it is `true`,
 
 The same variable is read in the app code. `basePath` only prefixes
 `next/link` and router URLs, so the shared assets, the search endpoint
-(`/cohors/api/search`), and the `llms.txt` and OG image URLs built in
-`lib/source.ts` add `/cohors` themselves. Without `GITHUB_PAGES`, none of this
+(`/cohors/api/search`), and the `llms.mdx` page URLs and OG image URLs built
+in `lib/source.ts` add `/cohors` themselves. Without `GITHUB_PAGES`, none of this
 applies and the site builds for `npm run start` at the root path.
 
 To preview the export locally, build it and serve `out/` under `/cohors`.
@@ -76,10 +76,10 @@ A static export has no server at request time. The
 what that rules out. For this site it matters most for route handlers. They
 only support `GET`, must be marked `export const dynamic = 'force-static'`, and
 cannot read the incoming `Request`. So every handler in `app/` (search,
-`llms.txt`, the `.mdx` pages and the OG images) runs once at build time, and
-dynamic segments need `generateStaticParams()`. The search route serves the
-whole index as a static file (`search.staticGET`), and the search runs in the
-browser. Redirects, rewrites, custom headers, proxy (middleware) and Server
+`llms.txt`, `llms-full.txt`, the `llms.mdx` pages and the OG images) runs once
+at build time, and dynamic segments need `generateStaticParams()`. The search
+route serves the whole index as a static file (`search.staticGET`), and the
+search runs in the browser. Redirects, rewrites, custom headers, proxy (middleware) and Server
 Actions are not available on the published site either.
 
 Fumadocs reads `content/docs/` from `lib/source.ts`. Add or update published
