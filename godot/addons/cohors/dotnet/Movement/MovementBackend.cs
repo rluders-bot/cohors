@@ -1,0 +1,266 @@
+#pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
+using System;
+using Godot;
+
+namespace RTSFramework.Movement;
+
+/// <summary>
+/// The GDScript-facing movement backend (C-09, M3-01): one call computes the desired velocities of a
+/// whole batch of agents from packed arrays, and one call integrates them. It only converts packed
+/// data and loops over agents in index order; the formulas live in <see cref="SteeringPipeline"/>
+/// and <see cref="MovementIntegrator"/>.
+///
+/// Packed layout (every per-agent array has one entry per agent, in the same order):
+/// <list type="bullet">
+/// <item><c>positions</c>, <c>velocities</c>, <c>targets</c>: Vector2 (2D) or Vector3 (3D; steering
+/// uses x and z, the output y is 0 for velocities and kept from the input for positions).</item>
+/// <item><c>modes</c>: one byte per agent, <see cref="TargetMode"/> (0 none, 1 seek, 2 arrive).</item>
+/// <item><c>neighbor_offsets</c> (agents + 1 entries) and <c>neighbor_indices</c>: agent i's
+/// neighbours are <c>neighbor_indices[offsets[i] .. offsets[i + 1]]</c>, indices into the same batch,
+/// applied in that order. Both empty means no neighbours. An agent listed as its own neighbour is
+/// ignored. The agent index is the separation tie-break key.</item>
+/// <item><c>obstacles</c>: circles shared by the batch, three floats each: x, y (z in 3D), radius.</item>
+/// </list>
+/// An unprepared backend returns an empty array. Malformed input (mismatched sizes, a bad offset or
+/// index) returns an empty array and pushes an error; nothing is partially computed.
+/// </summary>
+[GlobalClass]
+public partial class MovementBackend : Node
+{
+	private SteeringNeighbor[] _neighborScratch = Array.Empty<SteeringNeighbor>();
+
+	/// <summary>The MovementProfile bound by <see cref="prepare"/>, or null.</summary>
+	public Resource? Profile { get; private set; }
+
+	/// <summary>The configuration read from <see cref="Profile"/> at <see cref="prepare"/>.</summary>
+	public SteeringConfig Config { get; private set; } = SteeringConfig.Default;
+
+	public bool is_prepared() => Profile != null;
+
+	/// <summary>
+	/// Binds a MovementProfile and reads its values; call again after editing the profile. False (and
+	/// unprepared) when the profile is null or invalid.
+	/// </summary>
+	public bool prepare(Resource? profile)
+	{
+		Profile = null;
+		if (profile == null)
+		{
+			return false;
+		}
+		var config = ConfigFrom(profile);
+		if (config.Validate().Count > 0)
+		{
+			return false;
+		}
+		Config = config;
+		Profile = profile;
+		return true;
+	}
+
+	/// <summary>Reads a MovementProfile (or any Resource with the same properties) into plain data.</summary>
+	public static SteeringConfig ConfigFrom(Resource profile) => new(
+		MaxSpeed: (float)profile.Get("max_speed"),
+		MaxAcceleration: (float)profile.Get("max_acceleration"),
+		ArrivalRadius: (float)profile.Get("arrival_radius"),
+		ArrivalTolerance: (float)profile.Get("arrival_tolerance"),
+		WaypointTolerance: (float)profile.Get("waypoint_tolerance"),
+		AgentRadius: (float)profile.Get("agent_radius"),
+		SeparationRadius: (float)profile.Get("separation_radius"),
+		SeparationWeight: (float)profile.Get("separation_weight"),
+		AvoidanceLookahead: (float)profile.Get("avoidance_lookahead"),
+		AvoidanceWeight: (float)profile.Get("avoidance_weight"));
+
+	/// <summary>Desired velocities for a 2D batch; see the class summary for the layout.</summary>
+	public Vector2[] compute_desired_velocities_2d(Vector2[] positions, Vector2[] velocities, Vector2[] targets,
+		byte[] modes, int[] neighbor_offsets, int[] neighbor_indices, float[] obstacles)
+	{
+		var n = positions.Length;
+		if (!CheckBatch(n, velocities.Length, targets.Length, modes.Length, neighbor_offsets, neighbor_indices, obstacles))
+		{
+			return Array.Empty<Vector2>();
+		}
+		var pos = new Vec2[n];
+		for (var i = 0; i < n; i++)
+		{
+			pos[i] = new Vec2(positions[i].X, positions[i].Y);
+		}
+		var output = new Vector2[n];
+		var obstacleData = Obstacles(obstacles);
+		for (var i = 0; i < n; i++)
+		{
+			var v = Desired(i, pos, new Vec2(velocities[i].X, velocities[i].Y), new Vec2(targets[i].X, targets[i].Y),
+				modes[i], neighbor_offsets, neighbor_indices, obstacleData);
+			output[i] = new Vector2(v.X, v.Y);
+		}
+		return output;
+	}
+
+	/// <summary>Desired velocities for a 3D batch on the (x, z) plane; output y is 0.</summary>
+	public Vector3[] compute_desired_velocities_3d(Vector3[] positions, Vector3[] velocities, Vector3[] targets,
+		byte[] modes, int[] neighbor_offsets, int[] neighbor_indices, float[] obstacles)
+	{
+		var n = positions.Length;
+		if (!CheckBatch(n, velocities.Length, targets.Length, modes.Length, neighbor_offsets, neighbor_indices, obstacles))
+		{
+			return Array.Empty<Vector3>();
+		}
+		var pos = new Vec2[n];
+		for (var i = 0; i < n; i++)
+		{
+			pos[i] = new Vec2(positions[i].X, positions[i].Z);
+		}
+		var output = new Vector3[n];
+		var obstacleData = Obstacles(obstacles);
+		for (var i = 0; i < n; i++)
+		{
+			var v = Desired(i, pos, new Vec2(velocities[i].X, velocities[i].Z), new Vec2(targets[i].X, targets[i].Z),
+				modes[i], neighbor_offsets, neighbor_indices, obstacleData);
+			output[i] = new Vector3(v.X, 0f, v.Y);
+		}
+		return output;
+	}
+
+	/// <summary>
+	/// The integration step for a 2D batch: returns <c>[positions, velocities, facings]</c> (three
+	/// PackedVector2Array; facings are unit vectors, kept from the input while an agent is stopped).
+	/// </summary>
+	public Godot.Collections.Array integrate_2d(Vector2[] positions, Vector2[] velocities, Vector2[] desired, Vector2[] facings, float delta)
+	{
+		var n = positions.Length;
+		if (!CheckIntegrate(n, velocities.Length, desired.Length, facings.Length))
+		{
+			return new Godot.Collections.Array();
+		}
+		var outPositions = new Vector2[n];
+		var outVelocities = new Vector2[n];
+		var outFacings = new Vector2[n];
+		for (var i = 0; i < n; i++)
+		{
+			var r = MovementIntegrator.Step(new Vec2(positions[i].X, positions[i].Y), new Vec2(velocities[i].X, velocities[i].Y),
+				new Vec2(facings[i].X, facings[i].Y), new Vec2(desired[i].X, desired[i].Y), Config, delta);
+			outPositions[i] = new Vector2(r.Position.X, r.Position.Y);
+			outVelocities[i] = new Vector2(r.Velocity.X, r.Velocity.Y);
+			outFacings[i] = new Vector2(r.Facing.X, r.Facing.Y);
+		}
+		return new Godot.Collections.Array { outPositions, outVelocities, outFacings };
+	}
+
+	/// <summary>
+	/// The integration step for a 3D batch on the (x, z) plane: returns <c>[positions, velocities,
+	/// facings]</c> (three PackedVector3Array); positions keep their y, velocities and facings have y 0.
+	/// </summary>
+	public Godot.Collections.Array integrate_3d(Vector3[] positions, Vector3[] velocities, Vector3[] desired, Vector3[] facings, float delta)
+	{
+		var n = positions.Length;
+		if (!CheckIntegrate(n, velocities.Length, desired.Length, facings.Length))
+		{
+			return new Godot.Collections.Array();
+		}
+		var outPositions = new Vector3[n];
+		var outVelocities = new Vector3[n];
+		var outFacings = new Vector3[n];
+		for (var i = 0; i < n; i++)
+		{
+			var r = MovementIntegrator.Step(new Vec2(positions[i].X, positions[i].Z), new Vec2(velocities[i].X, velocities[i].Z),
+				new Vec2(facings[i].X, facings[i].Z), new Vec2(desired[i].X, desired[i].Z), Config, delta);
+			outPositions[i] = new Vector3(r.Position.X, positions[i].Y, r.Position.Y);
+			outVelocities[i] = new Vector3(r.Velocity.X, 0f, r.Velocity.Y);
+			outFacings[i] = new Vector3(r.Facing.X, 0f, r.Facing.Y);
+		}
+		return new Godot.Collections.Array { outPositions, outVelocities, outFacings };
+	}
+
+	private Vec2 Desired(int i, Vec2[] positions, Vec2 velocity, Vec2 target, byte mode,
+		int[] offsets, int[] indices, SteeringObstacle[] obstacles)
+	{
+		var count = 0;
+		if (offsets.Length > 0)
+		{
+			var start = offsets[i];
+			var end = offsets[i + 1];
+			if (_neighborScratch.Length < end - start)
+			{
+				_neighborScratch = new SteeringNeighbor[end - start];
+			}
+			for (var k = start; k < end; k++)
+			{
+				var j = indices[k];
+				if (j != i)
+				{
+					_neighborScratch[count++] = new SteeringNeighbor(positions[j], j);
+				}
+			}
+		}
+		return SteeringPipeline.DesiredVelocity(positions[i], velocity, i, target, (TargetMode)mode,
+			_neighborScratch.AsSpan(0, count), obstacles, Config);
+	}
+
+	private static SteeringObstacle[] Obstacles(float[] data)
+	{
+		var obstacles = new SteeringObstacle[data.Length / 3];
+		for (var k = 0; k < obstacles.Length; k++)
+		{
+			obstacles[k] = new SteeringObstacle(new Vec2(data[3 * k], data[3 * k + 1]), data[3 * k + 2]);
+		}
+		return obstacles;
+	}
+
+	private bool CheckBatch(int n, int velocities, int targets, int modes, int[] offsets, int[] indices, float[] obstacles)
+	{
+		if (!IsReady())
+		{
+			return false;
+		}
+		if (velocities != n || targets != n || modes != n)
+		{
+			return Fail($"positions, velocities, targets and modes must have the same size ({n}, {velocities}, {targets}, {modes})");
+		}
+		if (obstacles.Length % 3 != 0)
+		{
+			return Fail($"obstacles must hold x, y, radius triples (size {obstacles.Length})");
+		}
+		if (offsets.Length == 0)
+		{
+			return indices.Length == 0 || Fail("neighbor_indices without neighbor_offsets");
+		}
+		if (offsets.Length != n + 1 || offsets[0] != 0 || offsets[n] != indices.Length)
+		{
+			return Fail($"neighbor_offsets must have {n + 1} entries, start at 0 and end at {indices.Length}");
+		}
+		for (var i = 0; i < n; i++)
+		{
+			if (offsets[i + 1] < offsets[i])
+			{
+				return Fail($"neighbor_offsets must not decrease (at {i})");
+			}
+		}
+		foreach (var j in indices)
+		{
+			if (j < 0 || j >= n)
+			{
+				return Fail($"neighbor index {j} is outside the batch of {n}");
+			}
+		}
+		return true;
+	}
+
+	private bool CheckIntegrate(int n, int velocities, int desired, int facings)
+	{
+		if (!IsReady())
+		{
+			return false;
+		}
+		return (velocities == n && desired == n && facings == n)
+			|| Fail($"positions, velocities, desired and facings must have the same size ({n}, {velocities}, {desired}, {facings})");
+	}
+
+	/// <summary>Unprepared is a defined state (empty results, no error), as for navigation backends.</summary>
+	private bool IsReady() => is_prepared();
+
+	private static bool Fail(string message)
+	{
+		GD.PushError($"MovementBackend: {message}");
+		return false;
+	}
+}

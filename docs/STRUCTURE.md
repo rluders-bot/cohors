@@ -19,9 +19,11 @@ cohors/
 │   │   ├── core/                 # identity, events, modules, base component/manager, RTSController
 │   │   │   └── spatial/          # spatial adapters (M0-08) and picking seam (M0-10), C-03
 │   │   ├── entities/             # BaseEntity, UnitEntity, BuildingEntity, ResourceEntity
-│   │   ├── features/             # camera, combat, command, construction, resource,
-│   │   │                         # selection, state_machine, vision
-│   │   ├── dotnet/Core/          # C# interop probe (M0-02)
+│   │   ├── features/             # camera, combat, command, construction, movement, navigation,
+│   │   │                         # resource, selection, state_machine, vision
+│   │   ├── dotnet/Core/          # C# interop probe (M0-02), EntityId (M1-01)
+│   │   ├── dotnet/Navigation/    # navigation backends, grid world, pathfinding (M2)
+│   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01)
 │   │   ├── plugin.cfg
 │   │   ├── plugin_types.gd       # the only list of registered node types (M0-07, C-21)
 │   │   └── plugin.gd             # registers/unregisters the table via plugin_type_registrar.gd
