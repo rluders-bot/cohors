@@ -11,8 +11,9 @@ using RTSFramework.Core;
 /// point on a cell boundary belongs to the cell on its positive side and is never stored twice. A radius
 /// query visits every cell its bounding square overlaps (or, when that is more cells than are occupied,
 /// the occupied cells) and keeps the points that pass the inclusive distance test in double precision.
-/// The test also requires <c>|dx| &lt;= r</c> and <c>|dy| &lt;= r</c>; float coordinates subtract exactly in
-/// double, so a point that passes always lies in a visited cell.
+/// The test also requires <c>|dx| &lt;= r</c> and <c>|dy| &lt;= r</c>, and the visited cell range is widened
+/// by a few ULPs so that a point that passes always lies in a visited cell, whatever the cell size (see
+/// the normative rules in <c>docs/spatial-index.md</c>).
 ///
 /// Storage is dense: slot arrays for ID, position, cell, and position within the cell's list, an ID →
 /// slot map, and a cell → slot list map with swap-removal. Nothing depends on dictionary or insertion
@@ -284,7 +285,7 @@ public sealed class SpatialHash : ISpatialIndex
 		{
 			throw new ArgumentException("xs and ys must have the same length");
 		}
-		if (radii.Length != 1 && radii.Length != xs.Length && xs.Length > 0)
+		if (radii.Length != 1 && radii.Length != xs.Length)
 		{
 			throw new ArgumentException("radii must hold one value or one per query");
 		}
@@ -312,8 +313,12 @@ public sealed class SpatialHash : ISpatialIndex
 		}
 		double r = radius;
 		double r2 = r * r;
-		long cx0 = CellIndex(x - r), cx1 = CellIndex(x + r);
-		long cy0 = CellIndex(y - r), cy1 = CellIndex(y + r);
+		// The rounded dx = px - x can be <= r while the exact distance is slightly above r, so the cell
+		// range is widened by a few ULPs: BitIncrement(r) exceeds r * (1 + 2^-53), the largest exact
+		// |px - x| that rounds to <= r, and the outer step covers the rounding of x +/- that bound.
+		var reach = Math.BitIncrement(r);
+		long cx0 = CellIndex(Math.BitDecrement(x - reach)), cx1 = CellIndex(Math.BitIncrement(x + reach));
+		long cy0 = CellIndex(Math.BitDecrement(y - reach)), cy1 = CellIndex(Math.BitIncrement(y + reach));
 		var found = 0;
 		if ((double)(cx1 - cx0 + 1) * (cy1 - cy0 + 1) > _cells.Count)
 		{

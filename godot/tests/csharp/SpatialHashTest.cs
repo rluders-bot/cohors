@@ -293,6 +293,26 @@ public class SpatialHashTest
 	}
 
 	[TestCase]
+	public void RoundedDistanceAcceptsAreFoundWhateverTheCellSize()
+	{
+		// dx = 1 - (-1e20) rounds to exactly 1e20 = r, so rule 1 accepts the point although x + r is 0
+		// and the point lies in cell 1 at cell size 1: the widened cell range must still reach it.
+		var id = Id(1);
+		var points = new Dictionary<long, (float X, float Y)> { [id] = (1f, 1f) };
+		foreach (var cellSize in new[] { 4f, 1f, 0.25f })
+		{
+			var hash = new SpatialHash(cellSize, maxResults: 4);
+			AssertThat(hash.Insert(id, 1f, 1f)).IsTrue();
+			foreach (var (cx, cy, r) in new[] { (-1e20f, 0f, 1e20f), (0f, -1e20f, 1e20f), (1e20f, 1f, 1e20f), (1f, 1e20f, 1e20f) })
+			{
+				var expected = BruteForce(points, cx, cy, r);
+				AssertThat(expected).IsEqual(new[] { id });
+				AssertThat(hash.QueryRadius(cx, cy, r)).IsEqual(expected);
+			}
+		}
+	}
+
+	[TestCase]
 	public void FarFromTheOriginCellIndicesClampAndMatchBruteForce()
 	{
 		// At |v| ~ 1e10 a float step is 1,024 and floor(v / 1) is far outside the int range, so every
@@ -364,6 +384,10 @@ public class SpatialHashTest
 		var hash = new SpatialHash();
 		AssertThrown(() => hash.QueryBatch(new[] { 0f }, Array.Empty<float>(), new[] { 1f }, Array.Empty<long>()))
 			.IsInstanceOf<ArgumentException>();
+		AssertThrown(() => hash.QueryBatch(Array.Empty<float>(), Array.Empty<float>(), new[] { 1f, 2f }, Array.Empty<long>()))
+			.IsInstanceOf<ArgumentException>();
+		AssertThat(hash.QueryBatch(Array.Empty<float>(), Array.Empty<float>(), Array.Empty<float>(), Array.Empty<long>()).QueryCount).IsEqual(0);
+		AssertThat(hash.QueryBatch(Array.Empty<float>(), Array.Empty<float>(), new[] { 1f }, Array.Empty<long>()).QueryCount).IsEqual(0);
 		AssertThrown(() => hash.QueryBatch(new[] { 0f, 1f }, new[] { 0f, 1f }, new[] { 1f, 2f, 3f }, Array.Empty<long>()))
 			.IsInstanceOf<ArgumentException>();
 		AssertThat(hash.EstimatedBytes()).IsGreater(0);

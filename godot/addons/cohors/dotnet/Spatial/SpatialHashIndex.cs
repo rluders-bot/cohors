@@ -125,7 +125,7 @@ public partial class SpatialHashIndex : RefCounted
 	/// </summary>
 	public Godot.Collections.Dictionary query_radius_batch(Vector2[] centers, float[] radii, long[] exclude_ids)
 	{
-		if (centers.Length > 0 && radii.Length != 1 && radii.Length != centers.Length)
+		if (radii.Length != 1 && radii.Length != centers.Length)
 		{
 			return Error("radii must hold one value or one per centre");
 		}

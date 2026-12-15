@@ -42,8 +42,13 @@ bit for bit on them. `x`, `y`, and `r` are the stored `float` values widened to 
    sorted by that `double` squared distance, then by unsigned packed ID.
 2. **Cell index in double.** A coordinate `v` falls in cell `floor(v / CellSize)`, with the division
    and `floor` in `double` (`CellSize` widened from `float`). A query visits the cells from
-   `floor((x - r) / CellSize)` to `floor((x + r) / CellSize)`, and the same in `y`, with `x - r` and
-   `x + r` in `double`.
+   `floor(lo / CellSize)` to `floor(hi / CellSize)`, and the same in `y`, where, in `double`,
+   `reach = next_up(r)`, `lo = next_down(x - reach)` and `hi = next_up(x + reach)` (`next_up` and
+   `next_down` are C# `Math.BitIncrement`/`BitDecrement`, C++ `std::nextafter` towards ±infinity).
+   The rounded `dx` of rule 1 is not exact when `px` and `x` are far apart in magnitude: it can be
+   `<= r` while the exact distance is up to `r * (1 + 2^-53)`. The widened range covers every point
+   that rule 1 accepts, so the result never depends on the cell size. It may visit one extra cell
+   row or column, which changes only the cost.
 3. **Clamp to the int range.** Every cell index from rule 2 is clamped to
    `[int.MinValue, int.MaxValue]` (32-bit signed) before use, so coordinates far from the origin
    (around ±1e10 with cell size 1) share the edge cells instead of overflowing. A query applies the

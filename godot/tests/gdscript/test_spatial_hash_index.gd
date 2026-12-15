@@ -96,6 +96,10 @@ func test_malformed_batches_are_rejected() -> void:
 	var batch: Dictionary = _index.query_radius_batch(PackedVector2Array([Vector2.ZERO, Vector2.ONE]),
 		PackedFloat32Array([1.0, 2.0, 3.0]), PackedInt64Array())
 	assert_bool(batch.has("error")).is_true()
+	batch = _index.query_radius_batch(PackedVector2Array(), PackedFloat32Array([1.0, 2.0]), PackedInt64Array())
+	assert_bool(batch.has("error")).is_true()
+	batch = _index.query_radius_batch(PackedVector2Array(), PackedFloat32Array([1.0]), PackedInt64Array())
+	assert_bool(batch.has("error")).is_false()
 	assert_int(_index.set_positions(PackedInt64Array([0]), PackedVector2Array([Vector2.ZERO]))).is_equal(0)
 
 
