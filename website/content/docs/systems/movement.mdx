@@ -77,8 +77,10 @@ ADR-007 is provisional.
 
 <Steps>
   <Step>
-    **Author a layout.** A `FormationLayout` Resource sets kind (line, grid, wedge, circle), spacing, and
-    ranks in the inspector, with 2D and 3D previews and warnings for impossible values.
+    **Author a layout.** A `FormationLayout` Resource sets kind (line, grid, wedge, circle, or custom
+    offsets), centre-to-centre spacing, ranks, orientation, and anchor in the inspector. It returns
+    local slot offsets in a stable order for 2D and 3D, preview descriptions, and warnings for
+    impossible values. <Status state="done" milestone="M3" />
   </Step>
   <Step>
     **Assign slots.** A group order takes the selected `EntityId`s, the layout, an anchor, and a facing,
@@ -98,6 +100,20 @@ flowchart LR
   assign --> q["CommandQueue<br/>one Move per unit"]
   q --> sim["Movement pipeline"]
 ```
+
+Slots are local offsets (x right, forward -y; `(x, 0, y)` in 3D, never any height). Slot order is
+stable so assignment and replay stay deterministic:
+
+| Layout | Slot order |
+|---|---|
+| Line | one rank, left to right |
+| Grid | `ranks` rows, front rank first, each left to right; a partial last rank is centred |
+| Wedge | the tip, then a left and a right slot per rank behind it |
+| Circle | a ring with `spacing` between neighbours, from the front clockwise |
+| Custom | the authored `slot_offsets`, in order |
+
+To add a shape without code, use the custom kind; to add a built-in kind, see
+[`docs/formation.md`](https://github.com/rluders/cohors/blob/main/docs/formation.md).
 
 ## Removing the prototype path
 
