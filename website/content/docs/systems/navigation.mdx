@@ -1,0 +1,332 @@
+---
+title: Navigation
+description: Where to go — backends, the chunked NavigationWorld grid, A*, Dijkstra, flow fields, and their cache.
+---
+
+<Status state="done" milestone="M2" /> The backend contract, navmesh and grid backends, the grid model,
+the editor bake, runtime obstacles, A*, Dijkstra, and flow fields — in C# and native C++ — and the debug
+overlays are implemented.
+
+Navigation answers **where to go**. It does not move anything; [movement](./movement) does. There is no
+single algorithm that fits every case, so Cohors treats navigation as a set of strategies behind one
+backend contract (ADR-005).
+
+## Strategies
+
+| Strategy | Use it for | Status |
+|---|---|---|
+| **A\*** | one unit, one destination, one-off queries | M2-06 (C#) → M2-09 (C++) <Status state="done" /> |
+| **Dijkstra** | integration fields, propagation from a destination | M2-06 → M2-09 <Status state="done" /> |
+| **Flow field** | many units sharing a destination (about 8 or more) | M2-07 → M2-10 <Status state="done" /> |
+| **Godot navmesh** | Node units and small populations | M2-02 <Status state="done" /> |
+| HPA\*, Theta\*, JPS | large maps, any-angle paths, uniform grids | candidates, not scheduled |
+
+```mermaid
+flowchart TD
+  q([Path request]) --> n{"How many units<br/>share the destination?"}
+  n -- "one / few" --> b{"Backend"}
+  b -- grid --> astar["A* over NavigationWorld"]
+  b -- navmesh --> nm["NavigationServer2D/3D"]
+  n -- many --> ff["Flow field<br/>(one build, N samples)"]
+  ff --> cache[("Cache by goal + diagonal policy<br/>valid while read chunks keep their revisions")]
+```
+
+## Navigation levels
+
+<LayerStack
+  layers={[
+    { title: 'Strategic', tone: 'neutral', subtitle: 'routes between regions or chunks', items: ['HPA* or region graph'], planned: true },
+    { title: 'Tactical', tone: 'cpp', subtitle: 'C++ with a C# fallback', items: ['A*', 'Dijkstra', 'Flow field'] },
+    { title: 'Local', tone: 'csharp', subtitle: 'handled by movement', items: ['Steering', 'Separation', 'Avoidance'], planned: true },
+  ]}
+  caption="Not every level is mandatory in the first release."
+/>
+
+## Backend contract (C-07)
+
+Callers ask a backend for paths and never ask the engine directly. Swapping a backend — a fake, the
+navmesh, the grid (M2-06), native code (M2-09) — needs no caller change.
+
+`INavigationBackend` is a **method set, not a base script**, so GDScript and C# can both implement it.
+Names are snake_case in both languages, because GDScript calls C# methods by their declared names.
+
+| Method | Returns |
+|---|---|
+| `get_dimension()` | `SpatialDimension.DIM_2D` or `DIM_3D` |
+| `prepare(profile, map: RID)` | binds a profile and a map (an invalid `RID` for grid backends); `false` for a null or invalid profile |
+| `find_path(from, to)` | `PackedVector2Array` / `PackedVector3Array`: the snapped start first, the goal last; empty when unprepared, mismatched, or unreachable |
+| `find_paths(queries)` | batch form: `[from, to]` pairs in, paths out in the same order |
+| `next_path_position(from, to)` | first path point away from `from`, or `from` when there is no path |
+| `is_reachable(from, to)` | `bool` |
+| `get_revision()` | opaque map or grid revision; compare with `==` only |
+
+- **No nulls:** an empty result is returned where one is defined.
+- **Long paths** keep their first `max_path_points` points; re-query to continue.
+- **Synchronous.** `find_paths` is the batching seam: collect queries and submit them once per tick,
+  within `query_budget`. Nothing is called per entity per frame.
+- **C#:** extend `RTSFramework.Navigation.NavigationBackend` and override `FindPath3D` and/or
+  `FindPath2D`; the base binds the profile, applies the point cap, and provides the batch and
+  next-position forms. **GDScript:** a `Node` with the same seven methods.
+- `NavigationBackendContract.missing_methods(node)` / `implements(node)` check a backend. GDScript
+  cannot use C# class names as static types, so load a C# backend by path and type it as `Node`.
+- A conformance suite runs every case against a GDScript fake and a C# fake.
+
+### Godot navmesh backends
+
+`NavmeshBackend3D` and `NavmeshBackend2D` (C#) answer the contract over a `NavigationServer3D` /
+`NavigationServer2D` map, with **no `NavigationAgent` and no node per unit**.
+
+- `prepare(profile, map_rid)` needs a valid map and a profile of the backend's dimension.
+- Paths come from `map_get_path` (optimized), filtered by navigation layers.
+- Godot returns a path to the closest reachable point; the backends return an **empty path** when it
+  ends farther than `max(agent_radius, cell_size)` from the goal.
+- Before the map's first sync they return empty paths. The revision is `"map_id:iteration_id"`.
+
+### NavigationProfile
+
+A **`NavigationProfile`** Resource describes the agent. Profiles such as *Infantry*, *WheeledVehicle*,
+*Aircraft*, or *Worker* are data, not code.
+
+| Field | Meaning |
+|---|---|
+| `dimension` | 2 or 3 |
+| `agent_radius`, `agent_height` | world units (metres in 3D, pixels in 2D) |
+| `max_slope_degrees` | 0..90, 3D only |
+| `cell_size`, `chunk_size` | grid cell edge, and chunk edge in cells |
+| `cost_multipliers` | terrain → multiplier (> 0) |
+| `diagonal_policy` | `NEVER`, `NO_CORNER_CUTTING`, `ALWAYS` |
+| `max_path_points`, `query_budget`, `cache_ttl_seconds` | path cap, queries per tick, cache lifetime (0 = no cache) |
+
+`get_warnings()` lists impossible settings instead of crashing — a radius larger than the cell, zero
+sizes, non-positive costs, a cap below 2, a negative TTL — and `prepare` refuses such a profile.
+
+## NavigationWorld (C-08)
+
+The **chunked grid** is the primary representation for group navigation and for vision (ADR-017). It is
+2D in both modes; 3D adds elevation as cell data.
+
+<Diagram caption="A NavigationWorld is a grid of chunks. Each chunk carries its own revision.">
+  <Boundary title="NavigationWorld" subtitle="cell size · chunk size · origin" columns={4}>
+    <Box title="chunk (0,0)" tone="data" tech="rev 3" />
+    <Box title="chunk (1,0)" tone="data" tech="rev 1" />
+    <Box title="chunk (2,0)" tone="data" tech="rev 7 — building placed" />
+    <Box title="chunk (3,0)" tone="data" tech="rev 1" />
+    <Boundary title="Per cell" columns={4}>
+      <Box title="traversal cost" />
+      <Box title="elevation" />
+      <Box title="blocked flag" />
+      <Box title="region / flags" />
+    </Boundary>
+  </Boundary>
+</Diagram>
+
+`RTSFramework.Navigation.Grid.NavigationWorld` is **plain C# with no Godot types**, so the native port
+can share the model. In 3D the grid plane is (x, z).
+
+- **Frozen conventions** (changing them breaks baked maps): world → cell floors, so negative
+  coordinates work; **cost** is a `ushort` in 1/100 units (`100` = normal); **elevation** is a `float`
+  height in world units; **blocked** cells are never walkable.
+- **Reads:** `GetCell`, `IsWalkable`, `WorldToCell`, `CellToWorld` (cell centre), `ChunkOf`, `InBounds`.
+  Reads outside the grid return `GridCell.OutOfBounds` (blocked, maximum cost), never an exception.
+- **Neighbours** come in a fixed order (E, W, S, N, then diagonals); `NoCornerCutting` drops a diagonal
+  next to a blocked orthogonal neighbour.
+- **Revisions:** setters bump only the edited chunk's revision, and only when a value actually changes.
+- **Serialisable and deterministic:** `Serialize()` writes a versioned little-endian binary (magic
+  `CNWG`, version 1); `Deserialize` rejects bad data with a `NavigationWorldFormatException` that says
+  what is wrong. `ContentHash()` is FNV-1a over those bytes.
+
+### Runtime obstacles
+
+<Status state="done" milestone="M2-05" /> `NavigationGridRuntime` (C# node) owns a **working copy** of a
+baked `NavigationGridResource`. Gameplay places and removes obstacles on it; the baked resource is
+never modified, and clearing restores its values.
+
+| Method | Effect |
+|---|---|
+| `set_area_blocked(rect, blocked)` | every cell whose square overlaps the rectangle on the grid plane (touching an edge is not overlap) |
+| `set_circle_blocked(center, radius, blocked)` | every cell closer than `radius`, plus the cell holding the centre |
+| `set_cells_blocked(cells: Rect2i, blocked)` | cell-space form, over `[position, end)` |
+| `clear_area` / `clear_circle` / `clear_cells` | restore the baked blocked flag, cost, and elevation |
+| `apply_updates(updates)` | batch of Dictionaries (`rect`, `cells`, or `center` + `radius`, with `blocked` or `clear: true`); a malformed entry applies nothing |
+| `get_revision()`, `get_chunk_revision(chunk)`, `is_blocked`, `cost_at`, `reset()` | queries; `reset()` drops all runtime obstacles |
+
+- Each call or batch bumps every changed chunk **exactly once** and emits `chunks_changed(chunks,
+  revision)` **once**. Cells already at the target value change nothing, so repeats emit nothing.
+- Runtime blocks are **not reference-counted**: clearing restores baked cells even where another
+  runtime obstacle overlaps, so re-apply the ones that remain.
+- Main thread only; no locking. The pure C# core is `NavigationObstacleMap`, whose fill path does not
+  allocate.
+
+## Editor grid bake
+
+<Status state="done" milestone="M2-04" /> `NavigationGridBaker` is a `@tool` node that turns a level into
+a `NavigationGridResource`, which stores the `NavigationWorld` binary and answers `is_blocked`,
+`cost_at`, `world_to_cell`, `blocked_count`, and `content_hash` from GDScript.
+
+<Steps>
+  <Step>Add `NavigationGridBaker` to the level scene.</Step>
+  <Step>Set `source_root` (a `Node2D` or `Node3D` — this picks the 2D or 3D bake) and `output_path`.</Step>
+  <Step>Press **Bake navigation grid** in the inspector, or call `bake()`. The bake only reads the scene.</Step>
+  <Step>Read the summary: dimensions, blocked/walkable counts, islands removed, memory, time, hash, warnings.</Step>
+</Steps>
+
+- **Settings:** `cell_size`, `chunk_size`, `agent_radius`, `agent_height` (a `profile` overrides all
+  four), `collision_mask`, 3D `ground_level` and `max_step`, `map_bounds` (empty = extent of all
+  geometry), `block_border`, `block_islands`, `max_cells`.
+- **Blocked cells:** a cell is blocked when its centre lies within `agent_radius` of an obstacle's
+  footprint. In 3D a shape is an obstacle when it overlaps the band between `ground_level + max_step`
+  and `ground_level + agent_height`, so a floor is not an obstacle.
+- **Navigation geometry:** when a `NavigationRegion2D/3D` is present, only cells on its polygons are
+  walkable, with cost `round(travel_cost * 100)`.
+- **Islands and border:** `block_islands` keeps only the largest connected walkable area;
+  `block_border` walls off the outer ring.
+- **Size limit:** a grid over `max_cells` is refused with a memory estimate (7 bytes per cell).
+- **Deterministic:** baking the same scene twice gives the same hash.
+- Box, sphere, cylinder, capsule, convex and concave shapes, collision polygons, and navigation
+  regions are supported in both dimensions. Anything else (e.g. `HeightMapShape3D`) is skipped **with a
+  warning**, never as a silent hole. Rendered meshes are never read.
+
+## Grid pathfinding
+
+<Status state="done" milestone="M2-06, M2-09" /> `GridNavigationBackend` (C#) answers the
+[backend contract](#backend-contract-c-07) over a grid. It reads `Runtime` (a `NavigationGridRuntime`,
+live with obstacles) or, without one, `Grid` (a baked resource). The profile supplies the dimension and
+`diagonal_policy`; the map RID is ignored.
+
+| Export | Meaning |
+|---|---|
+| `Algorithm` | `AStar` or `Dijkstra` |
+| `MaxExpansions` | search budget, default 100,000 |
+| `Implementation` | `Auto` (native when the `cohors_native` extension is loaded, else managed), `Managed` (C#, the reference and fallback), or `Native` (errors when the extension is missing) |
+
+- **Paths** start at the query start, pass through intermediate cell centres (3D: y = cell elevation),
+  and end at the goal. `get_revision()` is the grid revision, so caches invalidate on obstacles.
+  `get_last_query()` returns `{status, expanded, cost, cells}`.
+- **Integer costs:** entering a cell costs its cell cost × 1000 straight or × 1414 diagonally.
+- **Heuristic:** octile distance (Manhattan with `NEVER`) × the lowest walkable cell cost, so A\* stays
+  admissible even when terrain costs are below 1.
+- **Deterministic ties:** lower f, then lower h, then lower row-major index; repeated queries return
+  identical paths.
+- **Results:** `Found`, `Unreachable`, `BudgetExceeded`, or `InvalidEndpoint` (goal out of bounds or
+  blocked). A blocked start is allowed, so a unit can step out of it.
+- **Batching across the boundary:** the grid crosses to C++ as packed arrays only when it or its
+  revision changes; `find_paths` sends the whole batch in one call. No per-cell call crosses.
+- **Equivalence:** 600 queries over 120 generated grids (every policy, A\* and Dijkstra) give identical
+  status, cost, and paths in C# and C++. The CI native job runs it with the extension required.
+
+Reference machine, 128×128 grid, ms per query:
+
+| | p50 | p95 | p99 |
+|---|---|---|---|
+| A\*, managed (C#) | 2.77 | 17.01 | 21.45 |
+| A\*, native (C++) | 0.24 | 1.23 | 1.55 |
+| Dijkstra, managed | 10.33 | 19.96 | 20.72 |
+| Dijkstra, native | 0.55 | 1.04 | 1.13 |
+
+Native A\* is about **12× faster**.
+
+## Flow fields
+
+<Status state="done" milestone="M2-07, M2-10" /> Units sharing a destination share **one** field per
+goal; nothing is built per entity.
+
+<Flow
+  numbered
+  steps={[
+    { label: 'Cost field', note: 'cell traversal cost', tone: 'data' },
+    { label: 'Integration field', note: 'reverse Dijkstra from the goal', tone: 'cpp' },
+    { label: 'Direction field', note: 'first step of the cheapest path', tone: 'cpp' },
+    { label: 'Cache', note: 'goal + policy, chunk revisions', tone: 'csharp' },
+    { label: 'Batch sample', note: 'N positions → N directions', tone: 'cpp' },
+  ]}
+/>
+
+On `GridNavigationBackend`:
+
+- `get_flow_direction(goal, position)` returns a unit vector on the grid plane; zero in the goal cell,
+  in a cell that cannot reach the goal, or without a grid.
+- `get_flow_directions(goal, positions)` is the batch form: one lookup, one packed direction per input.
+  Natively it is one boundary call, never a Dictionary per entity.
+- `get_flow_cache_stats()` and `clear_flow_cache()`. The same `Implementation` switch picks the C# or
+  C++ field.
+
+A cell's cost-to-goal equals its A\* path cost, and ties keep the first neighbour in the fixed order,
+so builds are deterministic and both implementations sample the same direction on every cell.
+
+### Cache key and invalidation
+
+Both implementations share the generic `FlowFieldCache<T>`:
+
+| Rule | Value |
+|---|---|
+| Key | goal cell + diagonal policy |
+| Dependencies | every chunk the build read — the reachable region and the blocked cells around it — with its revision at build time |
+| Valid while | the grid keeps its size and every dependency chunk keeps its revision |
+| Eviction | LRU, at most `FlowCacheMaxEntries` (32) fields and `FlowCacheMaxBytes` (16 MiB) |
+
+When a building lands in a chunk, only fields that read that chunk are invalidated — the rest of the
+map keeps its cache. A field costs 9 bytes per cell plus 12 per dependency (a 256×256 field is about
+576 KiB), well inside the navigation/vision memory allowance.
+
+### When a flow field pays off
+
+One cold field build against N individual A\* queries (C#, 128×128 grid, p50 ms per group):
+
+| N | 1 | 2 | 4 | 8 | 16 | 32 | 64 |
+|---|---|---|---|---|---|---|---|
+| A\* | 3.0 | 6.7 | 14.0 | 30.5 | 58.8 | 119.9 | 244.7 |
+| Flow field | 31.4 | 31.4 | 31.5 | 31.4 | 31.5 | 31.4 | 31.4 |
+
+The field breaks even at about **8 units**, and a cache hit removes the build cost entirely. Natively
+the build drops from 31.1 ms to **1.7 ms** (about 18×), and sampling 2,000 positions takes 0.07 ms.
+All navigation benchmarks run locally, never on CI.
+
+## Debug overlays
+
+<Status state="done" milestone="M2-11" /> `NavigationGridOverlay2D` (`Node2D`) and
+`NavigationGridOverlay3D` (`Node3D`) draw a grid for developers, in the editor on the baked grid and,
+when enabled, at runtime. They only read: the baked `grid`, an optional `runtime_path` (live state and
+chunk revisions), and an optional `backend_path` (flow arrows and the path, following the backend's
+`Implementation`).
+
+| Export | Default | Meaning |
+|---|---|---|
+| `enabled_in_editor` | on | draw the baked grid in the editor |
+| `enabled_at_runtime` | **off** | draw during gameplay |
+| `max_cells` | 4096 | draw budget; a larger grid shows a square window around the hovered cell |
+| `show_cell_bounds`, `show_blocked`, `show_costs`, `show_chunks`, `show_flow`, `show_path`, `show_hover` | all on except flow and path | layers |
+| `flow_goal`, `path_from`, `path_to` | — | inputs on the grid plane ((x, y) in 2D, (x, z) in 3D) |
+| `track_mouse`, `hover_point` | on | hover follows the mouse at runtime, otherwise `hover_point` |
+| `height` (3D) | 0.05 | drawing height above the ground |
+
+<LayerStack
+  layers={[
+    { title: 'Hover panel', tone: 'neutral', subtitle: 'show_hover', items: ['cell and state', 'cost', 'chunk + live revision', 'flow direction', 'profile in use'] },
+    { title: 'Path', tone: 'csharp', subtitle: 'show_path — cyan, from the backend', items: ['path_from', 'path_to'] },
+    { title: 'Flow arrows', tone: 'cpp', subtitle: 'show_flow — green, one batched sample', items: ['flow_goal'] },
+    { title: 'Chunk boundaries', tone: 'data', subtitle: 'show_chunks — yellow', items: ['chunk revisions'] },
+    { title: 'Cells', tone: 'data', subtitle: 'show_cell_bounds, show_blocked, show_costs', items: ['blocked: red', 'cost: blue below normal, amber to red above'] },
+  ]}
+  caption="Overlay layers, top to bottom."
+/>
+
+- **No node per cell.** 2D draws immediate-mode; 3D uses one `ImmediateMesh` and one `Label3D`, created
+  only while active and never saved into the scene, so toggling leaks nothing and never marks the scene
+  dirty.
+- `stats` reports `drawn_cells`, `truncated`, `flow_arrows`, and `path_points`.
+- **Demo:** `demo/navigation/navigation_overlay_2d.tscn` and `_3d.tscn` (launcher entry "Navigation
+  overlay"): left click sets the flow goal and path end, right click toggles a wall cell.
+
+## Delivery
+
+| Task | Delivers | Tier | Status |
+|---|---|---|---|
+| M2-01 | `INavigationBackend`, `NavigationProfile`, conformance suite | <Tier tone="csharp" /> | <Status state="done" /> |
+| M2-02 | Godot navmesh backends, 2D and 3D | <Tier tone="csharp" /> | <Status state="done" /> |
+| M2-03 | `NavigationWorld` grid model | <Tier tone="csharp" /> | <Status state="done" /> |
+| M2-04 | Editor grid bake | <Tier tone="gdscript" /> | <Status state="done" /> |
+| M2-05 | Runtime per-chunk obstacles | <Tier tone="csharp" /> | <Status state="done" /> |
+| M2-06 / M2-07 | A*, Dijkstra, flow field + cache (interim) | <Tier tone="csharp" /> | <Status state="done" /> |
+| M2-08 | Native scaffold: CMake, godot-cpp, GDExtension, Catch2 | <Tier tone="cpp" /> | <Status state="done" /> |
+| M2-09 / M2-10 | Native A*/Dijkstra and flow fields with equivalence tests | <Tier tone="cpp" /> | <Status state="done" /> |
+| M2-11 | Debug overlays | <Tier tone="gdscript" /> | <Status state="done" /> |

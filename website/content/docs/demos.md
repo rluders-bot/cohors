@@ -20,6 +20,12 @@ controls. A launcher scene lists them.
 | Combat | squads, attacks, projectiles, abilities | M6 |
 
 The first piece of the Sandbox is in: `godot/demo/sandbox/sandbox_2d.tscn` shows one unit on a grid,
-placed through the 2D spatial adapter, with a 2D camera that pans (arrow keys, screen edges) and zooms
-(mouse wheel). The project opens the launcher (`demo/launcher.tscn`), which lists every demo; the Sandbox 3D scene is
+placed through the 2D spatial adapter, with a `CameraController2D` that pans (arrow keys, screen edges)
+and zooms (mouse wheel), stopping at the map edges. Click or drag a box to select, in both sandboxes,
+through the shared `SelectionManager`; right-click issues a command in 3D. The project opens the launcher (`demo/launcher.tscn`), which lists every demo; the Sandbox 3D scene is
 still the prototype scene described in [Prototype status](./prototype-status). Performance workloads live in `benchmarks/`, not in the demos.
+
+The Navigation demo (`demo/navigation/`, launcher entry "Navigation overlay") shows a 2D and a 3D grid
+with walls, a costed patch, the grid backend, runtime obstacles, and the
+[debug overlays](./systems/navigation#debug-overlays). Left click sets the flow goal and path end; right
+click toggles a wall and the overlay shows the chunk revision change.

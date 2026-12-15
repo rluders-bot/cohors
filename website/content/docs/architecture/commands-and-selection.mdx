@@ -1,0 +1,196 @@
+---
+title: Commands and selection
+description: How a click becomes a selection of IDs, then a command in an ordered queue, then a validated dispatch by EntityId.
+---
+
+<Status state="done" milestone="M0-10, M1-08 to M1-11" /> Picking, ID-based selection, and the command
+pipeline are implemented in GDScript. <Status state="planned" milestone="M4-06" /> Selection and
+commands move onto snapshots and the spatial index with the simulation.
+
+Every change to the game state goes through a **serialisable command**. Input, AI, replays, and tests
+all produce the same `Command` values, and nothing reaches a unit any other way. This is also what keeps
+multiplayer possible later without building it now (ADR-020).
+
+## Pipeline
+
+<Flow
+  steps={[
+    { label: 'Picking seam', note: '2D/3D, on input only', tone: 'gdscript' },
+    { label: 'SelectionManager', note: 'ordered set of EntityId', tone: 'gdscript' },
+    { label: 'Command', note: 'type, team, recipients, target', tone: 'gdscript' },
+    { label: 'CommandQueue', note: 'per team, ordered', tone: 'gdscript' },
+    { label: 'CommandValidator', note: 'pure, read-only', tone: 'gdscript' },
+    { label: 'Dispatch', note: 'recipients by ID', tone: 'gdscript' },
+  ]}
+/>
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor P as Player
+  participant I as Picking seam
+  participant S as SelectionManager
+  participant ch as selection channel
+  participant M as CommandManager
+  participant Q as CommandQueue
+  participant V as CommandValidator
+  participant o as orders channel
+  P->>I: drag box
+  I->>S: entities in box (via registry)
+  S->>S: diff old/new set
+  S-->>ch: EntityDeselected / EntitySelected / SelectionChanged (only on change)
+  ch-->>M: SelectionChanged → current recipients
+  P->>I: right-click ground
+  I->>M: hit (issue_at)
+  M->>M: build Command{MOVE, team, ids, position}
+  M->>Q: enqueue (full → OrderFailed: queue_full)
+  Q->>V: drain_valid(validator, read-only view)
+  alt accepted
+    V-->>M: ""
+    M-->>o: OrderIssued
+    M->>M: _on_command_issued on each live, owned recipient
+  else rejected
+    V-->>M: reason
+    M-->>o: OrderFailed(reason)
+  end
+```
+
+## Selection
+
+`SelectionManager` keeps the selection as an **insertion-ordered set of `EntityId`**, never a node list.
+Order matters for command targeting.
+
+| API | Does |
+|---|---|
+| `get_selected_ids()`, `is_selected(id)` | read the selection |
+| `select_at(screen_position)` | click: picks through the picking seam, resolves the collider to its entity via the registry |
+| `select_in_rect(rect)` | box: selects the registry's live entities whose screen position is inside |
+| `select_ids(ids)`, `clear_selection()` | set it from code |
+
+- **Filtering:** an ID is kept only when it resolves to a live entity whose own `team` equals the
+  manager's `team` and which has a `SelectableComponent`. Stale or unknown IDs are dropped.
+- **Despawn:** when a selected entity leaves the tree, its ID is removed at once, with events.
+- **Events (E-02)**, on each actual change and only then, to the `selection_events` channel:
+  `entity_deselected` per removed ID, `entity_selected` per added ID, then one `selection_changed` with
+  `payload.selected` holding the full ordered list. The `selection_changed(ids)` signal carries the
+  same news.
+
+A HUD listens without a reference to the manager:
+
+```gdscript
+@export var selection_events: EventChannel
+
+func _ready() -> void:
+    selection_events.subscribe(func(event: GameEvent) -> void:
+        if event.name == GameEvents.SELECTION_CHANGED:
+            show_portraits(event.payload["selected"]))
+```
+
+### 2D and 3D
+
+Selection is **dimension-agnostic**. An entity is any registered node with a `team` and a
+`SelectableComponent` under `Components`, so the 2D sandbox unit selects exactly like a 3D
+`BaseEntity`. The picking seam does the projection: the canvas transform in 2D, the camera ray in 3D.
+
+Both RTS cameras share the same input actions — `ui_left/right/up/down` to pan, screen edges to scroll,
+`zoom_in`/`zoom_out` (wheel) to zoom, and `camera_rotate` in 3D only.
+
+| | 2D `CameraController2D` | 3D `CameraController` |
+|---|---|---|
+| Node | `Camera2D` subclass | `camera_controller.tscn` rig around a `Camera3D` |
+| Pan | `pan_speed` px/s, divided by zoom so it feels the same on screen | world units per second |
+| Zoom | `zoom` between `min_zoom` and `max_zoom` in `zoom_step` steps | distance to the target |
+| Bounds | `map_bounds` (`Rect2`) clamps the centre and sets `limit_*`; empty = unbounded | — |
+| Edge scroll | `edge_scroll_margin` px, capped at a quarter of the smaller viewport side | yes |
+| Rotation | none | yes |
+
+From M4, selection queries the simulation's spatial index and snapshots, so a box over 5,000 units
+stays cheap.
+
+## Command (C-06)
+
+`Command` is a Resource:
+
+| Field | Meaning |
+|---|---|
+| `type` | `Command.MOVE`, `Command.ATTACK`, or `Command.FOLLOW`; more types arrive with the demos that use them |
+| `team` | issuing team |
+| `recipients` | `EntityId` list in selection order, captured when the command is built |
+| `target_id` | target entity (ATTACK, FOLLOW), or `EntityId.INVALID` |
+| `target_position` | world point (MOVE): `Vector3` in 3D, `Vector2` in 2D |
+| `payload`, `issuer` | command data and who issued it (player, AI, replay) |
+| `sequence` | enqueue order, stamped by the queue |
+
+```gdscript
+var order := Command.create(Command.MOVE, team, selection.get_selected_ids(), EntityId.INVALID, point)
+```
+
+A selection-wide order captures the IDs **at build time**: if the selection changes before dispatch,
+the order still reaches the units it was given to.
+
+## CommandQueue
+
+One queue per team. `enqueue`, `peek`, `size`, `is_empty`, `clear`, and
+`drain_valid(validator, view, on_rejected)`. Commands leave in enqueue order. A full queue
+(`capacity`, default 64) refuses the command, and the manager reports `order_failed` with reason
+`queue_full` — nothing is dropped silently.
+
+## CommandValidator
+
+`validate(command, view)` returns `""` or a reason code. It reads the world only through an
+`EntityRegistryView` (`EntityRegistry.view()`): lookups (`contains`, `resolve`, `id_of`, `live_ids`)
+with no `register` or `unregister`.
+
+| Reason | When |
+|---|---|
+| `unknown_type` | the type is not one of the built-in types; also a click on nothing |
+| `no_recipients` | the order has no recipients |
+| `recipient_missing` | a recipient is dead or stale |
+| `recipient_not_owned` | a recipient belongs to another team |
+| `target_missing` | the ATTACK/FOLLOW target is dead or stale |
+| `invalid_target_kind` | MOVE without a position; ATTACK on a friend; FOLLOW on an enemy |
+| `out_of_bounds` | the MOVE point is outside `map_bounds` (ground plane; empty means unbounded) |
+
+Games add their own rules by subclassing it and calling `super.validate()` first. A rejected command
+produces `order_failed` with the reason, never a silent no-op.
+
+## CommandManager
+
+- **Picking on input only:** it picks once when the `command` action is pressed (`issue_at`); it never
+  raycasts while the mouse is still.
+- **Building:** a ground hit gives MOVE, another team's entity gives ATTACK, an own entity gives
+  FOLLOW. Recipients are the current selection, learned from `selection_changed` on
+  `selection_events`.
+- **Dispatch**, each frame while the queue is not empty: accepted commands emit `order_issued` on
+  `order_events` (payload: `command`, `recipients`, `sequence`); each recorded recipient that is still
+  alive and owned receives `_on_command_issued(type, target, context)`. Rejected commands emit
+  `order_failed` with `payload.reason` and are never dispatched.
+- **Clearing:** the queue clears when the selection becomes empty or the team changes.
+- Exports: `team`, `picking_profile`, `selection_events`, `order_events`, `map_bounds`,
+  `queue_capacity`.
+
+## RTSController
+
+`RTSController` is a player's controller: it owns the `team` and points at its `SelectionManager` and
+`CommandManager`. It follows the `selection_events` and `order_events` channels — never manager
+signals — and exposes `selected_ids` and `last_order`. It keeps no global state.
+
+The 3D sandbox wires both managers to `demo/common/events/selection_events.tres` and
+`order_events.tres`.
+
+## Where commands execute
+
+| Phase | Executor | Status |
+|---|---|---|
+| M1-09 | GDScript `CommandManager` dispatches to Node entities by ID | <Status state="done" /> |
+| M4-01 | `SimulationWorld.submit_commands()` consumes the queue at the start of each tick | <Status state="planned" /> |
+| M4-06 | Selection and commands run against snapshots and the spatial index | <Status state="planned" /> |
+
+The contract is shaped for the C# executor from the start, so the move is internal.
+
+## What this replaced
+
+The prototype raycast every frame, scanned the `units` group for selection, dispatched through
+`call_group("team_N_selected", …)`, and wired controllers through a global `Signals` autoload. M1-08,
+M1-09, and M1-11 deleted all of it, with no compatibility path (ADR-027). CI now fails on any
+`call_group` dispatch or `Signals.` reference (`tools/ci/check-legacy-patterns.sh`).
