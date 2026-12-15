@@ -84,8 +84,12 @@ the listed tasks · **External** waiting on something outside the repository (se
   sampling), the generic `FlowFieldCache<T>` shared by both implementations; build about 18× faster.
 - M2-11: `NavigationGridOverlay2D`/`3D` debug overlays (cells, blocked, costs, chunks, flow, path,
   hover with revision and profile) with layer toggles and a draw budget; `demo/navigation/`.
-- **M2 complete.** **Ready: M3-01** (movement backend and steering), **M3-06** (`FormationLayout`),
-  and **M3-03** (spatial hash, C#).
+- **M2 complete.**
+- M3-01: the C-09 movement contract in pure C# (`SteeringStages` seek, arrive, separation,
+  avoidance; `SteeringPipeline` with a fixed stage order; `MovementIntegrator`; `PathCursor`), the
+  `MovementProfile` resource, and the packed batch `MovementBackend` node; see `docs/movement.md`.
+- **Ready: M3-02** (C# movement in `UnitEntity`), **M3-06** (`FormationLayout`), and **M3-03**
+  (spatial hash, C#).
 - The addon and demo are still the GDScript prototype. It is replaced task by task with no
   compatibility layer (ADR-027).
 
@@ -179,11 +183,11 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 
 | # | Task | Issue | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **M3-01** Add the movement backend and steering stages | #88 | M0-04 | Ready |
+| 1 | **M3-01** Add the movement backend and steering stages | #88 | M0-04 | Done |
 | 2 | **M3-06** Add `FormationLayout` as an authorable Resource | #93 | M0-04 | Ready |
 | 3 | **M3-03** Add the spatial hash with batch queries, C# interim | #90 | M1-01 | Ready |
 | 4 | **M3-04** Port the spatial hash to C++ with equivalence tests | #91 | M2-08, M3-03 | Blocked |
-| 5 | **M3-02** Integrate C# movement into `UnitEntity` | #89 | M3-01, M2-02, M1-03 | Blocked |
+| 5 | **M3-02** Integrate C# movement into `UnitEntity` | #89 | M3-01, M2-02, M1-03 | Ready |
 | 6 | **M3-05** Add native steering and avoidance kernels | #92 | M3-01, M3-04, M2-10 | Blocked |
 | 7 | **M3-08** Remove the duplicate movement path | #95 | M3-02 | Blocked |
 | 8 | **M3-07** Add group formation slot assignment | #94 | M3-06, M3-02, M1-09 | Blocked |
