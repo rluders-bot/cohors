@@ -37,6 +37,51 @@ Pushes to `main` deploy the website to GitHub Pages through
 the `/cohors` repository URL; local builds retain the standard Next.js
 production server behavior.
 
+### Static export for GitHub Pages
+
+The static export is switched on by the `GITHUB_PAGES` environment variable,
+which the Pages workflow sets to `'true'` for its build step. When it is `true`,
+`next.config.mjs` adds:
+
+- `output: 'export'`, so `next build` writes plain HTML, CSS, JS and static
+  route files to `website/out` instead of preparing a Node.js server;
+- `basePath: '/cohors'`, because the site is served from
+  `https://<owner>.github.io/cohors/`, not from the domain root;
+- `trailingSlash: true`, so each page is written as `<route>/index.html`,
+  which GitHub Pages serves for `<route>/`;
+- `images: { unoptimized: true }`, because the default image optimizer needs
+  a server.
+
+The same variable is read in the app code. `basePath` only prefixes
+`next/link` and router URLs, so the shared assets, the search endpoint
+(`/cohors/api/search`), and the `llms.mdx` page URLs and OG image URLs built
+in `lib/source.ts` add `/cohors` themselves. Without `GITHUB_PAGES`, none of this
+applies and the site builds for `npm run start` at the root path.
+
+To preview the export locally, build it and serve `out/` under `/cohors`.
+`npm run start` cannot serve a static export:
+
+```sh
+GITHUB_PAGES=true npm run build
+mkdir -p /tmp/cohors-pages && ln -sfn "$PWD/out" /tmp/cohors-pages/cohors
+python3 -m http.server 8000 --directory /tmp/cohors-pages
+```
+
+Then open <http://localhost:8000/cohors/>. Any static file server works if it
+serves `out/` at the `/cohors/` path.
+
+A static export has no server at request time. The
+[Next.js static export guide](https://nextjs.org/docs/app/guides/static-exports#unsupported-features)
+(also in `node_modules/next/dist/docs/app/guides/static-exports.md`) lists
+what that rules out. For this site it matters most for route handlers. They
+only support `GET`, must be marked `export const dynamic = 'force-static'`, and
+cannot read the incoming `Request`. So every handler in `app/` (search,
+`llms.txt`, `llms-full.txt`, the `llms.mdx` pages and the OG images) runs once
+at build time, and dynamic segments need `generateStaticParams()`. The search
+route serves the whole index as a static file (`search.staticGET`), and the
+search runs in the browser. Redirects, rewrites, custom headers, proxy (middleware) and Server
+Actions are not available on the published site either.
+
 Fumadocs reads `content/docs/` from `lib/source.ts`. Add or update published
 guides there, and keep internal development material out of the website content
 tree. Relative links between Markdown pages are rewritten to their corresponding
