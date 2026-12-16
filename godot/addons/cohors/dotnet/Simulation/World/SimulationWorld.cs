@@ -55,6 +55,7 @@ public sealed class SimulationWorld
 	private readonly StageTimings _lastTimings = new();
 	private readonly StageTimings _totalTimings = new();
 	private bool _stepping;
+	private readonly SimRandom _random;
 
 	public SimulationWorld(SimulationConfig? config = null)
 	{
@@ -69,6 +70,36 @@ public sealed class SimulationWorld
 			throw new ArgumentException("tick rate must be a positive finite number", nameof(config));
 		}
 		StepSeconds = 1.0 / _config.TickRate;
+		_random = new SimRandom(_config.Seed);
+	}
+
+	/// <summary>
+	/// Optional command log (M4-07). When set, every <see cref="SubmitCommands"/> batch is recorded with
+	/// the tick it was submitted at, keeping batch boundaries. Not a snapshot of units: creation is replayed
+	/// by the caller (see <see cref="SimulationReplay"/>).
+	/// </summary>
+	public CommandLog? Log { get; set; }
+
+	/// <summary>
+	/// The world-owned RNG. Simulation code draws from here only, in a fixed order (command order, unit
+	/// index order); never from a global random function. Callers must not draw from it outside the simulation: an unlogged
+	/// draw shifts later Wander targets and replay cannot reproduce it.
+	/// </summary>
+	public SimRandom Random => _random;
+
+	/// <summary>A hash of position, facing and live ids at this tick (see <see cref="StateHasher"/>).</summary>
+	public ulong ComputeStateHash()
+	{
+		var hasher = new StateHasher();
+		hasher.Add(Tick);
+		hasher.Add((uint)UnitCount);
+		for (var i = 0; i < UnitCount; i++)
+		{
+			hasher.Add(_ids[i].Packed);
+			hasher.Add(_units[i].Position);
+			hasher.Add(_units[i].Facing);
+		}
+		return hasher.Value;
 	}
 
 	/// <summary>The fixed time step of every <see cref="Step"/>, in seconds.</summary>
@@ -112,9 +143,10 @@ public sealed class SimulationWorld
 		return created;
 	}
 
-	/// <summary>Queues a batch; it is applied by the next step's command stage. Safe to call at any time.</summary>
+	/// <summary>Queues a batch; it is applied by the next step's command stage. Call it from the simulation thread, between steps (not from inside a step or another thread): the log records the current tick, which is the step that applies the batch.</summary>
 	public void SubmitCommands(ReadOnlySpan<SimCommand> commands)
 	{
+		Log?.Record(Tick, commands);
 		foreach (var command in commands)
 		{
 			_pending.Add(command);
@@ -187,6 +219,11 @@ public sealed class SimulationWorld
 				case SimCommandKind.Move when float.IsFinite(command.Target.X) && float.IsFinite(command.Target.Y):
 					unit.HasIntent = true;
 					unit.IntentTarget = command.Target;
+					break;
+				case SimCommandKind.Wander when float.IsFinite(command.Target.X) && float.IsFinite(command.Target.Y)
+					&& float.IsFinite(command.Radius) && command.Radius >= 0f:
+					unit.HasIntent = true;
+					unit.IntentTarget = command.Target + _random.NextInDisc(command.Radius);
 					break;
 				case SimCommandKind.Stop:
 					unit.HasIntent = false;

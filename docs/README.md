@@ -23,6 +23,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How do neighbour queries work (spatial hash, result cap, cell size)? | [spatial-index.md](spatial-index.md) |
 | Contributors | How are simulation entities stored (SoA arrays, ID allocator, component mask, memory)? | [entity-storage.md](entity-storage.md) |
 | Contributors | How does the fixed-tick `SimulationWorld` step, and what caps catch-up? | [simulation.md](simulation.md) |
+| Contributors | What does the simulation guarantee for replay (seed, command log, state hash, limits)? | [determinism.md](determinism.md) |
 | Contributors | How do I run a benchmark and read its report? | [benchmarks.md](benchmarks.md) |
 | Contributors | Which runtime warnings and signal wiring does the prototype have today? | [runtime-baseline.md](runtime-baseline.md) |
 | Contributors | What did we decide and why? | [planning/plan/08-architecture-decisions.md](planning/plan/08-architecture-decisions.md) |
