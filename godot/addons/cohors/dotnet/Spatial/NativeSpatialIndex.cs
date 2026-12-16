@@ -22,7 +22,8 @@ public enum SpatialIndexImplementation
 /// <see cref="QueryNeighbors(ReadOnlySpan{long}, float)"/>) carry a whole batch as packed arrays
 /// (ADR-009); per-tick callers use them, not the single-ID methods. Argument errors throw the same
 /// exceptions as <see cref="SpatialHash"/>, before the call. The buffer forms copy the native rows into
-/// the caller buffers, so they allocate the packed arrays of one call. Not thread-safe.
+/// the caller buffers, so they still allocate the packed arrays of one call. A batch whose kept IDs
+/// exceed the int32 offset range throws <see cref="InvalidOperationException"/>. Not thread-safe.
 /// </summary>
 public sealed class NativeSpatialIndex : ISpatialIndex
 {
@@ -136,7 +137,7 @@ public sealed class NativeSpatialIndex : ISpatialIndex
 
 	public int QueryRadius(float x, float y, float radius, long excludeId, Span<long> output, out int written)
 	{
-		var rows = Call(QueryBatchMethod, new[] { new Vector2(x, y) }, new[] { radius }, new[] { excludeId }).AsGodotDictionary();
+		var rows = Checked(Call(QueryBatchMethod, new[] { new Vector2(x, y) }, new[] { radius }, new[] { excludeId }).AsGodotDictionary());
 		var ids = rows["ids"].AsInt64Array();
 		written = Math.Min(ids.Length, output.Length);
 		ids.AsSpan(0, written).CopyTo(output);
@@ -152,7 +153,7 @@ public sealed class NativeSpatialIndex : ISpatialIndex
 	public int QueryBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds, Span<long> ids, Span<int> offsets, Span<int> totals)
 	{
 		SpatialHash.ValidateBatch(xs, ys, radii, excludeIds);
-		SpatialHash.ValidateBuffers(xs.Length, offsets, totals);
+		SpatialHash.ValidateBuffers(xs.Length, excludeIds, ids, offsets, totals);
 		return CopyRows(NativeBatch(xs, ys, radii, excludeIds), ids, offsets, totals);
 	}
 
@@ -161,7 +162,7 @@ public sealed class NativeSpatialIndex : ISpatialIndex
 
 	public int QueryNeighbors(ReadOnlySpan<long> ids, float radius, Span<long> output, Span<int> offsets, Span<int> totals)
 	{
-		SpatialHash.ValidateBuffers(ids.Length, offsets, totals);
+		SpatialHash.ValidateBuffers(ids.Length, ids, output, offsets, totals);
 		return CopyRows(Call(QueryNeighborsMethod, ids.ToArray(), radius).AsGodotDictionary(), output, offsets, totals);
 	}
 
@@ -184,12 +185,16 @@ public sealed class NativeSpatialIndex : ISpatialIndex
 	}
 
 	private static SpatialBatchResult Unpack(Godot.Collections.Dictionary rows) =>
-		new(rows["ids"].AsInt64Array(), rows["offsets"].AsInt32Array(), rows["totals"].AsInt32Array());
+		new(Checked(rows)["ids"].AsInt64Array(), rows["offsets"].AsInt32Array(), rows["totals"].AsInt32Array());
+
+	/// <summary>The rows, or an exception for the extension's error result (a batch too large for int32 offsets).</summary>
+	private static Godot.Collections.Dictionary Checked(Godot.Collections.Dictionary rows) =>
+		rows.TryGetValue("error", out var error) ? throw new InvalidOperationException($"CohorsSpatialHash: {error}") : rows;
 
 	/// <summary>Copies native rows into caller buffers, with the managed backend's overflow rule per row.</summary>
 	private static int CopyRows(Godot.Collections.Dictionary rows, Span<long> ids, Span<int> offsets, Span<int> totals)
 	{
-		var rowIds = rows["ids"].AsInt64Array();
+		var rowIds = Checked(rows)["ids"].AsInt64Array();
 		var rowOffsets = rows["offsets"].AsInt32Array();
 		var rowTotals = rows["totals"].AsInt32Array();
 		for (var q = 0; q < rowTotals.Length; q++)

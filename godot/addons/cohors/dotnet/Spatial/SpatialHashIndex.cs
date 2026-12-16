@@ -161,7 +161,8 @@ public partial class SpatialHashIndex : RefCounted
 	/// <summary>IDs within <paramref name="radius"/> (inclusive), nearest first; exclude_id 0 excludes nothing.</summary>
 	public long[] query_radius(Vector2 center, float radius, long exclude_id)
 	{
-		var output = new long[_index.MaxResults];
+		// The cap can be large; no query returns more than the stored IDs.
+		var output = new long[Math.Min(_index.MaxResults, _index.Count)];
 		_lastTotal = _index.QueryRadius(center.X, center.Y, radius, exclude_id, output, out var written);
 		return written == output.Length ? output : output[..written];
 	}

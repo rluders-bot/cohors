@@ -292,6 +292,46 @@ public class SpatialHashTest
 		AssertThrown(() => index.QueryNeighbors(ids, 3f, outIds, new int[ids.Length], totals)).IsInstanceOf<ArgumentException>();
 	}
 
+	/// <summary>An output buffer that shares storage with an input is refused before any row is written.</summary>
+	[TestCase]
+	public void BufferFormsRejectOutputOverlappingTheInput()
+	{
+		var hash = new SpatialHash(maxResults: 1);
+		hash.Insert(Id(1), 0f, 0f);
+		hash.Insert(Id(2), 1f, 0f);
+		hash.Insert(Id(3), 10f, 0f);
+		long[] shared = { Id(1), Id(2), Id(3), 0 };
+		var offsets = new int[4];
+		var totals = new int[3];
+		AssertThrown(() => hash.QueryNeighbors(shared.AsSpan(0, 3), 2f, shared.AsSpan(1, 3), offsets, totals))
+			.IsInstanceOf<ArgumentException>();
+		AssertThat(shared).IsEqual(new[] { Id(1), Id(2), Id(3), 0L });
+		AssertThrown(() => hash.QueryBatch(new[] { 0f, 1f, 10f }, new float[3], new[] { 2f }, shared.AsSpan(0, 3), shared.AsSpan(2, 2), offsets, totals))
+			.IsInstanceOf<ArgumentException>();
+		AssertThat(shared).IsEqual(new[] { Id(1), Id(2), Id(3), 0L });
+		// Adjacent, non-overlapping parts of one array are fine.
+		AssertThat(hash.QueryNeighbors(shared.AsSpan(0, 3), 2f, new long[3], offsets, totals)).IsEqual(2);
+		AssertThat(totals).IsEqual(new[] { 1, 1, 0 });
+	}
+
+	/// <summary>A huge cap allocates by matches, and the estimate keeps the capacity a cleared index retains.</summary>
+	[TestCase]
+	public void AllocationAndMemoryEstimateFollowRetainedStorage()
+	{
+		var hash = new SpatialHash(maxResults: int.MaxValue);
+		AssertThat(hash.QueryRadius(0f, 0f, 5f)).IsEmpty();
+		hash.Insert(Id(1), 0f, 0f);
+		AssertThat(hash.QueryRadius(0f, 0f, 5f)).ContainsExactly(Id(1));
+		hash.Clear();
+		var empty = hash.EstimatedBytes();
+		RandomPoints(hash, 2000, 5, 100f);
+		var full = hash.EstimatedBytes();
+		AssertThat(full).IsGreater(empty);
+		hash.Clear();
+		// The maps keep their arrays and the cell lists are pooled: the estimate stays near the full one.
+		AssertThat(hash.EstimatedBytes()).IsGreaterEqual(full - 2000L * 16);
+	}
+
 	[TestCase]
 	public void RoundedDistanceAcceptsAreFoundWhateverTheCellSize()
 	{
@@ -471,6 +511,12 @@ public class SpatialHashIndexBackendTest
 		AssertThat(gotOffsets).IsEqual(expectedOffsets);
 		AssertThat(gotTotals).IsEqual(expectedTotals);
 		AssertThrown(() => native.QueryNeighbors(ids, 1.5f, new long[1], gotOffsets, gotTotals)).IsInstanceOf<ArgumentException>();
+		// The facade allocates a radius query by the stored IDs, not the cap.
+		facade.MaxResults = int.MaxValue;
+		AssertThat(facade.query_radius(Godot.Vector2.Zero, 1.5f, 0)).ContainsExactly(ids[0], ids[1]);
+		AssertThat(facade.get_last_total()).IsEqual(2);
+		AssertThrown(() => native.QueryNeighbors(gotIds.AsSpan(0, 3), 1.5f, gotIds.AsSpan(1, 14), gotOffsets, gotTotals))
+			.IsInstanceOf<ArgumentException>();
 		// Switching back is refused while the index holds IDs.
 		facade.Implementation = SpatialIndexImplementation.Managed;
 		AssertThat(facade.Index).IsInstanceOf<NativeSpatialIndex>();

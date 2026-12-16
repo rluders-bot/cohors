@@ -186,7 +186,7 @@ TEST_CASE("batch and neighbour forms equal single queries", "[spatial]") {
     SpatialBatch batch;
     REQUIRE(hash.query_batch(xs, ys, radii, ids, batch));
     SpatialBatch neighbors;
-    hash.query_neighbors(ids, 3.0f, neighbors);
+    REQUIRE(hash.query_neighbors(ids, 3.0f, neighbors));
     CHECK(batch.ids == neighbors.ids);
     CHECK(batch.offsets == neighbors.offsets);
     CHECK(batch.totals == neighbors.totals);
@@ -204,10 +204,61 @@ TEST_CASE("batch and neighbour forms equal single queries", "[spatial]") {
     // Empty batch, and a missing id gives an empty row.
     REQUIRE(hash.query_batch({}, {}, radii, {}, batch));
     CHECK(batch.offsets == std::vector<int32_t>{0});
-    hash.query_neighbors(std::vector<int64_t>{id(9999)}, 3.0f, neighbors);
+    REQUIRE(hash.query_neighbors(std::vector<int64_t>{id(9999)}, 3.0f, neighbors));
     CHECK(neighbors.offsets == std::vector<int32_t>{0, 0});
     CHECK(neighbors.totals == std::vector<int32_t>{0});
     CHECK(hash.remove_many(std::vector<int64_t>{id(0), id(0), id(9999)}) == 1);
+}
+
+TEST_CASE("batch inputs that view the output buffer are read before it is overwritten", "[spatial]") {
+    SpatialHash hash;
+    hash.set_max_results(1);
+    REQUIRE(hash.insert(id(1), 0.0f, 0.0f));
+    REQUIRE(hash.insert(id(2), 1.0f, 0.0f));
+    REQUIRE(hash.insert(id(3), 10.0f, 0.0f));
+    const std::vector<int64_t> ids = {id(1), id(2), id(3)};
+    SpatialBatch expected;
+    REQUIRE(hash.query_neighbors(ids, 2.0f, expected));
+    REQUIRE(expected.totals == std::vector<int32_t>{1, 1, 0});
+
+    // The caller reuses the batch: its own ids are the next query's input.
+    SpatialBatch batch;
+    batch.ids = ids;
+    REQUIRE(hash.query_neighbors(batch.ids, 2.0f, batch));
+    CHECK(batch.ids == expected.ids);
+    CHECK(batch.offsets == expected.offsets);
+    CHECK(batch.totals == expected.totals);
+
+    const std::vector<float> xs = {0.0f, 1.0f, 10.0f};
+    const std::vector<float> ys = {0.0f, 0.0f, 0.0f};
+    const std::vector<float> radii = {2.0f};
+    batch.ids = ids;
+    REQUIRE(hash.query_batch(xs, ys, radii, batch.ids, batch));
+    CHECK(batch.ids == expected.ids);
+    CHECK(batch.totals == expected.totals);
+}
+
+TEST_CASE("mirrored points tie exactly, so the lower id comes first", "[spatial]") {
+    // About the centre (c, c), (p, q) and (q, p) are at the same distance; with separate roundings
+    // (rule 1, as in C#) their squared distances are bit-identical. A small off-grid c makes dx and
+    // dy carry more bits than a double product keeps, so a fused multiply-add (floating-point
+    // contraction) would round dx*dx + dy*dy and dy*dy + dx*dx differently and order some pairs by
+    // position instead of by ID.
+    std::mt19937 rng(91);
+    std::uniform_real_distribution<float> coord(-50.0f, 50.0f);
+    std::uniform_real_distribution<float> centre(0.0f, 0.01f);
+    SpatialHash hash;
+    for (int i = 0; i < 2000; ++i) {
+        const float c = centre(rng);
+        const float p = coord(rng);
+        const float q = coord(rng);
+        for (const bool swap : {false, true}) {
+            hash.clear();
+            REQUIRE(hash.insert(id(1), swap ? q : p, swap ? p : q));
+            REQUIRE(hash.insert(id(2), swap ? p : q, swap ? q : p));
+            REQUIRE(query(hash, c, c, 100.0f) == std::vector<int64_t>{id(1), id(2)});
+        }
+    }
 }
 
 TEST_CASE("results match brute force for any cell size and insertion order", "[spatial]") {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 namespace rts_core {
@@ -281,25 +282,21 @@ bool SpatialHash::query_batch(std::span<const float> xs, std::span<const float> 
             (!exclude_ids.empty() && exclude_ids.size() != count)) {
         return false;
     }
-    out.ids.clear();
-    out.offsets.assign(1, 0);
-    out.totals.clear();
-    out.offsets.reserve(count + 1);
-    out.totals.reserve(count);
+    exclude_ids = unaliased(exclude_ids, out);
+    begin_batch(count, out);
     for (size_t q = 0; q < count; ++q) {
         const float radius = radii.size() == 1 ? radii[0] : radii[q];
         const int64_t exclude = exclude_ids.empty() ? 0 : exclude_ids[q];
-        append_row(collect(xs[q], ys[q], radius, exclude), out);
+        if (!append_row(collect(xs[q], ys[q], radius, exclude), out)) {
+            return false;
+        }
     }
     return true;
 }
 
-void SpatialHash::query_neighbors(std::span<const int64_t> ids, float radius, SpatialBatch &out) {
-    out.ids.clear();
-    out.offsets.assign(1, 0);
-    out.totals.clear();
-    out.offsets.reserve(ids.size() + 1);
-    out.totals.reserve(ids.size());
+bool SpatialHash::query_neighbors(std::span<const int64_t> ids, float radius, SpatialBatch &out) {
+    ids = unaliased(ids, out);
+    begin_batch(ids.size(), out);
     for (const int64_t id : ids) {
         const int32_t slot = slot_by_id_.find(id);
         int32_t total = 0;
@@ -307,8 +304,11 @@ void SpatialHash::query_neighbors(std::span<const int64_t> ids, float radius, Sp
             const auto s = static_cast<size_t>(slot);
             total = collect(xs_[s], ys_[s], radius, id);
         }
-        append_row(total, out);
+        if (!append_row(total, out)) {
+            return false;
+        }
     }
+    return true;
 }
 
 int64_t SpatialHash::estimated_bytes() const {
@@ -316,6 +316,7 @@ int64_t SpatialHash::estimated_bytes() const {
             ys_.capacity() * sizeof(float) + cell_of_.capacity() * sizeof(int32_t) +
             index_in_cell_.capacity() * sizeof(int32_t) + free_slots_.capacity() * sizeof(int32_t) +
             free_cells_.capacity() * sizeof(int32_t) + scratch_.capacity() * sizeof(Match) +
+            input_copy_.capacity() * sizeof(int64_t) +
             cells_.capacity() * sizeof(CellList) +
             (slot_by_id_.capacity() + cell_by_key_.capacity()) * sizeof(FlatIndexMap::Entry));
     for (const auto &cell : cells_) {
@@ -407,13 +408,44 @@ void SpatialHash::sort_matches() {
     }
 }
 
-void SpatialHash::append_row(int32_t total, SpatialBatch &out) const {
+void SpatialHash::begin_batch(size_t count, SpatialBatch &out) {
+    out.ids.clear();
+    out.offsets.assign(1, 0);
+    out.totals.clear();
+    out.offsets.reserve(count + 1);
+    out.totals.reserve(count);
+}
+
+bool SpatialHash::append_row(int32_t total, SpatialBatch &out) const {
     const auto kept = static_cast<size_t>(std::min(total, max_results_));
+    // Offsets are int32 (the Godot packed form): refuse a batch whose end offset would not fit,
+    // rather than publish a negative one. Only IDs actually kept count, not the configured cap.
+    if (kept > static_cast<size_t>(std::numeric_limits<int32_t>::max()) - out.ids.size()) {
+        out.ids.clear();
+        out.offsets.clear();
+        out.totals.clear();
+        return false;
+    }
     for (size_t i = 0; i < kept; ++i) {
         out.ids.push_back(static_cast<int64_t>(scratch_[i].id));
     }
     out.totals.push_back(total);
     out.offsets.push_back(static_cast<int32_t>(out.ids.size()));
+    return true;
+}
+
+std::span<const int64_t> SpatialHash::unaliased(std::span<const int64_t> input, const SpatialBatch &out) {
+    // Clearing or growing out.ids would invalidate an input that views it, so such an input is copied
+    // first; separate buffers are used in place.
+    const auto in_begin = reinterpret_cast<std::uintptr_t>(input.data());
+    const auto in_end = in_begin + input.size_bytes();
+    const auto out_begin = reinterpret_cast<std::uintptr_t>(out.ids.data());
+    const auto out_end = out_begin + out.ids.capacity() * sizeof(int64_t);
+    if (input.empty() || out.ids.capacity() == 0 || in_end <= out_begin || out_end <= in_begin) {
+        return input;
+    }
+    input_copy_.assign(input.begin(), input.end());
+    return input_copy_;
 }
 
 int32_t SpatialHash::new_slot() {

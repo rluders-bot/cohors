@@ -11,8 +11,10 @@ namespace cohors {
 
 namespace {
 
-godot::Dictionary error(const char *message) {
-    godot::UtilityFunctions::push_error(godot::String("CohorsSpatialHash.query_radius_batch: ") + message);
+constexpr const char *kOffsetOverflow = "the batch keeps more IDs than int32 offsets can index";
+
+godot::Dictionary error(const char *method, const char *message) {
+    godot::UtilityFunctions::push_error(godot::String("CohorsSpatialHash.") + method + ": " + message);
     godot::Dictionary out;
     out["error"] = message;
     return out;
@@ -69,10 +71,10 @@ godot::PackedInt64Array CohorsSpatialHash::query_radius(const godot::Vector2 &ce
 godot::Dictionary CohorsSpatialHash::query_radius_batch(const godot::PackedVector2Array &centers,
         const godot::PackedFloat32Array &radii, const godot::PackedInt64Array &exclude_ids) {
     if (radii.size() != 1 && radii.size() != centers.size()) {
-        return error("radii must hold one value or one per centre");
+        return error("query_radius_batch", "radii must hold one value or one per centre");
     }
     if (exclude_ids.size() != 0 && exclude_ids.size() != centers.size()) {
-        return error("exclude_ids must be empty or hold one per centre");
+        return error("query_radius_batch", "exclude_ids must be empty or hold one per centre");
     }
     const auto count = static_cast<size_t>(centers.size());
     xs_.resize(count);
@@ -82,13 +84,17 @@ godot::Dictionary CohorsSpatialHash::query_radius_batch(const godot::PackedVecto
         xs_[i] = c[i].x;
         ys_[i] = c[i].y;
     }
-    hash_.query_batch(xs_, ys_, std::span<const float>(radii.ptr(), static_cast<size_t>(radii.size())), view(exclude_ids),
-            batch_);
+    if (!hash_.query_batch(xs_, ys_, std::span<const float>(radii.ptr(), static_cast<size_t>(radii.size())),
+                view(exclude_ids), batch_)) {
+        return error("query_radius_batch", kOffsetOverflow);
+    }
     return pack(batch_);
 }
 
 godot::Dictionary CohorsSpatialHash::query_neighbors(const godot::PackedInt64Array &ids, float radius) {
-    hash_.query_neighbors(view(ids), radius, batch_);
+    if (!hash_.query_neighbors(view(ids), radius, batch_)) {
+        return error("query_neighbors", kOffsetOverflow);
+    }
     return pack(batch_);
 }
 

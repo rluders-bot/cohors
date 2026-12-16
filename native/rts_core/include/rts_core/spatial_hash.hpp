@@ -95,13 +95,15 @@ public:
 
     /// Many radius queries; query i gives what query_radius gives for the same arguments. radii holds
     /// one value or one per query; exclude_ids is empty or one per query. False (out untouched) when
-    /// a length is wrong.
+    /// a length is wrong; false with out emptied when the kept IDs exceed the int32 offset range.
+    /// exclude_ids may view out.ids (it is copied first); out's capacity is otherwise reused.
     bool query_batch(std::span<const float> xs, std::span<const float> ys, std::span<const float> radii,
             std::span<const int64_t> exclude_ids, SpatialBatch &out);
 
     /// Neighbours of stored IDs: query i is centred on ids[i]'s stored position and excludes ids[i]. A
-    /// missing ID gives an empty row.
-    void query_neighbors(std::span<const int64_t> ids, float radius, SpatialBatch &out);
+    /// missing ID gives an empty row. ids may view out.ids (it is copied first). False, with out
+    /// emptied, when the kept IDs exceed the int32 offset range.
+    bool query_neighbors(std::span<const int64_t> ids, float radius, SpatialBatch &out);
 
     /// Approximate bytes held (capacities of every buffer and map), for budgets and benchmarks.
     int64_t estimated_bytes() const;
@@ -127,7 +129,9 @@ private:
     int32_t collect(float x, float y, float radius, int64_t exclude_id);
     void scan(const std::vector<CellPoint> &points, double x, double y, double r, double r2, int64_t exclude_id);
     void sort_matches();
-    void append_row(int32_t total, SpatialBatch &out) const;
+    static void begin_batch(size_t count, SpatialBatch &out);
+    bool append_row(int32_t total, SpatialBatch &out) const;
+    std::span<const int64_t> unaliased(std::span<const int64_t> input, const SpatialBatch &out);
     int32_t new_slot();
     void add_to_cell(int32_t slot, int64_t key);
     void remove_from_cell(int32_t slot);
@@ -153,6 +157,7 @@ private:
     std::vector<int32_t> free_cells_;
 
     std::vector<Match> scratch_;
+    std::vector<int64_t> input_copy_;  // a batch input that viewed the output, copied
 };
 
 }  // namespace rts_core

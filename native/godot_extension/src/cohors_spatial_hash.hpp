@@ -17,7 +17,8 @@ namespace cohors {
 /// simulation-plane Vector2s, IDs packed EntityIds. Bulk calls take and return packed arrays and cross
 /// the boundary once per batch; batch results are compressed rows, as the C# SpatialHashIndex:
 /// { "ids": PackedInt64Array, "offsets": PackedInt32Array (query count + 1),
-///   "totals": PackedInt32Array (matches before the cap) }, or { "error": message } for a malformed batch.
+///   "totals": PackedInt32Array (matches before the cap) }, or { "error": message } for a malformed batch
+///   or one whose kept IDs exceed the int32 offset range.
 class CohorsSpatialHash : public godot::RefCounted {
     GDCLASS(CohorsSpatialHash, godot::RefCounted)
 

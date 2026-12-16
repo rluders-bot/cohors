@@ -22,11 +22,18 @@ using System;
 /// <c>docs/spatial-index.md</c>; every backend applies them exactly.</item>
 /// </list>
 ///
-/// Each batch query has an allocating form and a form that writes into caller buffers (no allocation
-/// per call, for per-tick callers such as M3-05 steering). The buffer forms fill
-/// <c>offsets[0 .. count]</c> and <c>totals[0 .. count)</c> as in <see cref="SpatialBatchResult"/> and
-/// return the IDs written; an <c>ids</c> buffer of query count × <see cref="MaxResults"/> always fits,
-/// and a smaller one that runs out throws <see cref="ArgumentException"/>.
+/// Each batch query has a form that returns a new <see cref="SpatialBatchResult"/> and a form that writes
+/// into caller-owned buffers, which per-tick callers (M3-05 steering) keep between ticks. The buffer
+/// forms fill <c>offsets[0 .. count]</c> and <c>totals[0 .. count)</c> as in
+/// <see cref="SpatialBatchResult"/> and return the IDs written; an <c>ids</c> buffer of query count ×
+/// <see cref="MaxResults"/> always fits, and a smaller one that runs out throws
+/// <see cref="ArgumentException"/>. An output buffer that overlaps an input span (the <c>ids</c> output
+/// and <c>excludeIds</c>, or the <c>output</c> and the queried <c>ids</c>) throws
+/// <see cref="ArgumentException"/> before anything is written.
+///
+/// Caller buffers save the result arrays, not every allocation: the managed backend grows its match
+/// scratch buffer when a query first finds more matches than it holds, and the native backend
+/// allocates the packed arrays that carry each call across the boundary.
 /// </summary>
 public interface ISpatialIndex
 {
