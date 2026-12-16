@@ -8,8 +8,16 @@ class_name CommandManager
 ##
 ## Recipients must implement `_on_command_issued(command: String, target: Variant, context:
 ## Dictionary)`; target is the position for MOVE and the target entity for ATTACK and FOLLOW.
+##
+## With a `formation` layout, a MOVE for two or more units becomes a group order (M3-07):
+## FormationAssignment places the units in the layout's slots around the picked point, and the
+## manager queues one MOVE per slot with exactly one recipient, so each slot target reaches only its
+## unit. The slot orders enter the queue as one batch, so a group order takes one place of
+## `queue_capacity` whatever its size; each of them is still validated and dispatched on its own.
 
 const REASON_QUEUE_FULL := "queue_full"
+## A formation MOVE whose layout yields no slot for the live, owned recipients (an invalid layout).
+const REASON_NO_FORMATION_SLOTS := "no_formation_slots"
 
 @export var team: int = 0:
 	set(value):
@@ -31,7 +39,10 @@ const REASON_QUEUE_FULL := "queue_full"
 	set(value):
 		map_bounds = value
 		validator.map_bounds = value
+## Queue entries: one per command, or one per group order however many slot orders it holds.
 @export_range(1, 1024) var queue_capacity := 64
+## Layout for group MOVE orders (C-11); null sends every recipient to the picked point.
+@export var formation: FormationLayout
 
 var validator := CommandValidator.new()
 var queue: CommandQueue
@@ -71,12 +82,25 @@ func get_selection() -> Array[int]:
 
 
 ## Picks the target under `screen_position`, builds a command for the current selection, and
-## enqueues it. Returns the command (also when it will be rejected) or null when the queue is full.
-func issue_at(screen_position: Vector2) -> Command:
+## enqueues it. With a `formation`, a group MOVE is split into one MOVE per slot first, queued as one
+## batch. Returns the commands that entered the queue (also those that will be rejected); empty when
+## the queue was full.
+func issue_at(screen_position: Vector2) -> Array[Command]:
 	pick_count += 1
 	var hit: Dictionary = Picking.for_viewport(get_viewport()).pick(screen_position, picking_profile.command_mask)
 	var command := build_command(hit)
-	return command if enqueue(command) else null
+	if formation != null and command.type == Command.MOVE and command.recipients.size() > 1:
+		var slot_commands := build_formation_commands(command.recipients, formation, command.target_position)
+		if not slot_commands.any(func(c: Command) -> bool: return c.payload.has("formation_slot")):
+			# No slot at all: never fall back to sending the whole group to one point. Report why, as
+			# the validator sees it (no live or owned unit, bad target) or as a layout failure.
+			var reason := validator.validate(command, _view())
+			_on_rejected(command, reason if not reason.is_empty() else REASON_NO_FORMATION_SLOTS)
+			return [] as Array[Command]
+		for slot_command in slot_commands:
+			slot_command.issuer = command.issuer.duplicate()
+		return slot_commands if enqueue_batch(slot_commands) else [] as Array[Command]
+	return [command] as Array[Command] if enqueue(command) else [] as Array[Command]
 
 
 ## A command for the current selection from a picking hit: MOVE on a surface, ATTACK on another
@@ -98,11 +122,52 @@ func build_command(hit: Dictionary) -> Command:
 	return command
 
 
+## One MOVE per assigned slot of `layout` around `anchor` (Vector2 or Vector3), each with exactly one
+## recipient, in slot order. `payload.formation_slot` holds the slot index. `facing` is a direction;
+## null faces from the group's centroid towards the anchor. Dead and stale IDs are skipped with a
+## warning (FormationAssignment). Live units of another team take no part in the planning, so they
+## cannot take a slot or turn the formation; each gets its own slot-less MOVE to `anchor`, after the
+## slot orders, which the validator refuses (recipient_not_owned). The commands are built, not
+## queued; pass them to enqueue_batch.
+func build_formation_commands(recipient_ids: Array[int], layout: FormationLayout, anchor: Variant,
+		facing: Variant = null) -> Array[Command]:
+	var commands: Array[Command] = []
+	var world := _view()
+	var owned: Array[int] = []
+	var foreign: Array[int] = []
+	var probe := Command.create(Command.MOVE, team, [] as Array[int])
+	for id in recipient_ids:
+		if validator.recipient_problem(probe, id, world) == CommandValidator.REASON_RECIPIENT_NOT_OWNED:
+			if not id in foreign:
+				foreign.append(id)
+		else:
+			owned.append(id)
+	var assignment := FormationAssignment.plan(layout, owned, world, anchor, facing)
+	for id: int in assignment.targets:
+		var command := Command.create(Command.MOVE, team, [id] as Array[int], EntityId.INVALID, assignment.targets[id])
+		command.payload = {"formation_slot": assignment.slots[id]}
+		commands.append(command)
+	for id in foreign:
+		commands.append(Command.create(Command.MOVE, team, [id] as Array[int], EntityId.INVALID, anchor))
+	return commands
+
+
 ## Queues `command`. A full queue is reported as ORDER_FAILED (queue_full) and returns false.
 func enqueue(command: Command) -> bool:
 	if queue.enqueue(command):
 		return true
 	_on_rejected(command, REASON_QUEUE_FULL)
+	return false
+
+
+## Queues `commands` as one entry (CommandQueue.enqueue_batch): the per-slot orders of one group
+## order take one place in the queue, whatever the group size. A full queue reports every command as
+## ORDER_FAILED (queue_full), queues none of them, and returns false.
+func enqueue_batch(commands: Array[Command]) -> bool:
+	if queue.enqueue_batch(commands):
+		return true
+	for command in commands:
+		_on_rejected(command, REASON_QUEUE_FULL)
 	return false
 
 
@@ -113,6 +178,8 @@ func dispatch() -> void:
 		_emit_issued(command)
 		var target: Variant = command.target_position if command.type == Command.MOVE else world.resolve(command.target_id)
 		var context := {"command_sequence": command.sequence, "target_id": command.target_id}
+		if command.payload.has("formation_slot"):
+			context["formation_slot"] = command.payload["formation_slot"]
 		for id in command.recipients:
 			# Recorded IDs only; a recipient that died or changed team since validation is skipped.
 			if not validator.recipient_problem(command, id, world).is_empty():

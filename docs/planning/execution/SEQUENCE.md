@@ -105,10 +105,13 @@ the listed tasks · **External** waiting on something outside the repository (se
   extension class, `NativeSpatialIndex`), selected by `SpatialHashIndex.Implementation` (auto,
   managed, native); equivalence tests against the C# backend on 120 generated cases, one boundary
   call per batch, and the `spatial_hash_backends` benchmark; see `docs/spatial-index.md`.
+- M3-07: formation slot assignment (`FormationAssignment`, greedy by distance up to 64 units, a
+  sweep above), and `CommandManager.formation`: a group move becomes one MOVE per slot with one
+  recipient each, through the queue; the 3D sandbox orders a wedge. See `docs/formation.md`.
 - M3-05: native steering kernels (`rts_core::compute_desired_velocities`, `CohorsSteering`): the
   whole desired-velocity pipeline of a batch in C++ in one call, equal to the C# stages within 1e-4;
   `MovementProfile.steering_backend` (auto/managed/native).
-- **Ready: M3-07** (group formation slots) and **M4-01** (`SimulationWorld`).
+- **Ready: M3-09** (1,000-unit crowd demo) and **M4-01** (`SimulationWorld`).
 - The addon and demo are still the GDScript prototype. It is replaced task by task with no
   compatibility layer (ADR-027).
 
@@ -209,8 +212,8 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 | 5 | **M3-02** Integrate C# movement into `UnitEntity` | #89 | M3-01, M2-02, M1-03 | Done |
 | 6 | **M3-05** Add native steering and avoidance kernels | #92 | M3-01, M3-04, M2-10 | Done |
 | 7 | **M3-08** Remove the duplicate movement path | #95 | M3-02 | Done |
-| 8 | **M3-07** Add group formation slot assignment | #94 | M3-06, M3-02, M1-09 | Ready |
-| 9 | **M3-09** Add the 1,000-unit crowd stress demo for 2D and 3D | #122 | M3-05, M3-07, M3-08, M0.5-03 | Blocked |
+| 8 | **M3-07** Add group formation slot assignment | #94 | M3-06, M3-02, M1-09 | Done |
+| 9 | **M3-09** Add the 1,000-unit crowd stress demo for 2D and 3D | #122 | M3-05, M3-07, M3-08, M0.5-03 | Ready |
 
 ### M4
 
@@ -491,9 +494,9 @@ flowchart LR
   classDef done fill:#d1fadf,stroke:#12b76a;
   classDef ready fill:#dbeafe,stroke:#2563eb;
   classDef cancelled fill:#f2f4f7,stroke:#98a2b3,stroke-dasharray: 4 3;
-  class M0_01,M0_06,M0_02,M0_03,M0_12,M0_04,M0_07,M0_08,M0_05,M0_09,M0_11,M0_10,M0_5_01,M0_5_02,M0_5_03,M1_01,M1_04,M1_02,M1_05,M1_03,M1_06,M1_08,M1_09,M1_10,M1_11,M2_01,M2_02,M2_03,M2_04,M2_05,M2_06,M2_07,M2_08,M2_09,M2_10,M2_11,M3_01,M3_06,M3_03,M3_02,M3_08,M3_04,M3_05 done;
+  class M0_01,M0_06,M0_02,M0_03,M0_12,M0_04,M0_07,M0_08,M0_05,M0_09,M0_11,M0_10,M0_5_01,M0_5_02,M0_5_03,M1_01,M1_04,M1_02,M1_05,M1_03,M1_06,M1_08,M1_09,M1_10,M1_11,M2_01,M2_02,M2_03,M2_04,M2_05,M2_06,M2_07,M2_08,M2_09,M2_10,M2_11,M3_01,M3_06,M3_03,M3_02,M3_08,M3_04,M3_05,M3_07 done;
   class M0_5_04 cancelled;
-  class M3_07,M4_01 ready;
+  class M3_09,M4_01 ready;
 ```
 
 ## 5. Blockers, gates, and decisions
