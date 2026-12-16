@@ -13,12 +13,16 @@ stages are pure functions that you can test without a scene tree. One `MovementS
 | `addons/cohors/dotnet/Movement/SteeringStages.cs` | the stages: `Seek`, `Arrive`, `Separation`, `Avoidance` (+ `HasArrived`) |
 | `addons/cohors/dotnet/Movement/SteeringPipeline.cs` | `SteeringPipeline` (stage order), `MovementIntegrator`, `PathCursor` |
 | `addons/cohors/dotnet/Movement/MovementBackend.cs` | the GDScript-facing node: packed batches in, packed results out |
+| `addons/cohors/dotnet/Movement/NativeSteering.cs` | `SteeringImplementation` and the bridge to the native kernels (M3-05) |
+| `native/rts_core/include/rts_core/steering.hpp`, `native/rts_core/src/steering.cpp` | the C++ port of the stages and the pipeline (M3-05) |
+| `native/godot_extension/src/cohors_steering.*` | `CohorsSteering`, the extension class over the C++ kernels |
 | `addons/cohors/features/movement/movement_profile.gd` | `MovementProfile`, the configuration as an authorable `Resource` |
 | `addons/cohors/features/movement/unit_mover.gd` | `UnitMover`, one unit's order, path cursor, and timers on its simulation plane (M3-02) |
 | `addons/cohors/features/movement/movement_system.gd` | `MovementSystem`, the single movement owner of a world (M3-02) |
 | `addons/cohors/entities/unit_entity.gd`, `unit_entity_2d.gd` | the 3D and 2D units; both drive a `UnitMover` |
 | `tests/csharp/SteeringStagesTest.cs`, `tests/gdscript/test_movement_backend.gd` | stage tests and wrapper tests |
 | `tests/gdscript/test_unit_movement.gd` | unit regression tests: arrival, failure, walls, stuck recovery, 2D/3D parity |
+| `native/rts_core/tests/test_steering.cpp`, `tests/gdscript/test_native_steering.gd` | native kernel tests and the managed/native equivalence tests |
 
 The stages use no Godot types (no `Node`, `SceneTree`, physics, or `Vector2`). They take their own
 `Vec2` on the ground plane: (x, y) in 2D and (x, z) in 3D. Because of this, the C++ port (M3-05) can
@@ -68,7 +72,8 @@ C-09 defines. It runs in the `MovementSystem` (below).
 
 Use `max_speed`, `max_acceleration`, `arrival_radius`, `arrival_tolerance`, `waypoint_tolerance`,
 `agent_radius`, `separation_radius`, `separation_weight`, `avoidance_lookahead`, and
-`avoidance_weight`. The defaults are at 3D scale, so scale them for a 2D profile. The "Entity timers"
+`avoidance_weight`. `steering_backend` picks where desired velocities are computed; see
+[Native steering](#native-steering-m3-05). The defaults are at 3D scale, so scale them for a 2D profile. The "Entity timers"
 group (`stuck_window_ticks`, `stuck_speed_fraction`, `stuck_side_ticks`, `facing_smoothing_ticks`,
 `rest_speed`) configures the `UnitMover`, not the C# stages. `get_warnings()`
 lists impossible values, and `is_valid()` is true when there are none. A NaN or infinite value is
@@ -229,10 +234,71 @@ removed them. The C# stages and
 the integration step take about 1.3 ms per tick at 1,000 units. The rest is per-unit GDScript and
 transform writes. The M4 snapshot path and the native kernels (M3-05) replace that work.
 
+## Native steering (M3-05)
+
+The desired-velocity pipeline also runs in the C++ core (`rts_core::compute_desired_velocities`),
+exposed by the extension class `CohorsSteering`. The entity still owns integration: only the
+desired velocities move to C++.
+
+| Stage | C# (`SteeringStages`, `SteeringPipeline`) | C++ (`rts_core/steering.hpp`) |
+|---|---|---|
+| Seek, Arrive | yes, the reference | yes, inside the batch pipeline only |
+| Separation | yes | yes |
+| Avoidance | yes | yes |
+| Sum and cap (the pipeline) | yes | yes, same order |
+| Integration (`MovementIntegrator`), `PathCursor` | yes | no, it stays in C# |
+
+The C++ port keeps the stage order, the neighbour order, the zero-length rules, the tie-breaks, and
+the operation order of every expression, in single precision. Separation and avoidance need the
+neighbour and obstacle data, which makes them the expensive part. Seek and arrive are cheap, but the
+native pipeline needs them for the sum and for the avoidance heading, so it runs them as well. The
+C# stages stay as the reference and the fallback.
+
+**The switch.** `MovementProfile.steering_backend` selects the implementation when `prepare()` reads
+the profile:
+
+| Value | Meaning |
+|---|---|
+| `STEERING_AUTO` (0, default) | native when the `cohors_native` extension is loaded, else managed |
+| `STEERING_MANAGED` (1) | the C# stages; always available, use it to compare |
+| `STEERING_NATIVE` (2) | the C++ kernels; `prepare()` returns false and pushes an error when the extension is not loaded |
+
+`MovementBackend.get_steering_backend()` returns `"native"` or `"managed"`. The packed layout, the
+results, and the empty-on-error rule are the same for both. With the native backend, the whole batch
+crosses the language boundary in one call. The extension copies the vector arrays into scratch
+buffers that it reuses between calls and reads the integer and float arrays in place, so nothing is
+allocated per agent.
+
+**Equivalence.** `tests/gdscript/test_native_steering.gd` compares the two backends on 100 generated
+crowds of 1 to 80 agents and on one crowd of 1,000 agents, in 2D and 3D. The crowds include
+coincident agents, agents listed as their own neighbour, and agents inside obstacles. The tolerance is
+**1e-4 units per second per component**. Because the port keeps the C# operation order, the observed
+difference is 0 on the reference machine. The tolerance only absorbs differences in compiler
+rounding (for example fused multiply-add on other targets). The suite also checks that repeated calls
+with the same input order give identical results.
+
+**Benchmark.** The `steering_backends` scenario ([benchmarks](benchmarks.md)) times one batch call
+per backend for 100 to 2,000 agents through a choke point. The reference workload is 1,000 agents.
+Results from one run (seed 1, 20 warm-up and 120 measured frames, three runs, Godot 4.8 .NET, Release
+extension), measured on the shared 6-vCPU build VM and not on the reference hardware, in ms per batch
+call:
+
+| Agents | managed p50 / p95 / p99 | native p50 / p95 / p99 | p50 gain |
+|---:|---:|---:|---:|
+| 100 | 0.496 / 0.544 / 0.625 | 0.056 / 0.074 / 0.098 | 8.9× |
+| 500 | 2.476 / 2.654 / 3.353 | 0.182 / 0.226 / 0.320 | 13.6× |
+| **1,000** | **4.890 / 5.323 / 6.779** | **0.330 / 0.420 / 0.969** | **14.8×** |
+| 2,000 | 9.782 / 10.607 / 12.619 | 0.613 / 0.751 / 1.430 | 16.0× |
+
+The native time includes the marshalling of the packed arrays across the C#/C++ boundary.
+
+```sh
+godot --headless --path godot --script res://benchmarks/benchmark_runner.gd -- \
+	--scenario steering_backends --seed 1 --warmup 20 --frames 120 --runs 3
+```
+
 ## Not here yet
 
 - Spatial queries (M3-03). `neighbor_lists_2d` is the interim neighbour search.
-- Native separation and avoidance kernels (M3-05). They must match these stages within a stated
-  tolerance.
 - Formation offsets (M3-06, M3-07). ORCA and other full local avoidance are out of scope for M3.
 - Re-planning when the navigation revision changes under a moving unit. Issue a new order for now.

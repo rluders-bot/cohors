@@ -24,7 +24,7 @@ cohors/
 │   │   │                         # (movement/: MovementProfile, UnitMover, MovementSystem, M3-02)
 │   │   ├── dotnet/Core/          # C# interop probe (M0-02), EntityId (M1-01)
 │   │   ├── dotnet/Navigation/    # navigation backends, grid world, pathfinding (M2)
-│   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01)
+│   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01), native switch (M3-05)
 │   │   ├── plugin.cfg
 │   │   ├── plugin_types.gd       # the only list of registered node types (M0-07, C-21)
 │   │   └── plugin.gd             # registers/unregisters the table via plugin_type_registrar.gd
