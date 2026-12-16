@@ -155,15 +155,53 @@ public class SimulationDeterminismTest
 
 		var fewer = new SimulationWorld();
 		fewer.CreateUnits(Units(2));
-		AssertThat(fewer.ComputeStateHash() != h).OverrideFailureMessage("live ids").IsTrue();
+		AssertThat(fewer.ComputeStateHash() != h).OverrideFailureMessage("live count").IsTrue();
 
-		// Facing: a unit that turns without changing position changes the hash.
-		var turned = new SimulationWorld();
-		var ids = turned.CreateUnits(new[] { new Vec2(0f, 0f) });
-		var before = turned.ComputeStateHash();
-		turned.SubmitCommands(new[] { SimCommand.Move(ids[0], new Vec2(0f, 10f)) });
-		turned.Step();
-		AssertThat(turned.ComputeStateHash() != before).IsTrue();
+		// Packed ids: same count, tick and positions, different generation.
+		var a = new SimulationWorld();
+		a.CreateUnits(Units(2));
+		var b = new SimulationWorld();
+		b.CreateUnits(Units(2));
+		AssertThat(a.ComputeStateHash()).IsEqual(b.ComputeStateHash());
+		AssertThat(WithId(a, 1, EntityId.FirstGeneration + 1)).OverrideFailureMessage("packed ids").IsNotEqual(b.ComputeStateHash());
+
+		// Facing: same tick and position, different facing.
+		var c = new SimulationWorld();
+		c.CreateUnits(Units(2));
+		var d = new SimulationWorld();
+		d.CreateUnits(Units(2));
+		AssertThat(WithFacing(c, new Vec2(0f, 1f))).OverrideFailureMessage("facing").IsNotEqual(WithFacing(d, new Vec2(1f, 0f)));
+	}
+
+	private static ulong WithId(SimulationWorld world, int index, uint generation)
+	{
+		var ids = (EntityId[])typeof(SimulationWorld).GetField("_ids", BF)!.GetValue(world)!;
+		ids[index] = new EntityId((uint)index, generation);
+		return world.ComputeStateHash();
+	}
+
+	private static ulong WithFacing(SimulationWorld world, Vec2 facing)
+	{
+		var units = (Array)typeof(SimulationWorld).GetField("_units", BF)!.GetValue(world)!;
+		var unit = units.GetValue(0)!;
+		unit.GetType().GetField("Facing")!.SetValue(unit, facing);
+		units.SetValue(unit, 0);
+		return world.ComputeStateHash();
+	}
+
+	private const System.Reflection.BindingFlags BF = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+
+	[TestCase]
+	public void CommandLogRejectsDecreasingTicksAndHugeCounts()
+	{
+		var log = new CommandLog();
+		log.Record(5, new[] { SimCommand.Stop(Id(0)) });
+		try { log.Record(4, new[] { SimCommand.Stop(Id(0)) }); AssertThat(false).OverrideFailureMessage("Record accepted a lower tick").IsTrue(); }
+		catch (ArgumentException) { }
+		try { CommandLog.Parse("cohors-command-log 1\nbatch 5 0\nbatch 4 0\n"); AssertThat(false).OverrideFailureMessage("Parse accepted a lower tick").IsTrue(); }
+		catch (FormatException) { }
+		try { CommandLog.Parse("cohors-command-log 1\nbatch 0 2147483647\n"); AssertThat(false).OverrideFailureMessage("Parse accepted a huge count").IsTrue(); }
+		catch (FormatException) { }
 	}
 
 	[TestCase]

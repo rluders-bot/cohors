@@ -82,7 +82,8 @@ public sealed class SimulationWorld
 
 	/// <summary>
 	/// The world-owned RNG. Simulation code draws from here only, in a fixed order (command order, unit
-	/// index order); never from a global random function.
+	/// index order); never from a global random function. Callers must not draw from it outside the simulation: an unlogged
+	/// draw shifts later Wander targets and replay cannot reproduce it.
 	/// </summary>
 	public SimRandom Random => _random;
 
@@ -142,7 +143,7 @@ public sealed class SimulationWorld
 		return created;
 	}
 
-	/// <summary>Queues a batch; it is applied by the next step's command stage. Safe to call at any time.</summary>
+	/// <summary>Queues a batch; it is applied by the next step's command stage. Call it from the simulation thread, between steps (not from inside a step or another thread): the log records the current tick, which is the step that applies the batch.</summary>
 	public void SubmitCommands(ReadOnlySpan<SimCommand> commands)
 	{
 		Log?.Record(Tick, commands);

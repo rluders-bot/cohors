@@ -28,7 +28,14 @@ public sealed class CommandLog
 
 	public IReadOnlyList<CommandBatch> Batches => _batches;
 
-	public void Record(ulong tick, ReadOnlySpan<SimCommand> commands) => _batches.Add(new CommandBatch(tick, commands.ToArray()));
+	public void Record(ulong tick, ReadOnlySpan<SimCommand> commands)
+	{
+		if (_batches.Count > 0 && tick < _batches[^1].Tick)
+		{
+			throw new ArgumentException("batch ticks must not decrease", nameof(tick));
+		}
+		_batches.Add(new CommandBatch(tick, commands.ToArray()));
+	}
 
 	public string Serialize()
 	{
@@ -67,7 +74,7 @@ public sealed class CommandLog
 			}
 			var tick = ulong.Parse(head[1], CultureInfo.InvariantCulture);
 			var count = int.Parse(head[2], CultureInfo.InvariantCulture);
-			if (count < 0 || line + count > lines.Length)
+			if (count < 0 || count > lines.Length - line)
 			{
 				throw new FormatException($"bad command count at line {line}");
 			}
@@ -83,6 +90,10 @@ public sealed class CommandLog
 				commands[i] = new SimCommand((SimCommandKind)byte.Parse(f[0], CultureInfo.InvariantCulture),
 					new EntityId((uint)(packed & 0xFFFFFFFF), (uint)(packed >> 32)),
 					new Vec2(FromBits(f[2]), FromBits(f[3])), FromBits(f[4]));
+			}
+			if (log._batches.Count > 0 && tick < log._batches[^1].Tick)
+			{
+				throw new FormatException($"batch ticks decrease at line {line}");
 			}
 			log._batches.Add(new CommandBatch(tick, commands));
 		}
