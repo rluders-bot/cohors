@@ -44,3 +44,28 @@ next step; M4-03 replaces it with the double-buffered snapshot.
 `create_units(PackedVector2Array) -> PackedInt64Array`, `submit_moves(ids, targets)`, `submit_stops(ids)`,
 `get_snapshot()` (a handle with `get_ids/get_positions/get_velocities/get_tick`, copied packed arrays).
 3D callers pass (x, z) as `Vector2`.
+
+## Selection and commands by ID (M4-06)
+
+The world owns a spatial hash (`SimulationWorld.SpatialIndex`, C-10) rebuilt once per step in one batch
+(`SetPositions`). Selection and commands read it; neither scans Nodes or holds movement state.
+
+- **Selection.** `SelectionManager.simulation` set: a click asks `query_circle` around the ground point under
+  the cursor (`click_radius`), a box projects its four corners onto the ground plane and asks `query_rect` for
+  that area, then keeps the units whose position, projected back to the screen, is inside the box. The query
+  cap is `SimulationConfig.MaxQueryResults` (16,384); a box that exceeds it returns the nearest units and
+  `was_last_query_truncated()` is true. A box corner above the horizon is skipped, so such a box only covers the
+  part of the ground it reaches. Selection events are unchanged (E-02): one `ENTITY_SELECTED` per unit that
+  joins, one `SELECTION_CHANGED`; they scale with the change, not with the crowd.
+- **Commands.** `SimCommand` carries `Recipients` (an `EntityId[]`). A selection-wide order is one command with
+  every selected ID; a per-slot formation order is one command per slot with one recipient. `CommandManager`
+  validates against `EntityRegistryView`, which also answers for simulated units (`is_simulated`,
+  `prefetch`, `simulated_positions`: one call per recipient list), then sends everything one dispatch accepts
+  through `SimulationFacade.submit_move_orders(ids, offsets, targets)`: one call, one row per command. Each
+  recipient is checked when the world applies the command; a stale ID is counted in `RejectedCommands` and
+  skipped, the others still apply. `ORDER_ISSUED` / `ORDER_FAILED` are emitted as before (E-03).
+- **Special Node entities** keep the registry and `_on_command_issued`. They share the command path: the same
+  command can hold Node IDs and simulated IDs. To keep the two ID spaces apart, simulated indices start at
+  `SimulationDriver.FirstIndex` (0x10000000), above anything the registry hands out.
+- **Limits.** Simulated units belong to the issuing manager's team (the world stores no team). Only MOVE reaches
+  simulated units; ATTACK and FOLLOW wait for M6. Neighbour search inside the step is still brute force.

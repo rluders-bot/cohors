@@ -42,12 +42,14 @@ static func plan(layout: FormationLayout, ids: Array[int], world: EntityRegistry
 	var live_ids := PackedInt64Array()
 	var positions := PackedVector2Array()
 	var seen := {}
+	# Simulated units (M4-06) have no Node: their positions come from the world, in one call.
+	var simulated: Dictionary = world.simulated_positions(ids) if world != null else {}
 	for id in ids:
 		if seen.has(id):
 			continue
 		seen[id] = true
 		var entity: Object = world.resolve(id) if world != null else null
-		var position: Variant = _plane_position(entity, is_3d)
+		var position: Variant = simulated[id] if simulated.has(id) else _plane_position(entity, is_3d)
 		if position == null:
 			result.skipped.append(id)
 			push_warning("FormationAssignment: skipped %s (dead, stale, or not a %s entity)" % [EntityId.format(id), "3D" if is_3d else "2D"])

@@ -24,6 +24,7 @@ func validate(command: Command, world: EntityRegistryView) -> String:
 		return REASON_UNKNOWN_TYPE
 	if command.recipients.is_empty():
 		return REASON_NO_RECIPIENTS
+	world.prefetch(command.recipients)
 	for id in command.recipients:
 		var problem := recipient_problem(command, id, world)
 		if not problem.is_empty():
@@ -47,6 +48,9 @@ func validate(command: Command, world: EntityRegistryView) -> String:
 ## "" when `id` is a live entity owned by the command's team; checked again at dispatch.
 func recipient_problem(command: Command, id: int, world: EntityRegistryView) -> String:
 	var entity := world.resolve(id)
+	if entity == null and world.is_simulated(id):
+		# A simulated unit belongs to the issuing manager's team (it has no Node, so no `team` property).
+		return ""
 	if entity == null:
 		return REASON_RECIPIENT_MISSING
 	if not "team" in entity or entity.team != command.team:

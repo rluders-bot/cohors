@@ -6,6 +6,7 @@ using System.Diagnostics;
 using RTSFramework.Core;
 using RTSFramework.Movement;
 using RTSFramework.Navigation.Grid;
+using RTSFramework.Spatial;
 
 /// <summary>
 /// The simulation facade (C-12, M4-01): creates units, accepts batched commands, advances one fixed
@@ -44,6 +45,11 @@ public sealed class SimulationWorld
 
 	private readonly SimulationConfig _config;
 	private readonly GridPathfinder _pathfinder = new();
+	private readonly SpatialHash _spatial;
+	private long[] _spatialIds = new long[16];
+	private float[] _spatialXs = new float[16];
+	private float[] _spatialYs = new float[16];
+	private readonly long[] _queryBuffer;
 	private List<SimCommand> _pending = new();
 	private List<SimCommand> _applying = new();
 	private Unit[] _units = new Unit[16];
@@ -71,6 +77,17 @@ public sealed class SimulationWorld
 		}
 		StepSeconds = 1.0 / _config.TickRate;
 		_random = new SimRandom(_config.Seed);
+		if (!(_config.SpatialCellSize > 0f) || !float.IsFinite(_config.SpatialCellSize))
+		{
+			throw new ArgumentException("spatial cell size must be a positive finite number", nameof(config));
+		}
+		if (_config.MaxQueryResults < 1)
+		{
+			throw new ArgumentException("max query results must be at least 1", nameof(config));
+		}
+		_spatial = new SpatialHash(_config.SpatialCellSize, _config.MaxQueryResults);
+		_queryBuffer = new long[_config.MaxQueryResults];
+		_firstIndex = _config.FirstIndex;
 	}
 
 	/// <summary>
@@ -102,6 +119,14 @@ public sealed class SimulationWorld
 		return hasher.Value;
 	}
 
+	private readonly uint _firstIndex;
+
+	/// <summary>
+	/// The read side of the world's spatial index (C-10): every unit at its position after the last step.
+	/// Rebuilt once per step, in one batch. Never mutate it from outside the world.
+	/// </summary>
+	public ISpatialIndex SpatialIndex => _spatial;
+
 	/// <summary>The fixed time step of every <see cref="Step"/>, in seconds.</summary>
 	public double StepSeconds { get; }
 
@@ -110,7 +135,7 @@ public sealed class SimulationWorld
 
 	public int UnitCount { get; private set; }
 
-	/// <summary>Commands rejected so far: unknown or stale unit, or an invalid target.</summary>
+	/// <summary>Recipients rejected so far: an unknown or stale unit (counted per recipient), or an invalid order.</summary>
 	public long RejectedCommands { get; private set; }
 
 	/// <summary>Move orders that found no path (blocked or unreachable target, or over the search budget).</summary>
@@ -135,11 +160,12 @@ public sealed class SimulationWorld
 		{
 			var index = UnitCount++;
 			_units[index] = new Unit { Generation = EntityId.FirstGeneration, Position = positions[i], Facing = new Vec2(1f, 0f) };
-			created[i] = new EntityId((uint)index, EntityId.FirstGeneration);
+			created[i] = new EntityId(_firstIndex + (uint)index, EntityId.FirstGeneration);
 			_ids[index] = created[i];
 			_positions[index] = positions[i];
 			_velocities[index] = Vec2.Zero;
 		}
+		SyncSpatial(UnitCount - positions.Length);
 		return created;
 	}
 
@@ -183,9 +209,9 @@ public sealed class SimulationWorld
 	/// <summary>The current position of a unit, or false for an unknown or stale id.</summary>
 	public bool TryGetPosition(EntityId id, out Vec2 position)
 	{
-		if (IsLive(id))
+		if (TrySlot(id, out var slot))
 		{
-			position = _units[id.Index].Position;
+			position = _units[slot].Position;
 			return true;
 		}
 		position = Vec2.Zero;
@@ -199,8 +225,109 @@ public sealed class SimulationWorld
 		_lastTimings.Set(stage, Stopwatch.GetTimestamp() - start);
 	}
 
-	private bool IsLive(EntityId id) =>
-		id.IsValid && id.Index < (uint)UnitCount && _units[id.Index].Generation == id.Generation;
+	/// <summary>True when <paramref name="id"/> names a live unit of this world (the world's read view for validation).</summary>
+	public bool Contains(EntityId id) => TrySlot(id, out _);
+
+	private bool TrySlot(EntityId id, out int slot)
+	{
+		slot = 0;
+		if (!id.IsValid || id.Index < _firstIndex)
+		{
+			return false;
+		}
+		var offset = id.Index - _firstIndex;
+		if (offset >= (uint)UnitCount || _units[offset].Generation != id.Generation)
+		{
+			return false;
+		}
+		slot = (int)offset;
+		return true;
+	}
+
+	/// <summary>
+	/// The live units inside the closed rectangle, from the spatial index, in the index's distance order
+	/// from the rectangle centre (deterministic). Returns false when the rectangle holds more units than
+	/// <see cref="MaxQueryResults"/> allows; <paramref name="found"/> then holds the nearest ones.
+	/// </summary>
+	public bool QueryRect(Vec2 min, Vec2 max, List<EntityId> found, out int total)
+	{
+		found.Clear();
+		total = 0;
+		if (!(min.X <= max.X && min.Y <= max.Y) || !float.IsFinite(min.X + min.Y + max.X + max.Y))
+		{
+			return true;
+		}
+		var cx = (min.X + max.X) * 0.5f;
+		var cy = (min.Y + max.Y) * 0.5f;
+		var hx = (max.X - min.X) * 0.5f;
+		var hy = (max.Y - min.Y) * 0.5f;
+		// A circle that covers the rectangle, then an exact rectangle test on each candidate.
+		var radius = MathF.Sqrt(hx * hx + hy * hy) * 1.0001f + 1e-3f;
+		var candidates = _spatial.QueryRadius(cx, cy, radius, 0, _queryBuffer, out var written);
+		for (var i = 0; i < written; i++)
+		{
+			var id = EntityId.FromGodot(_queryBuffer[i]);
+			if (!TrySlot(id, out var slot))
+			{
+				continue;
+			}
+			var p = _units[slot].Position;
+			if (p.X >= min.X && p.X <= max.X && p.Y >= min.Y && p.Y <= max.Y)
+			{
+				found.Add(id);
+			}
+		}
+		total = found.Count;
+		return candidates <= written;
+	}
+
+	/// <summary>Result cap of a spatial query: the world can hold no more units than this in one selection query.</summary>
+	public int MaxQueryResults => _spatial.MaxResults;
+
+	/// <summary>
+	/// The live units within <paramref name="radius"/> of a point, nearest first, at most <paramref name="max"/>.
+	/// </summary>
+	public int QueryCircle(Vec2 center, float radius, int max, List<EntityId> found)
+	{
+		found.Clear();
+		if (!float.IsFinite(center.X + center.Y + radius) || radius < 0f)
+		{
+			return 0;
+		}
+		var candidates = _spatial.QueryRadius(center.X, center.Y, radius, 0, _queryBuffer, out var written);
+		for (var i = 0; i < written && found.Count < max; i++)
+		{
+			var id = EntityId.FromGodot(_queryBuffer[i]);
+			if (TrySlot(id, out _))
+			{
+				found.Add(id);
+			}
+		}
+		return candidates;
+	}
+
+	private void SyncSpatial(int start)
+	{
+		var count = UnitCount - start;
+		if (count <= 0)
+		{
+			return;
+		}
+		if (_spatialIds.Length < count)
+		{
+			var size = Math.Max(count, _spatialIds.Length * 2);
+			_spatialIds = new long[size];
+			_spatialXs = new float[size];
+			_spatialYs = new float[size];
+		}
+		for (var i = 0; i < count; i++)
+		{
+			_spatialIds[i] = _ids[start + i].ToGodot();
+			_spatialXs[i] = _units[start + i].Position.X;
+			_spatialYs[i] = _units[start + i].Position.Y;
+		}
+		_spatial.SetPositions(_spatialIds.AsSpan(0, count), _spatialXs.AsSpan(0, count), _spatialYs.AsSpan(0, count));
+	}
 
 	private void ApplyCommands()
 	{
@@ -208,31 +335,45 @@ public sealed class SimulationWorld
 		_pending.Clear();
 		foreach (var command in _applying)
 		{
-			if (!IsLive(command.Unit))
+			var recipients = command.Recipients ?? Array.Empty<EntityId>();
+			var finiteTarget = float.IsFinite(command.Target.X) && float.IsFinite(command.Target.Y);
+			var valid = command.Kind switch
 			{
-				RejectedCommands++;
+				SimCommandKind.Move => finiteTarget,
+				SimCommandKind.Wander => finiteTarget && float.IsFinite(command.Radius) && command.Radius >= 0f,
+				SimCommandKind.Stop => true,
+				_ => false,
+			};
+			if (!valid)
+			{
+				RejectedCommands += Math.Max(recipients.Length, 1);
 				continue;
 			}
-			ref var unit = ref _units[command.Unit.Index];
-			switch (command.Kind)
+			foreach (var recipient in recipients)
 			{
-				case SimCommandKind.Move when float.IsFinite(command.Target.X) && float.IsFinite(command.Target.Y):
-					unit.HasIntent = true;
-					unit.IntentTarget = command.Target;
-					break;
-				case SimCommandKind.Wander when float.IsFinite(command.Target.X) && float.IsFinite(command.Target.Y)
-					&& float.IsFinite(command.Radius) && command.Radius >= 0f:
-					unit.HasIntent = true;
-					unit.IntentTarget = command.Target + _random.NextInDisc(command.Radius);
-					break;
-				case SimCommandKind.Stop:
-					unit.HasIntent = false;
-					unit.Path = null;
-					unit.Cursor = 0;
-					break;
-				default:
+				// Each recipient stands alone: a stale ID is counted and skipped, the others still apply.
+				if (!TrySlot(recipient, out var slot))
+				{
 					RejectedCommands++;
-					break;
+					continue;
+				}
+				ref var unit = ref _units[slot];
+				switch (command.Kind)
+				{
+					case SimCommandKind.Move:
+						unit.HasIntent = true;
+						unit.IntentTarget = command.Target;
+						break;
+					case SimCommandKind.Wander:
+						unit.HasIntent = true;
+						unit.IntentTarget = command.Target + _random.NextInDisc(command.Radius);
+						break;
+					default:
+						unit.HasIntent = false;
+						unit.Path = null;
+						unit.Cursor = 0;
+						break;
+				}
 			}
 		}
 		_applying.Clear();
@@ -390,6 +531,7 @@ public sealed class SimulationWorld
 			_positions[i] = unit.Position;
 			_velocities[i] = unit.Velocity;
 		}
+		SyncSpatial(0);
 		Tick++;
 	}
 
