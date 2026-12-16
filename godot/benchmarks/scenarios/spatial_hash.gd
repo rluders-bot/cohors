@@ -5,9 +5,12 @@ extends RefCounted
 ## unit count, one set_positions batch (update_nNNNN) and one query_neighbors batch that resolves
 ## every unit's neighbours in one call (query_nNNNN), in usec. clustered_query_n2000 repeats the
 ## 2,000-unit query with the units packed into 8 dense clusters (ADR-007 compares distributions).
-## The manifest reports the index memory per unit count. Local only; never on CI.
+## The manifest reports the index memory per unit count. Always the C# backend, even with the native
+## extension loaded. Local only; never on CI.
 
 const SPATIAL_HASH_INDEX := "res://addons/cohors/dotnet/Spatial/SpatialHashIndex.cs"
+## The C# backend; spatial_hash_backends (M3-04) compares it with the C++ one.
+const MANAGED := 1
 const UNIT_COUNTS: Array[int] = [100, 500, 1000, 2000]
 const CLUSTERED_COUNT := 2000
 const CLUSTERS := 8
@@ -73,6 +76,7 @@ func setup(_root: Node, seed: int) -> String:
 
 func _new_index() -> RefCounted:
 	var index: RefCounted = load(SPATIAL_HASH_INDEX).new()
+	index.set("Implementation", MANAGED)
 	index.set("CellSize", CELL_SIZE)
 	index.set("MaxResults", MAX_RESULTS)
 	return index
