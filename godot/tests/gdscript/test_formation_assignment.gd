@@ -164,6 +164,49 @@ func test_a_wedge_order_gives_five_units_five_distinct_targets() -> void:
 		assert_int(event.payload["recipients"].size()).is_equal(1)
 
 
+func test_a_group_larger_than_the_queue_capacity_moves_every_unit() -> void:
+	_ground()
+	var ids: Array[int] = []
+	for i in 100:
+		ids.append(_unit_3d(Vector2(-18 + (i % 10) * 4, 10 + (i / 10) * 2)).entity_id)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	assert_int(manager.queue_capacity).is_less(ids.size())
+	# The queue is one place short of full: the whole group order still fits in that place.
+	for i in manager.queue_capacity - 1:
+		manager.enqueue(Command.create(Command.MOVE, 0, [ids[0]] as Array[int], EntityId.INVALID, Vector3.ZERO))
+	manager.formation = _wedge(128)
+	_select(ids)
+	var commands := manager.issue_at(camera.unproject_position(Vector3(0, 0, -20)))
+	assert_int(commands.size()).is_equal(100)
+	assert_int(manager.queue.size()).is_equal(manager.queue_capacity)
+	assert_int(manager.queue.command_count()).is_equal(manager.queue_capacity - 1 + 100)
+	assert_array(_reasons()).is_empty()
+	# Sequences stay unique and in order across the batch.
+	for i in commands.size():
+		assert_int(commands[i].sequence).is_equal(manager.queue_capacity - 1 + i)
+	# The queue is full now: the next group order is refused as a whole, each order with queue_full.
+	assert_array(manager.issue_at(camera.unproject_position(Vector3(0, 0, -20)))).is_empty()
+	assert_int(_reasons().size()).is_equal(100)
+	for reason: String in _reasons():
+		assert_str(reason).is_equal(CommandManager.REASON_QUEUE_FULL)
+	for id in ids:
+		(registry.resolve(id) as Recipient3D).received.clear()
+	order_log.clear()
+	manager.dispatch()
+	assert_bool(manager.queue.is_empty()).is_true()
+	assert_array(_reasons()).is_empty()
+	# Every unit got exactly one slot order, its own (ids[0] also got the filler orders first).
+	for command in commands:
+		assert_int(command.recipients.size()).is_equal(1)
+		var unit: Recipient3D = registry.resolve(command.recipients[0])
+		var slot_orders := unit.received.filter(func(r: Array) -> bool: return r[2].has("formation_slot"))
+		assert_int(slot_orders.size()).is_equal(1)
+		assert_vector(slot_orders[0][1]).is_equal(command.target_position)
+	var recipients := commands.map(func(c: Command) -> int: return c.recipients[0])
+	assert_array(recipients).contains_exactly_in_any_order(ids)
+
+
 func test_without_a_formation_a_group_move_stays_one_order() -> void:
 	_ground()
 	var ids := _group_3d()
@@ -297,8 +340,7 @@ func test_the_queue_validates_each_slot_order_on_its_own() -> void:
 	requested.append(enemy.entity_id)
 	var commands := manager.build_formation_commands(requested, _wedge(), Vector3(0, 0, -4))
 	assert_int(commands.size()).is_equal(6)
-	for command in commands:
-		manager.enqueue(command)
+	assert_bool(manager.enqueue_batch(commands)).is_true()
 	# A unit dies between the order and dispatch; the enemy unit is not ours.
 	dying.free()
 	manager.dispatch()

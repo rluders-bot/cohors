@@ -122,8 +122,9 @@ ADR-007 is provisional.
   </Step>
   <Step>
     **Issue orders.** Set `formation` on the `CommandManager`: a group move becomes one move order per
-    unit, each with exactly one recipient, **through the command queue**, which validates each one. It
-    never moves entities directly. <Status state="done" milestone="M3" />
+    unit, each with exactly one recipient, **through the command queue**, which validates each one. The
+    orders of one group enter the queue as a single batch, so a group of any size takes one queue
+    place. It never moves entities directly. <Status state="done" milestone="M3" />
   </Step>
 </Steps>
 

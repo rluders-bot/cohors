@@ -12,7 +12,8 @@ class_name CommandManager
 ## With a `formation` layout, a MOVE for two or more units becomes a group order (M3-07):
 ## FormationAssignment places the units in the layout's slots around the picked point, and the
 ## manager queues one MOVE per slot with exactly one recipient, so each slot target reaches only its
-## unit. Each of them is validated and dispatched like any other command.
+## unit. The slot orders enter the queue as one batch, so a group order takes one place of
+## `queue_capacity` whatever its size; each of them is still validated and dispatched on its own.
 
 const REASON_QUEUE_FULL := "queue_full"
 
@@ -36,6 +37,7 @@ const REASON_QUEUE_FULL := "queue_full"
 	set(value):
 		map_bounds = value
 		validator.map_bounds = value
+## Queue entries: one per command, or one per group order however many slot orders it holds.
 @export_range(1, 1024) var queue_capacity := 64
 ## Layout for group MOVE orders (C-11); null sends every recipient to the picked point.
 @export var formation: FormationLayout
@@ -78,26 +80,22 @@ func get_selection() -> Array[int]:
 
 
 ## Picks the target under `screen_position`, builds a command for the current selection, and
-## enqueues it. With a `formation`, a group MOVE is split into one MOVE per slot first. Returns the
-## commands that entered the queue (also those that will be rejected); a full queue keeps the rest out.
+## enqueues it. With a `formation`, a group MOVE is split into one MOVE per slot first, queued as one
+## batch. Returns the commands that entered the queue (also those that will be rejected); empty when
+## the queue was full.
 func issue_at(screen_position: Vector2) -> Array[Command]:
 	pick_count += 1
 	var hit: Dictionary = Picking.for_viewport(get_viewport()).pick(screen_position, picking_profile.command_mask)
 	var command := build_command(hit)
-	var commands: Array[Command] = [command]
 	if formation != null and command.type == Command.MOVE and command.recipients.size() > 1:
 		var slot_commands := build_formation_commands(command.recipients, formation, command.target_position)
 		# No slot at all (an invalid layout, or no live unit): keep the group order, so the validator
 		# reports it instead of the click doing nothing.
 		if not slot_commands.is_empty():
-			commands = slot_commands
-			for slot_command in commands:
+			for slot_command in slot_commands:
 				slot_command.issuer = command.issuer.duplicate()
-	var queued: Array[Command] = []
-	for queued_command in commands:
-		if enqueue(queued_command):
-			queued.append(queued_command)
-	return queued
+			return slot_commands if enqueue_batch(slot_commands) else [] as Array[Command]
+	return [command] as Array[Command] if enqueue(command) else [] as Array[Command]
 
 
 ## A command for the current selection from a picking hit: MOVE on a surface, ATTACK on another
@@ -122,7 +120,7 @@ func build_command(hit: Dictionary) -> Command:
 ## One MOVE per assigned slot of `layout` around `anchor` (Vector2 or Vector3), each with exactly one
 ## recipient, in slot order. `payload.formation_slot` holds the slot index. `facing` is a direction;
 ## null faces from the group's centroid towards the anchor. Dead and stale IDs are skipped with a
-## warning (FormationAssignment). The commands are built, not queued.
+## warning (FormationAssignment). The commands are built, not queued; pass them to enqueue_batch.
 func build_formation_commands(recipient_ids: Array[int], layout: FormationLayout, anchor: Variant,
 		facing: Variant = null) -> Array[Command]:
 	var commands: Array[Command] = []
@@ -139,6 +137,17 @@ func enqueue(command: Command) -> bool:
 	if queue.enqueue(command):
 		return true
 	_on_rejected(command, REASON_QUEUE_FULL)
+	return false
+
+
+## Queues `commands` as one entry (CommandQueue.enqueue_batch): the per-slot orders of one group
+## order take one place in the queue, whatever the group size. A full queue reports every command as
+## ORDER_FAILED (queue_full), queues none of them, and returns false.
+func enqueue_batch(commands: Array[Command]) -> bool:
+	if queue.enqueue_batch(commands):
+		return true
+	for command in commands:
+		_on_rejected(command, REASON_QUEUE_FULL)
 	return false
 
 

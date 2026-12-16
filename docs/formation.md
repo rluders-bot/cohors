@@ -95,7 +95,7 @@ selected IDs ─► FormationAssignment.plan(layout, ids, view, anchor, facing)
                  ├─ C#: Generate(live count) ─► PlaceSlots(anchor, facing) ─► Assign(ids, positions)
                  └─ { id: world target } in slot order
              ─► CommandManager.build_formation_commands: one MOVE per slot, one recipient each
-             ─► CommandQueue ─► CommandValidator (per order) ─► dispatch to that one unit
+             ─► CommandQueue (one batch entry) ─► CommandValidator (per order) ─► dispatch to that one unit
 ```
 
 - **Placement.** Local forward (-y) is turned to `facing` and right is the facing turned 90° clockwise
@@ -105,8 +105,9 @@ selected IDs ─► FormationAssignment.plan(layout, ids, view, anchor, facing)
 - **2D and 3D.** In 3D the anchor, facing, and unit positions are read on `(x, z)` and every target
   takes the anchor's height, so 2D and 3D give the same relative layout. Keep the anchor on the
   navigation surface (the picked point is); movement resolves the final approach.
-- **Assignment.** Greedy by distance: repeatedly take the closest free unit/slot pair. A unit already
-  standing on a slot keeps it; no slot gets two units.
+- **Assignment.** Greedy by distance: repeatedly take the closest free unit/slot pair. No slot gets
+  two units. Up to the greedy cutoff (64 units), a unit already standing on a slot keeps it; larger
+  groups use the sweep below, which pairs by rank and does not guarantee that.
 - **Determinism.** Units are ordered by ID after duplicates are dropped, so the result depends on the
   set of units and their positions, never on selection order. Distance ties go to the lower slot,
   then the lower ID.
@@ -143,8 +144,11 @@ Set `formation` on the `CommandManager` (the 3D sandbox uses a front-anchored we
 or more selected units then becomes one MOVE per slot, each with exactly one recipient and
 `payload.formation_slot`; a five-unit wedge queues five commands, never a broadcast. Every command is
 validated on its own (a stale or foreign recipient only fails its own order) and emits its own
-`ORDER_ISSUED` or `ORDER_FAILED` (E-03). The recipient's `context` carries `formation_slot`. Code that
-builds orders itself calls `build_formation_commands(ids, layout, anchor, facing)` and enqueues them.
+`ORDER_ISSUED` or `ORDER_FAILED` (E-03). The recipient's `context` carries `formation_slot`. The slot
+orders enter the queue as one batch, so a group order takes one of the `queue_capacity` places
+whatever its size; a full queue refuses the whole batch and reports each order as `queue_full`. Code
+that builds orders itself calls `build_formation_commands(ids, layout, anchor, facing)` and passes the
+result to `enqueue_batch`.
 If the layout yields no slot (it is invalid, or no selected unit is alive), the manager keeps the
 single group order, so the validator reports it instead of the click doing nothing.
 
@@ -155,4 +159,5 @@ Tests: `godot/tests/csharp/FormationSlotsTest.cs` (generation and validation),
 `godot/tests/csharp/FormationAssignmentTest.cs` (placement, rotation, greedy and sweep assignment,
 occupied slots, duplicates, count mismatch, determinism, cost), `godot/tests/gdscript/test_formation_layout.gd`
 (facade, 2D/3D, previews, save and load), and `godot/tests/gdscript/test_formation_assignment.gd`
-(2D and 3D group orders through the queue, dead IDs, the 3D sandbox wedge).
+(2D and 3D group orders through the queue, a group larger than the queue capacity, dead IDs, the 3D
+sandbox wedge).

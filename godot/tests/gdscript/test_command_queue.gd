@@ -159,6 +159,32 @@ func test_a_full_queue_is_reported() -> void:
 	assert_array(_reasons()).contains_exactly([CommandManager.REASON_QUEUE_FULL])
 
 
+func test_a_batch_takes_one_queue_place_and_keeps_its_order() -> void:
+	var a := _unit(Vector3.ZERO)
+	var b := _unit(Vector3(2, 0, 0))
+	var queue := CommandQueue.new(0, 2)
+	var first := Command.create(Command.MOVE, 0, [a.entity_id], EntityId.INVALID, Vector3(1, 0, 0))
+	var batch: Array[Command] = [
+		Command.create(Command.MOVE, 0, [a.entity_id], EntityId.INVALID, Vector3(2, 0, 0)),
+		Command.create(Command.MOVE, 0, [b.entity_id], EntityId.INVALID, Vector3(3, 0, 0)),
+		Command.create(Command.MOVE, 0, [EntityId.pack(90, 1)], EntityId.INVALID, Vector3(4, 0, 0)),
+	]
+	assert_bool(queue.enqueue_batch([] as Array[Command])).is_false()
+	assert_bool(queue.enqueue(first)).is_true()
+	assert_bool(queue.enqueue_batch(batch)).is_true()
+	assert_int(queue.size()).is_equal(2)
+	assert_int(queue.command_count()).is_equal(4)
+	assert_bool(queue.enqueue_batch(batch)).is_false()
+	assert_int(batch[2].sequence).is_equal(3)
+	var rejected: Array[Command] = []
+	var accepted := queue.drain_valid(manager.validator, registry.view(),
+		func(command: Command, _reason: String) -> void: rejected.append(command))
+	# Validated per command: the stale recipient fails alone.
+	assert_array(accepted).contains_exactly([first, batch[0], batch[1]])
+	assert_array(rejected).contains_exactly([batch[2]])
+	assert_bool(queue.is_empty()).is_true()
+
+
 func test_queue_clears_on_deselect_and_team_change() -> void:
 	var unit := _unit(Vector3.ZERO)
 	_select([unit.entity_id] as Array[int])
