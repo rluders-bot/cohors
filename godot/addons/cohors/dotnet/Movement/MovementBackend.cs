@@ -23,11 +23,16 @@ namespace RTSFramework.Movement;
 /// </list>
 /// An unprepared backend returns an empty array. Malformed input (mismatched sizes, a bad offset or
 /// index) returns an empty array and pushes an error; nothing is partially computed.
+///
+/// The profile's <c>steering_backend</c> (M3-05) selects where the desired velocities are computed:
+/// the C# <see cref="SteeringPipeline"/> (managed) or the C++ kernels (<see cref="NativeSteering"/>,
+/// the same stages and order in one boundary call per batch). Integration always runs in C#.
 /// </summary>
 [GlobalClass]
 public partial class MovementBackend : Node
 {
 	private SteeringNeighbor[] _neighborScratch = Array.Empty<SteeringNeighbor>();
+	private NativeSteering? _native;
 
 	/// <summary>The MovementProfile bound by <see cref="prepare"/>, or null.</summary>
 	public Resource? Profile { get; private set; }
@@ -35,27 +40,62 @@ public partial class MovementBackend : Node
 	/// <summary>The configuration read from <see cref="Profile"/> at <see cref="prepare"/>.</summary>
 	public SteeringConfig Config { get; private set; } = SteeringConfig.Default;
 
+	/// <summary>The steering implementation read from the profile's <c>steering_backend</c> at <see cref="prepare"/>.</summary>
+	public SteeringImplementation Implementation { get; private set; } = SteeringImplementation.Auto;
+
+	/// <summary>True when desired velocities run natively: the prepared native kernels are in use.</summary>
+	public bool UsesNative => _native != null;
+
 	public bool is_prepared() => Profile != null;
+
+	/// <summary>"native" or "managed": what the next desired-velocity batch uses.</summary>
+	public string get_steering_backend() => UsesNative ? "native" : "managed";
 
 	/// <summary>
 	/// Binds a MovementProfile and reads its values; call again after editing the profile. False (and
-	/// unprepared) when the profile is null or invalid.
+	/// unprepared) when the profile is null or invalid, or when it asks for the native backend and
+	/// the cohors_native extension is not loaded.
 	/// </summary>
 	public bool prepare(Resource? profile)
 	{
 		Profile = null;
+		_native = null;
 		if (profile == null)
 		{
 			return false;
 		}
 		var config = ConfigFrom(profile);
-		if (config.Validate().Count > 0)
+		var implementation = ImplementationFrom(profile);
+		if (config.Validate().Count > 0 || !Enum.IsDefined(implementation))
 		{
 			return false;
 		}
+		NativeSteering? native = null;
+		if (implementation == SteeringImplementation.Native
+			|| (implementation == SteeringImplementation.Auto && NativeSteering.Available))
+		{
+			native = NativeSteering.Create();
+			if (native == null)
+			{
+				return Fail("steering_backend is Native but the cohors_native extension (CohorsSteering) is not loaded");
+			}
+			if (!native.Configure(config))
+			{
+				return Fail("the native steering kernels rejected the profile");
+			}
+		}
 		Config = config;
+		Implementation = implementation;
+		_native = native;
 		Profile = profile;
 		return true;
+	}
+
+	/// <summary>The profile's <c>steering_backend</c>; Auto when the resource has no such property.</summary>
+	public static SteeringImplementation ImplementationFrom(Resource profile)
+	{
+		var value = profile.Get("steering_backend");
+		return value.VariantType == Variant.Type.Nil ? SteeringImplementation.Auto : (SteeringImplementation)value.AsInt32();
 	}
 
 	/// <summary>Reads a MovementProfile (or any Resource with the same properties) into plain data.</summary>
@@ -75,6 +115,10 @@ public partial class MovementBackend : Node
 	public Vector2[] compute_desired_velocities_2d(Vector2[] positions, Vector2[] velocities, Vector2[] targets,
 		byte[] modes, int[] neighbor_offsets, int[] neighbor_indices, float[] obstacles)
 	{
+		if (_native != null && IsReady())
+		{
+			return _native.Compute2D(positions, velocities, targets, modes, neighbor_offsets, neighbor_indices, obstacles);
+		}
 		var n = positions.Length;
 		if (!CheckBatch(n, velocities.Length, targets.Length, modes.Length, neighbor_offsets, neighbor_indices, obstacles))
 		{
@@ -100,6 +144,10 @@ public partial class MovementBackend : Node
 	public Vector3[] compute_desired_velocities_3d(Vector3[] positions, Vector3[] velocities, Vector3[] targets,
 		byte[] modes, int[] neighbor_offsets, int[] neighbor_indices, float[] obstacles)
 	{
+		if (_native != null && IsReady())
+		{
+			return _native.Compute3D(positions, velocities, targets, modes, neighbor_offsets, neighbor_indices, obstacles);
+		}
 		var n = positions.Length;
 		if (!CheckBatch(n, velocities.Length, targets.Length, modes.Length, neighbor_offsets, neighbor_indices, obstacles))
 		{

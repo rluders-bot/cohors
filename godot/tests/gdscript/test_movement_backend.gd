@@ -81,6 +81,22 @@ func test_profile_warns_about_impossible_values() -> void:
 
 
 
+func test_steering_backend_switch_is_validated_and_managed_is_always_selectable() -> void:
+	var profile := _profile()
+	profile.steering_backend = 7
+	assert_int(profile.get_warnings().size()).is_equal(1)
+	assert_bool(_backend.prepare(profile)).is_false()
+	profile.steering_backend = MovementProfile.STEERING_MANAGED
+	assert_bool(_backend.prepare(profile)).is_true()
+	assert_str(_backend.get_steering_backend()).is_equal("managed")
+	if not ClassDB.class_exists(&"CohorsSteering"):
+		profile.steering_backend = MovementProfile.STEERING_NATIVE
+		assert_bool(_backend.prepare(profile)).is_false()
+		profile.steering_backend = MovementProfile.STEERING_AUTO
+		assert_bool(_backend.prepare(profile)).is_true()
+		assert_str(_backend.get_steering_backend()).is_equal("managed")
+
+
 func test_profile_rejects_non_finite_values_like_the_backend() -> void:
 	for property: String in MovementProfile.FIELDS:
 		for value: float in [NAN, INF, -INF]:
