@@ -82,6 +82,9 @@ public sealed class SimulationWorld
 	/// <summary>Commands rejected so far: unknown or stale unit, or an invalid target.</summary>
 	public long RejectedCommands { get; private set; }
 
+	/// <summary>Move orders that found no path (blocked or unreachable target, or over the search budget).</summary>
+	public long UnroutableCommands { get; private set; }
+
 	/// <summary>Per-stage time of the last step.</summary>
 	public StageTimings LastTimings => _lastTimings;
 
@@ -209,6 +212,10 @@ public sealed class SimulationWorld
 			}
 			unit.HasIntent = false;
 			unit.Path = FindPath(unit.Position, unit.IntentTarget);
+			if (unit.Path == null)
+			{
+				UnroutableCommands++;
+			}
 			unit.Cursor = 0;
 		}
 	}
@@ -280,10 +287,56 @@ public sealed class SimulationWorld
 		{
 			ref var unit = ref _units[i];
 			var r = MovementIntegrator.Step(unit.Position, unit.Velocity, unit.Facing, _desired[i], _config.Steering, dt);
-			unit.Position = r.Position;
-			unit.Velocity = r.Velocity;
+			var before = unit.Position;
+			var position = ClampToWalkable(before, r.Position);
+			unit.Position = position;
+			// A clamped unit's velocity is the step it really made (as MovementSystem does).
+			unit.Velocity = position == r.Position ? r.Velocity : (position - before) * (1f / dt);
 			unit.Facing = r.Facing;
 		}
+	}
+
+	/// <summary>
+	/// Keeps a step on walkable ground, the clamp_moves rule (C-07, M3-02) in pure C#: the straight step
+	/// when every sample (every half cell) is walkable, else a slide along x only, then along y only,
+	/// else the start. A start already off walkable ground is not held, so a unit can leave a cell
+	/// that was blocked under it. Without navigation the step is kept.
+	/// </summary>
+	private Vec2 ClampToWalkable(Vec2 from, Vec2 to)
+	{
+		var nav = _config.Navigation;
+		if (nav == null || to == from)
+		{
+			return to;
+		}
+		if (StepIsWalkable(nav, from, to) || !PointIsWalkable(nav, from))
+		{
+			return to;
+		}
+		var alongX = new Vec2(to.X, from.Y);
+		if (StepIsWalkable(nav, from, alongX))
+		{
+			return alongX;
+		}
+		var alongY = new Vec2(from.X, to.Y);
+		return StepIsWalkable(nav, from, alongY) ? alongY : from;
+	}
+
+	private static bool PointIsWalkable(NavigationWorld nav, Vec2 point) => nav.IsWalkable(nav.WorldToCell(point.X, point.Y));
+
+	private static bool StepIsWalkable(NavigationWorld nav, Vec2 from, Vec2 to)
+	{
+		var spacing = Math.Max(0.001f, nav.CellSize * 0.5f);
+		var samples = Math.Max(1, (int)Math.Ceiling((to - from).Length / spacing));
+		for (var k = 1; k <= samples; k++)
+		{
+			var t = (float)k / samples;
+			if (!PointIsWalkable(nav, new Vec2(from.X + (to.X - from.X) * t, from.Y + (to.Y - from.Y) * t)))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private void PostStep()

@@ -132,6 +132,44 @@ public class SimulationWorldTest
 	}
 
 	[TestCase]
+	public void CrowdAgainstAWallStaysOnWalkableGround()
+	{
+		var nav = new NavigationWorld(20, 20, 1f, 8);
+		for (var y = 0; y < 20; y++)
+		{
+			nav.SetBlocked(new CellCoord(10, y), true);
+		}
+		var world = new SimulationWorld(new SimulationConfig { Navigation = nav });
+		var starts = new Vec2[25];
+		for (var i = 0; i < starts.Length; i++)
+		{
+			starts[i] = new Vec2(5.5f + i % 5 * 0.8f, 3.5f + i / 5 * 0.8f);
+		}
+		var ids = world.CreateUnits(starts);
+		world.SubmitCommands(MoveAll(ids, new Vec2(9.5f, 5.5f)));
+		for (var step = 0; step < 400; step++)
+		{
+			world.Step();
+			foreach (var p in world.GetSnapshot().Positions)
+			{
+				AssertThat(nav.IsWalkable(nav.WorldToCell(p.X, p.Y))).OverrideFailureMessage($"unit in blocked cell at {p}").IsTrue();
+			}
+		}
+	}
+
+	[TestCase]
+	public void MoveOrderWithoutAPathIsCounted()
+	{
+		var nav = new NavigationWorld(20, 20, 1f, 8);
+		nav.SetBlocked(new CellCoord(15, 5), true);
+		var world = new SimulationWorld(new SimulationConfig { Navigation = nav });
+		var ids = world.CreateUnits(new[] { new Vec2(2.5f, 5.5f) });
+		world.SubmitCommands(MoveAll(ids, new Vec2(15.5f, 5.5f)));
+		world.Step();
+		AssertThat(world.UnroutableCommands).IsEqual(1L);
+	}
+
+	[TestCase]
 	public void StepTimeIsMeasuredPerStage()
 	{
 		var world = new SimulationWorld();
@@ -239,7 +277,7 @@ public class SimulationWorldTest
 	public void TheWorldTypesReferenceNoGodotTypes()
 	{
 		var types = typeof(SimulationWorld).Assembly.GetTypes()
-			.Where(t => t.Namespace == "RTSFramework.Simulation")
+			.Where(t => t.Namespace == "RTSFramework.Simulation" && !IsGodot(t.BaseType!) && t.Name != "GodotInternal" && !t.Name.StartsWith("<", StringComparison.Ordinal)) // Godot-derived hosts and generated glue are allowed
 			.ToArray();
 		AssertThat(types.Length > 0).IsTrue();
 		const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;

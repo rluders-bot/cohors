@@ -23,9 +23,11 @@ One `Step()` runs five stages in order, each timed (`LastTimings`, `TotalTimings
    submitted at any other time waits for the next step, so latency is at most one tick and nothing
    changes mid-step. Unknown, stale, or non-finite commands are counted in `RejectedCommands`.
 2. **Navigation intent**: each new move order becomes a path. With a `NavigationWorld` injected through
-   `SimulationConfig.Navigation` (C-06), the C# grid pathfinder is used; otherwise the path is a straight line.
+   `SimulationConfig.Navigation` (C-06), the C# grid pathfinder is used; otherwise the path is a straight line. A move order with no path is counted in `UnroutableCommands`.
 3. **Steering**: path cursor and desired velocity per unit through `SteeringPipeline` (C-09).
-4. **Movement**: `MovementIntegrator` advances velocity and position.
+4. **Movement**: `MovementIntegrator` advances velocity and position. With navigation injected, each step is clamped to walkable ground
+   with the `clamp_moves` rule (straight step, else slide along x, else along y, else stay), so
+   separation cannot push a unit into a blocked cell.
 5. **Post-step**: arrival clean-up, the snapshot arrays, the tick counter.
 
 Units are processed in creation order. Combat and vision stages plug in after steering later.
