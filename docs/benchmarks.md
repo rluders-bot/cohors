@@ -57,7 +57,7 @@ Each frame the harness awaits the next process frame, records the interval since
 
 | Scenario | Workload | Units | Navigation |
 |---|---|---|---|
-| `reference_3d` | **legacy 3D**: the demo `Soldier` scene, current `UnitEntity` movement code | `--units` (100–2,000 measured; max 5,000) | `NavigationAgent3D` per unit, avoidance on |
+| `reference_3d` | **3D**: the demo `Soldier` scene, current `UnitEntity` movement code (the `MovementSystem` since M3-02; the workload id stays `legacy_3d`) | `--units` (100–2,000 measured; max 5,000) | `NavmeshBackend3D` paths since M3-02; the baseline used `NavigationAgent3D` per unit with avoidance on |
 | `reference_2d` | **synthetic 2D**: benchmark-only `ReferenceActor2D` mirroring the `UnitEntity` + `Soldier` movement math | same | `NavigationAgent2D` per unit, avoidance on |
 
 Micro-benchmarks:

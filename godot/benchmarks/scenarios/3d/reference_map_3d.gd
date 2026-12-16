@@ -1,7 +1,8 @@
 extends Node3D
 ## Reference map for the 3D workload (M0.5-01): flat navigation mesh with obstacle holes, box
-## obstacles, a fixed camera, and the legacy demo Soldier units (NavigationAgent3D, current movement
-## code, no skeletal animation).
+## obstacles, a fixed camera, and the demo Soldier units (no skeletal animation). Since M3-02 the
+## units move through the MovementSystem and a NavmeshBackend3D; the M0.5 baseline report holds the
+## NavigationAgent3D numbers to compare against.
 
 const TEAM_MATERIAL := preload("res://demo/common/materials/team_0.tres")
 const OBSTACLE_HEIGHT := 4.0
@@ -37,6 +38,9 @@ func spawn(unit_scene: PackedScene, at: Vector2) -> Node:
 	unit.set("material", TEAM_MATERIAL)
 	unit.visible = true
 	_units.add_child(unit)
+	# The first leg starts when this move finishes, as the legacy unit's spawn-time dispersion move
+	# did; the scenario then ping-pongs on movement_finished.
+	unit.move(unit.global_position)
 	return unit
 
 

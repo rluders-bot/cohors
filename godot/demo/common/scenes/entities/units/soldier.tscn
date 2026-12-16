@@ -1,9 +1,10 @@
-[gd_scene load_steps=7 format=3 uid="uid://d1t1ag5bk5u53"]
+[gd_scene load_steps=8 format=3 uid="uid://d1t1ag5bk5u53"]
 
 [ext_resource type="PackedScene" uid="uid://cdhy5hf5mew1v" path="res://demo/common/scenes/entities/units/base_unit.tscn" id="1_j25l6"]
 [ext_resource type="Script" uid="uid://cc4ny30c5tuhc" path="res://demo/common/scenes/entities/units/soldier.gd" id="2_kl8ra"]
 [ext_resource type="Script" uid="uid://car3nqmm8wgtd" path="res://demo/common/scenes/entities/units/states/idle.gd" id="3_r2ii1"]
 [ext_resource type="Script" uid="uid://b5q8idnvemajb" path="res://demo/common/scenes/entities/units/states/move.gd" id="4_r5yb2"]
+[ext_resource type="Resource" path="res://demo/common/scenes/entities/units/soldier_movement.tres" id="5_move"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ksoos"]
 radius = 0.258745
@@ -14,7 +15,7 @@ height = 0.997191
 [node name="Soldier" instance=ExtResource("1_j25l6")]
 visible = false
 script = ExtResource("2_kl8ra")
-speed = 100.0
+movement_profile = ExtResource("5_move")
 
 [node name="CollisionShape3D" parent="." index="0"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
@@ -33,9 +34,8 @@ initial_state = NodePath("Idle")
 [node name="Idle" type="Node" parent="StateMachine" index="0"]
 script = ExtResource("3_r2ii1")
 
-[node name="Move" type="Node" parent="StateMachine" index="1" node_paths=PackedStringArray("navigation_agent")]
+[node name="Move" type="Node" parent="StateMachine" index="1"]
 script = ExtResource("4_r5yb2")
-navigation_agent = NodePath("../../NavigationAgent3D")
 
 [node name="SelectableComponent" parent="Components" index="0" node_paths=PackedStringArray("root_entity")]
 root_entity = NodePath("../..")

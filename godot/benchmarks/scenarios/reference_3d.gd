@@ -1,6 +1,7 @@
 extends ReferenceScenario
-## Legacy 3D reference workload (M0.5-01): the demo Soldier units with NavigationAgent3D and the
-## current UnitEntity movement code. This is the baseline of the existing addon.
+## 3D reference workload (M0.5-01): the demo Soldier units with the current UnitEntity movement code
+## (MovementSystem since M3-02). The workload id stays "legacy_3d" so reports compare with the M0.5
+## baseline, which measured the NavigationAgent3D movement.
 ##
 ## godot --headless --path godot --script res://benchmarks/benchmark_runner.gd -- \
 ##     --scenario reference_3d --units 100 [--seed N] [--run-index N]

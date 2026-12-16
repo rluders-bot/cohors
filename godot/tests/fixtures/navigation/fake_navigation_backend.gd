@@ -70,5 +70,44 @@ func get_revision() -> Variant:
 	return revision
 
 
+## Same rules as NavigationBackend.clamp_moves in C#, with the blocked rectangles as the only
+## unwalkable ground.
+func clamp_moves(froms: Variant, tos: Variant) -> Variant:
+	var is_2d := get_dimension() == SpatialDimension.DIM_2D
+	var empty: Variant = PackedVector2Array() if is_2d else PackedVector3Array()
+	var packed := TYPE_PACKED_VECTOR2_ARRAY if is_2d else TYPE_PACKED_VECTOR3_ARRAY
+	if profile == null or typeof(froms) != packed or typeof(tos) != packed or froms.size() != tos.size():
+		return empty
+	var result: Variant = empty.duplicate()
+	for i in tos.size():
+		var from := _plane(froms[i])
+		var to := _plane(tos[i])
+		var clamped := from
+		if not _walkable(from) or _step_walkable(from, to):
+			clamped = to
+		elif _step_walkable(from, Vector2(to.x, from.y)):
+			clamped = Vector2(to.x, from.y)
+		elif _step_walkable(from, Vector2(from.x, to.y)):
+			clamped = Vector2(from.x, to.y)
+		result.append(clamped if is_2d else Vector3(clamped.x, tos[i].y, clamped.y))
+	return result
+
+
+func _walkable(point: Vector2) -> bool:
+	for area in blocked:
+		if area.has_point(point):
+			return false
+	return true
+
+
+func _step_walkable(from: Vector2, to: Vector2) -> bool:
+	var spacing := maxf(0.001, profile.cell_size * 0.5)
+	var samples := maxi(1, ceili(from.distance_to(to) / spacing))
+	for k in range(1, samples + 1):
+		if not _walkable(from.lerp(to, float(k) / samples)):
+			return false
+	return true
+
+
 func _plane(position: Variant) -> Vector2:
 	return Vector2(position.x, position.z) if position is Vector3 else position

@@ -186,3 +186,24 @@ func test_dimension_and_map_are_checked() -> void:
 	assert_int(backend_2d.get_dimension()).is_equal(SpatialDimension.DIM_2D)
 	assert_array(NavigationBackendContract.missing_methods(backend_3d)).is_empty()
 	assert_array(NavigationBackendContract.missing_methods(backend_2d)).is_empty()
+
+
+func test_clamp_moves_slides_onto_the_navmesh_edge() -> void:
+	# The wall x 4..8, 0..8 is off the mesh: a step into it ends on the mesh edge at x = 4.
+	var map_3d := _map_3d()
+	var map_2d := _map_2d()
+	await _await_sync_3d(map_3d)
+	await _await_sync_2d(map_2d)
+	var backend_3d: Node = auto_free(load(BACKEND_3D).new())
+	backend_3d.prepare(_profile(SpatialDimension.DIM_3D), map_3d)
+	var clamped_3d: PackedVector3Array = backend_3d.clamp_moves(
+		PackedVector3Array([Vector3(3.8, 0.2, 2), Vector3(2, 0.2, 2)]), PackedVector3Array([Vector3(4.4, 0.2, 2.5), Vector3(2.5, 0.2, 2.5)]))
+	assert_float(clamped_3d[0].x).is_less_equal(4.0 + 0.01)
+	assert_float(clamped_3d[0].z).is_equal_approx(2.5, 0.01)
+	assert_float(clamped_3d[0].y).is_equal_approx(0.2, 0.0001)
+	assert_vector(clamped_3d[1]).is_equal_approx(Vector3(2.5, 0.2, 2.5), Vector3(0.0001, 0.0001, 0.0001))
+	var backend_2d: Node = auto_free(load(BACKEND_2D).new())
+	backend_2d.prepare(_profile(SpatialDimension.DIM_2D), map_2d)
+	var clamped_2d: PackedVector2Array = backend_2d.clamp_moves(PackedVector2Array([Vector2(3.8, 2)]), PackedVector2Array([Vector2(4.4, 2.5)]))
+	assert_float(clamped_2d[0].x).is_less_equal(4.0 + 0.01)
+	assert_float(clamped_2d[0].y).is_equal_approx(2.5, 0.01)

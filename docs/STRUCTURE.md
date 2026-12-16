@@ -18,9 +18,10 @@ cohors/
 │   ├── addons/cohors/            # framework addon (GDScript prototype, being replaced) — ships
 │   │   ├── core/                 # identity, events, modules, base component/manager, RTSController
 │   │   │   └── spatial/          # spatial adapters (M0-08) and picking seam (M0-10), C-03
-│   │   ├── entities/             # BaseEntity, UnitEntity, BuildingEntity, ResourceEntity
+│   │   ├── entities/             # BaseEntity, UnitEntity, UnitEntity2D (M3-02), BuildingEntity, ResourceEntity
 │   │   ├── features/             # camera, combat, command, construction, movement, navigation,
 │   │   │                         # resource, selection, state_machine, vision
+│   │   │                         # (movement/: MovementProfile, UnitMover, MovementSystem, M3-02)
 │   │   ├── dotnet/Core/          # C# interop probe (M0-02), EntityId (M1-01)
 │   │   ├── dotnet/Navigation/    # navigation backends, grid world, pathfinding (M2)
 │   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01)
@@ -30,6 +31,7 @@ cohors/
 │   ├── demo/
 │   │   ├── launcher.tscn         # main scene: lists the demos from common/launcher/demo_catalog.tres (M0-11)
 │   │   ├── common/               # shared units, scripts, materials, textures, launcher code (M0-11)
+│   │   ├── movement/             # movement_2d.tscn, movement_3d.tscn: units on grid paths (M3-02)
 │   │   └── sandbox/              # sandbox_2d.tscn (M0-09), sandbox_3d.tscn (prototype scene, M0-11)
 │   ├── addons/gdUnit4/           # GDScript test runner 6.2.3 (M0-04) — test dependency, not shipped
 │   ├── tests/{gdscript,csharp}/  # GdUnit4 and GdUnit4Net smoke suites (M0-04); see docs/testing.md

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="MovementProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://addons/cohors/features/movement/movement_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+max_speed = 1.6667
+max_acceleration = 20.0
+arrival_radius = 0.5
+arrival_tolerance = 0.1
+waypoint_tolerance = 1.0
+agent_radius = 0.3
+separation_radius = 0.6

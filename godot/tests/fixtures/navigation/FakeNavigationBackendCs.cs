@@ -22,6 +22,18 @@ public partial class FakeNavigationBackendCs : NavigationBackend
 
 	public override Variant get_revision() => _revision;
 
+	protected override bool IsWalkablePoint(Vector2 point, float height)
+	{
+		foreach (var area in _blocked)
+		{
+			if (area.HasPoint(point))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	protected override Vector3[] FindPath3D(Vector3 from, Vector3 to)
 	{
 		var plane = Line(new Vector2(from.X, from.Z), new Vector2(to.X, to.Z));

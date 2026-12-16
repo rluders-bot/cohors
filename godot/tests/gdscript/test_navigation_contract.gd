@@ -128,3 +128,27 @@ func test_invalid_profiles_warn_instead_of_crashing() -> void:
 	var wide := _profile()
 	wide.agent_radius = 1.5
 	assert_array(wide.get_warnings()).contains(["agent_radius (1.5) is larger than cell_size (1.0): the agent cannot fit in a cell"])
+
+
+func test_clamp_moves_keeps_steps_off_blocked_ground() -> void:
+	for backend in _backends():
+		var name: String = (backend.get_script() as Script).resource_path.get_file()
+		# Unprepared or malformed: empty, never null.
+		assert_array(backend.clamp_moves(PackedVector3Array([Vector3.ZERO]), PackedVector3Array([Vector3.ONE]))).is_empty()
+		backend.prepare(_profile(), RID())
+		assert_array(backend.clamp_moves(PackedVector3Array([Vector3.ZERO]), PackedVector3Array())).is_empty()
+		backend.block(Rect2(2, -5, 1, 10))
+		var froms := PackedVector3Array([Vector3(1, 0, 0), Vector3(1.8, 0.5, 0), Vector3(1.8, 0, 0), Vector3(2.5, 0, 0)])
+		var tos := PackedVector3Array([Vector3(1.5, 0, 0.5), Vector3(2.2, 0.5, 0.3), Vector3(3.5, 0, 0), Vector3(2.9, 0, 0)])
+		var clamped: PackedVector3Array = backend.clamp_moves(froms, tos)
+		assert_int(clamped.size()).override_failure_message(name).is_equal(4)
+		# A free step is unchanged; a step into the wall slides along it and keeps the target height;
+		# a step through the wall is refused; a start already inside a blocked area may leave it.
+		assert_vector(clamped[0]).is_equal(tos[0])
+		assert_vector(clamped[1]).override_failure_message(name).is_equal(Vector3(1.8, 0.5, 0.3))
+		assert_vector(clamped[2]).override_failure_message(name).is_equal(froms[2])
+		assert_vector(clamped[3]).is_equal(tos[3])
+		backend.prepare(_profile(SpatialDimension.DIM_2D), RID())
+		var flat: Variant = backend.clamp_moves(PackedVector2Array([Vector2(1.8, 0)]), PackedVector2Array([Vector2(2.2, 0.3)]))
+		assert_int(typeof(flat)).is_equal(TYPE_PACKED_VECTOR2_ARRAY)
+		assert_vector(flat[0]).override_failure_message(name).is_equal(Vector2(1.8, 0.3))
