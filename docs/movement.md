@@ -93,7 +93,7 @@ movement.prepare(profile)  # false for a null or invalid profile; call again aft
 | `compute_desired_velocities_2d(positions, velocities, targets, modes, neighbor_offsets, neighbor_indices, obstacles)` | `PackedVector2Array`, one desired velocity per agent |
 | `compute_desired_velocities_3d(...)` | the same with `PackedVector3Array` on (x, z); the output y is 0 |
 | `integrate_2d(positions, velocities, desired, facings, delta)` / `integrate_3d(...)` | `[positions, velocities, facings]`; in 3D the positions keep their y |
-| `neighbor_lists_2d(positions, radius)` | `[neighbor_offsets, neighbor_indices]`: every other agent closer than `radius`, ascending index; works unprepared (M3-02 interim until the spatial hash, M3-03) |
+| `neighbor_lists_2d(positions, radius)` | `[neighbor_offsets, neighbor_indices]`: every other agent within `radius` (inclusive), nearest first, ties by index, from the spatial hash (C-10) of the steering backend (the C++ one when steering is native); works unprepared |
 
 The packed layout has one entry per agent in every per-agent array:
 
@@ -269,6 +269,12 @@ crosses the language boundary in one call. The extension copies the vector array
 buffers that it reuses between calls and reads the integer and float arrays in place, so nothing is
 allocated per agent.
 
+**Neighbours.** The kernels take neighbour lists; they do not search. In the `MovementSystem` the lists
+come from `MovementBackend.neighbor_lists_2d`, which refills the spatial hash (C-10) every tick with one
+position batch and one neighbour batch. It uses the C++ hash (`CohorsSpatialHash`, M3-04) when the
+steering backend is native and the C# `SpatialHash` when it is managed. Both give identical rows (M3-04
+equivalence), so the steering switch changes where the work runs, not the result.
+
 **Equivalence.** `tests/gdscript/test_native_steering.gd` compares the two backends on 100 generated
 crowds of 1 to 80 agents and on one crowd of 1,000 agents, in 2D and 3D. The crowds include
 coincident agents, agents listed as their own neighbour, and agents inside obstacles. The tolerance is
@@ -299,6 +305,5 @@ godot --headless --path godot --script res://benchmarks/benchmark_runner.gd -- \
 
 ## Not here yet
 
-- Spatial queries (M3-03). `neighbor_lists_2d` is the interim neighbour search.
 - Formation offsets (M3-06, M3-07). ORCA and other full local avoidance are out of scope for M3.
 - Re-planning when the navigation revision changes under a moving unit. Issue a new order for now.

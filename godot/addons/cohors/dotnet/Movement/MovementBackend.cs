@@ -1,6 +1,8 @@
 #pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
 using System;
 using Godot;
+using RTSFramework.Core;
+using RTSFramework.Spatial;
 
 namespace RTSFramework.Movement;
 
@@ -33,6 +35,10 @@ public partial class MovementBackend : Node
 {
 	private SteeringNeighbor[] _neighborScratch = Array.Empty<SteeringNeighbor>();
 	private NativeSteering? _native;
+	private ISpatialIndex? _neighborIndex;
+	private long[] _neighborIds = Array.Empty<long>();
+	private float[] _neighborXs = Array.Empty<float>();
+	private float[] _neighborYs = Array.Empty<float>();
 
 	/// <summary>The MovementProfile bound by <see cref="prepare"/>, or null.</summary>
 	public Resource? Profile { get; private set; }
@@ -220,12 +226,16 @@ public partial class MovementBackend : Node
 	}
 
 	/// <summary>
-	/// Neighbour lists for a batch on the simulation plane (M3-02 interim; the spatial hash, M3-03,
-	/// replaces it): for every agent, each other agent closer than <paramref name="radius"/>, in
-	/// ascending index order, as <c>[neighbor_offsets, neighbor_indices]</c> (PackedInt32Array, the
-	/// layout <see cref="compute_desired_velocities_2d"/> takes). A uniform grid of radius-sized cells
-	/// keeps it linear in the batch size. A radius at or below zero, or fewer than two agents, gives two
-	/// empty arrays (no neighbours). It reads no profile, so it also works unprepared.
+	/// Neighbour lists for a batch on the simulation plane, from the spatial hash (C-10): for every
+	/// agent, each other agent within <paramref name="radius"/> (inclusive, the C-10 rule; separation
+	/// ignores a neighbour at exactly the radius), ordered by distance, then by index, as
+	/// <c>[neighbor_offsets, neighbor_indices]</c> (PackedInt32Array, the layout
+	/// <see cref="compute_desired_velocities_2d"/> takes). One <c>SetPositions</c> and one
+	/// <c>QueryNeighbors</c> batch per call. The hash follows the steering backend (M3-05): the C++
+	/// <see cref="NativeSpatialIndex"/> (M3-04) when desired velocities run natively, the C#
+	/// <see cref="SpatialHash"/> when they run managed, and native when the extension is loaded while
+	/// unprepared. Both give identical rows. A radius at or below zero, or fewer than two agents, gives
+	/// two empty arrays (no neighbours). It reads no profile, so it also works unprepared.
 	/// </summary>
 	public Godot.Collections.Array neighbor_lists_2d(Vector2[] positions, float radius)
 	{
@@ -234,49 +244,56 @@ public partial class MovementBackend : Node
 		{
 			return new Godot.Collections.Array { Array.Empty<int>(), Array.Empty<int>() };
 		}
-		var cells = new System.Collections.Generic.Dictionary<(int, int), System.Collections.Generic.List<int>>();
-		var keys = new (int, int)[n];
+		var index = NeighborIndex(radius, n);
+		if (_neighborIds.Length < n)
+		{
+			_neighborIds = new long[n];
+			_neighborXs = new float[n];
+			_neighborYs = new float[n];
+		}
+		var ids = _neighborIds.AsSpan(0, n);
 		for (var i = 0; i < n; i++)
 		{
-			var key = ((int)MathF.Floor(positions[i].X / radius), (int)MathF.Floor(positions[i].Y / radius));
-			keys[i] = key;
-			if (!cells.TryGetValue(key, out var bucket))
-			{
-				bucket = new System.Collections.Generic.List<int>();
-				cells[key] = bucket;
-			}
-			bucket.Add(i);
+			// The ID is the batch index as a first-generation EntityId (C-01), so ties sort by index.
+			ids[i] = new EntityId((uint)i, EntityId.FirstGeneration).ToGodot();
+			_neighborXs[i] = positions[i].X;
+			_neighborYs[i] = positions[i].Y;
 		}
-		var offsets = new int[n + 1];
-		var indices = new System.Collections.Generic.List<int>(n * 4);
-		var found = new System.Collections.Generic.List<int>();
-		var radiusSquared = radius * radius;
-		for (var i = 0; i < n; i++)
+		index.SetPositions(ids, _neighborXs.AsSpan(0, n), _neighborYs.AsSpan(0, n));
+		var rows = index.QueryNeighbors(ids, radius);
+		var indices = new int[rows.Ids.Length];
+		for (var k = 0; k < indices.Length; k++)
 		{
-			found.Clear();
-			var (cx, cy) = keys[i];
-			for (var dy = -1; dy <= 1; dy++)
-			{
-				for (var dx = -1; dx <= 1; dx++)
-				{
-					if (!cells.TryGetValue((cx + dx, cy + dy), out var bucket))
-					{
-						continue;
-					}
-					foreach (var j in bucket)
-					{
-						if (j != i && positions[j].DistanceSquaredTo(positions[i]) < radiusSquared)
-						{
-							found.Add(j);
-						}
-					}
-				}
-			}
-			found.Sort();
-			indices.AddRange(found);
-			offsets[i + 1] = indices.Count;
+			indices[k] = (int)EntityId.FromGodot(rows.Ids[k]).Index;
 		}
-		return new Godot.Collections.Array { offsets, indices.ToArray() };
+		return new Godot.Collections.Array { rows.Offsets, indices };
+	}
+
+	/// <summary>
+	/// The neighbour index for one batch: emptied, on the backend that matches the steering backend,
+	/// with cells of the query radius and a cap that never truncates a row (at most n - 1 neighbours).
+	/// </summary>
+	private ISpatialIndex NeighborIndex(float radius, int count)
+	{
+		var useNative = Profile == null ? NativeSpatialIndex.Available : _native != null;
+		if (_neighborIndex == null || (_neighborIndex is NativeSpatialIndex) != useNative)
+		{
+			_neighborIndex = useNative ? NativeSpatialIndex.Create(radius, count) : null;
+			_neighborIndex ??= new SpatialHash(radius, count);
+		}
+		else
+		{
+			_neighborIndex.Clear();
+			if (_neighborIndex.CellSize != radius)
+			{
+				_neighborIndex.SetCellSize(radius);
+			}
+			if (_neighborIndex.MaxResults < count)
+			{
+				_neighborIndex.MaxResults = count;
+			}
+		}
+		return _neighborIndex;
 	}
 
 	private Vec2 Desired(int i, Vec2[] positions, Vec2 velocity, Vec2 target, byte mode,

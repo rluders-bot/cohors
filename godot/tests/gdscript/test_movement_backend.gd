@@ -198,7 +198,7 @@ func test_malformed_batches_give_empty_results() -> void:
 	assert_int(_backend.integrate_2d(b.positions, b.velocities, PackedVector2Array(), b.velocities, 0.1).size()).is_equal(0)
 
 
-func test_neighbor_lists_match_a_brute_force_search_in_ascending_order() -> void:
+func test_neighbor_lists_match_a_brute_force_search_nearest_first() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var positions := PackedVector2Array()
@@ -211,11 +211,17 @@ func test_neighbor_lists_match_a_brute_force_search_in_ascending_order() -> void
 	var indices: PackedInt32Array = lists[1]
 	assert_int(offsets.size()).is_equal(positions.size() + 1)
 	for i in positions.size():
-		var expected := PackedInt32Array()
+		# Inclusive radius, nearest first, ties by index (the spatial hash order, C-10).
+		var expected: Array = []
 		for j in positions.size():
-			if j != i and positions[i].distance_squared_to(positions[j]) < radius * radius:
+			if j != i and positions[i].distance_squared_to(positions[j]) <= radius * radius:
 				expected.append(j)
-		assert_array(indices.slice(offsets[i], offsets[i + 1])).is_equal(expected)
+		var origin := positions[i]
+		expected.sort_custom(func(a: int, b: int) -> bool:
+			var da := origin.distance_squared_to(positions[a])
+			var db := origin.distance_squared_to(positions[b])
+			return da < db or (da == db and a < b))
+		assert_array(Array(indices.slice(offsets[i], offsets[i + 1]))).is_equal(expected)
 	# The lists plug straight into the stages.
 	var count := positions.size()
 	var zeros := PackedVector2Array()
@@ -223,6 +229,23 @@ func test_neighbor_lists_match_a_brute_force_search_in_ascending_order() -> void
 	var modes := PackedByteArray()
 	modes.resize(count)
 	assert_int(_backend.compute_desired_velocities_2d(positions, zeros, zeros, modes, offsets, indices, PackedFloat32Array()).size()).is_equal(count)
+
+
+func test_neighbor_lists_use_the_spatial_hash_of_the_steering_backend() -> void:
+	var positions := PackedVector2Array([Vector2.ZERO, Vector2(0.5, 0.0), Vector2(3.0, 0.0), Vector2(0.2, 0.0)])
+	var profile := MovementProfile.new()
+	profile.steering_backend = MovementProfile.STEERING_MANAGED
+	assert_bool(_backend.prepare(profile)).is_true()
+	var managed: Array = _backend.neighbor_lists_2d(positions, 1.0)
+	assert_array(Array(managed[0] as PackedInt32Array)).is_equal([0, 2, 4, 4, 6])
+	assert_array(Array(managed[1] as PackedInt32Array)).is_equal([3, 1, 3, 0, 0, 1])
+	if not ClassDB.class_exists("CohorsSpatialHash"):
+		return
+	profile.steering_backend = MovementProfile.STEERING_NATIVE
+	assert_bool(_backend.prepare(profile)).is_true()
+	var native: Array = _backend.neighbor_lists_2d(positions, 1.0)
+	assert_array(Array(native[0] as PackedInt32Array)).is_equal(Array(managed[0] as PackedInt32Array))
+	assert_array(Array(native[1] as PackedInt32Array)).is_equal(Array(managed[1] as PackedInt32Array))
 
 
 func test_neighbor_lists_are_empty_without_a_radius_or_a_pair() -> void:

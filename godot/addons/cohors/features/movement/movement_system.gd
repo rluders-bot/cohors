@@ -15,9 +15,10 @@ extends Node
 ## Every unit works on its simulation plane, so 2D and 3D units share all of this code. Units find the
 ## system with MovementSystem.find_for(node), through the GROUP group, like the EntityRegistry.
 ##
-## Neighbours come from MovementBackend.neighbor_lists_2d, a uniform grid of separation_radius cells
-## rebuilt every tick in one C# call; the spatial hash (M3-03) replaces it. Neighbour order is ascending
-## batch index (registration order), which keeps the stage sums deterministic.
+## Neighbours come from MovementBackend.neighbor_lists_2d: the spatial hash (C-10; the C++ one, M3-04,
+## when steering runs natively, M3-05) refilled every tick, one position batch and one neighbour batch.
+## Neighbour order is distance, then batch index (registration order), which keeps the stage sums
+## deterministic.
 
 const GROUP := &"cohors_movement_system"
 const MOVEMENT_BACKEND := "res://addons/cohors/dotnet/Movement/MovementBackend.cs"
