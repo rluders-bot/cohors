@@ -5,6 +5,14 @@ class_name SelectionManager
 ## EntityRegistry and the picking seam, filtered by their own `team`, and must have a
 ## SelectableComponent. Each actual change emits ENTITY_DESELECTED / ENTITY_SELECTED per entity, then
 ## one SELECTION_CHANGED, on `selection_events` (optional) and via the `selection_changed` signal.
+##
+## Simulated units (M4-06, C-12): with a `simulation` set, a click or a box also picks the units the
+## world's spatial index reports (query_circle / query_rect) and never walks Nodes. The screen box is
+## projected onto the ground plane, the index returns the candidates in that area, and each candidate's
+## position is projected back to the screen to decide whether it is inside the box. Simulated units have
+## no Node, so they carry no SelectableComponent; they belong to this manager's team, and the visuals
+## are the presentation adapters' job (they react to `selection_changed`). Node entities (special units,
+## buildings) keep the registry path and stay selectable alongside them.
 
 ## Emitted once per actual change with the new selection, in insertion order.
 signal selection_changed(ids: Array[int])
@@ -16,6 +24,16 @@ const CLICK_DISTANCE_THRESHOLD : float = 16.0
 @export var picking_profile: PickingProfile = PickingProfile.new()
 ## Channel for E-02 selection events; optional.
 @export var selection_events: EventChannel
+## The simulation whose units can be selected by ID; optional (M4-06).
+@export var simulation: SimulationFacade
+## Where simulated units are drawn (M4-04): when set, the 3D box test projects each unit's presentation
+## position, height included, instead of its ground-plane position. Optional.
+var presentation: PresentationSnapshot
+## Tallest height above `ground_height` a presentation position can have; the box query also covers the
+## ground area the box sees at that height. Only used with `presentation` in 3D.
+@export_range(0.0, 100.0, 0.1, "or_greater") var max_presentation_height: float = 0.0
+## Pick radius around the ground point under a click, in simulation units, for simulated units.
+@export_range(0.05, 50.0, 0.05, "or_greater") var click_radius: float = 1.0
 @export var team: int = 0:
 	set(value):
 		if value < 0:
@@ -70,8 +88,12 @@ func clear_selection() -> void:
 ## another team, or not selectable. Emits events only when the selection actually changes.
 func select_ids(ids: Array[int]) -> void:
 	var next: Array[int] = []
+	var seen := {}
+	var view := _view()
+	view.prefetch(ids)
 	for id in ids:
-		if not next.has(id) and _selectable(id) != null:
+		if not seen.has(id) and (_selectable(id) != null or view.is_simulated(id)):
+			seen[id] = true
 			next.append(id)
 	var previous := get_selected_ids()
 	if next == previous:
@@ -89,7 +111,9 @@ func select_ids(ids: Array[int]) -> void:
 	for id in next:
 		_selected[id] = watchers[id] if watchers.has(id) else _watch(id)
 	for id in added:
-		(_selectable(id) as SelectableComponent).select()
+		var selectable := _selectable(id) as SelectableComponent
+		if selectable != null:
+			selectable.select()
 		_emit(GameEvents.ENTITY_SELECTED, id)
 	_emit_changed()
 
@@ -128,25 +152,26 @@ func _get_mouse_position() -> Vector2:
 
 func _ids_at(screen_position: Vector2) -> Array[int]:
 	var registry := _get_registry()
-	var result: Dictionary = Picking.for_viewport(get_viewport()).pick(screen_position, picking_profile.select_mask)
-	if registry == null or result.is_empty() or result.get("collider") == null:
-		return []
-	# The collider may be the entity or one of its children.
-	var node: Node = result["collider"]
-	while node != null:
-		var id := registry.id_of(node)
-		if id != EntityId.INVALID:
-			return [id]
-		node = node.get_parent()
-	return []
+	var picking: RefCounted = Picking.for_viewport(get_viewport())
+	var result: Dictionary = picking.pick(screen_position, picking_profile.select_mask)
+	if registry != null and not result.is_empty() and result.get("collider") != null:
+		# The collider may be the entity or one of its children.
+		var node: Node = result["collider"]
+		while node != null:
+			var id := registry.id_of(node)
+			if id != EntityId.INVALID:
+				return [id]
+			node = node.get_parent()
+	return _sim_ids_at(picking, screen_position)
 
 
 func _ids_in_rect(rect: Rect2) -> Array[int]:
 	var ids: Array[int] = []
 	var registry := _get_registry()
 	if registry == null:
-		return ids
+		return _sim_ids_in_rect(Picking.for_viewport(get_viewport()), rect)
 	var picking: RefCounted = Picking.for_viewport(get_viewport())
+	ids.append_array(_sim_ids_in_rect(picking, rect))
 	for id in registry.live_ids():
 		var entity := registry.resolve(id) as Node
 		if _selectable(id) == null:
@@ -155,6 +180,73 @@ func _ids_in_rect(rect: Rect2) -> Array[int]:
 		if rect.has_point(screen_position):
 			ids.append(id)
 	return ids
+
+
+## The simulated unit under the cursor (the nearest to the ground point), as an array of 0 or 1 IDs.
+func _sim_ids_at(picking: RefCounted, screen_position: Vector2) -> Array[int]:
+	var ids: Array[int] = []
+	if simulation == null:
+		return ids
+	var ground: Variant = picking.screen_to_world(screen_position)
+	if ground == null:
+		return ids
+	ids.assign(simulation.query_circle(_to_plane(ground), click_radius, 1))
+	return ids
+
+
+## Simulated units whose projected screen position is inside `rect`, found through the spatial index.
+func _sim_ids_in_rect(picking: RefCounted, rect: Rect2) -> Array[int]:
+	var ids: Array[int] = []
+	if simulation == null:
+		return ids
+	# The box on the ground: the bounds of its four corners (corners that miss the ground are skipped).
+	# With presentation heights, the same corners at the tallest height widen the candidate area.
+	var is_3d: bool = picking.get_dimension() == SpatialDimension.DIM_3D
+	var ground_height: float = picking.get("ground_height") if picking.get("ground_height") != null else 0.0
+	var heights: Array[float] = [ground_height]
+	if is_3d and presentation != null and max_presentation_height > 0.0:
+		heights.append(ground_height + max_presentation_height)
+	var bounds := Rect2()
+	var have_bounds := false
+	for height in heights:
+		if is_3d:
+			picking.set("ground_height", height)
+		for corner in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
+			var ground: Variant = picking.screen_to_world(corner)
+			if ground == null:
+				continue
+			var point := _to_plane(ground)
+			bounds = Rect2(point, Vector2.ZERO) if not have_bounds else bounds.expand(point)
+			have_bounds = true
+	if is_3d:
+		picking.set("ground_height", ground_height)
+	if not have_bounds:
+		return ids
+	var candidates := simulation.query_rect(bounds)
+	if simulation.was_last_query_truncated():
+		push_warning("SelectionManager: the box holds more simulated units than the query cap; selecting the nearest to its centre")
+	# One boundary call for every candidate position.
+	var planes := simulation.get_positions(candidates)
+	for i in candidates.size():
+		var id := candidates[i]
+		var plane := planes[i]
+		var world: Variant = plane
+		if is_3d:
+			world = Vector3(plane.x, ground_height, plane.y)
+			if presentation != null and presentation.has_entity(id):
+				world = presentation.position_of(id)
+		if rect.has_point(picking.world_to_screen(world)):
+			ids.append(id)
+	return ids
+
+
+## A ground-plane point (Vector2 in 2D, Vector3 in 3D) on the simulation plane: (x, y) or (x, z).
+func _to_plane(world: Variant) -> Vector2:
+	return Vector2(world.x, world.z) if world is Vector3 else world
+
+
+func _view() -> EntityRegistryView:
+	return EntityRegistryView.new(_get_registry(), simulation)
 
 
 ## The SelectableComponent of a live entity of this team, or null.
@@ -169,6 +261,8 @@ func _selectable(id: int) -> Node:
 
 
 func _watch(id: int) -> Callable:
+	if _get_registry() == null or _get_registry().resolve(id) == null:
+		return Callable()  # a simulated unit has no Node to watch
 	var watcher := _on_selected_entity_exiting.bind(id)
 	var entity := _get_registry().resolve(id) as Node
 	entity.tree_exiting.connect(watcher, CONNECT_ONE_SHOT)

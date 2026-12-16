@@ -3,6 +3,7 @@ namespace RTSFramework.Simulation;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using RTSFramework.Core;
 using RTSFramework.Movement;
@@ -17,7 +18,7 @@ public sealed record CommandBatch(ulong Tick, SimCommand[] Commands);
 /// <code>
 /// cohors-command-log 1
 /// batch &lt;tick&gt; &lt;count&gt;
-/// &lt;kind&gt; &lt;idPacked&gt; &lt;xBits&gt; &lt;yBits&gt; &lt;radiusBits&gt;
+/// &lt;kind&gt; &lt;idPacked,idPacked,...&gt; &lt;xBits&gt; &lt;yBits&gt; &lt;radiusBits&gt;
 /// </code>
 /// </summary>
 public sealed class CommandLog
@@ -48,7 +49,7 @@ public sealed class CommandLog
 			foreach (var c in batch.Commands)
 			{
 				sb.Append(((byte)c.Kind).ToString(CultureInfo.InvariantCulture)).Append(' ')
-					.Append(c.Unit.Packed.ToString(CultureInfo.InvariantCulture)).Append(' ')
+					.Append(string.Join(',', (c.Recipients ?? Array.Empty<EntityId>()).Select(r => r.Packed.ToString(CultureInfo.InvariantCulture)))).Append(' ')
 					.Append(Bits(c.Target.X)).Append(' ').Append(Bits(c.Target.Y)).Append(' ').Append(Bits(c.Radius)).Append('\n');
 			}
 		}
@@ -86,9 +87,13 @@ public sealed class CommandLog
 				{
 					throw new FormatException($"bad command at line {line}");
 				}
-				var packed = ulong.Parse(f[1], CultureInfo.InvariantCulture);
+				var recipients = f[1].Length == 0 ? Array.Empty<EntityId>() : f[1].Split(',').Select(text =>
+				{
+					var packed = ulong.Parse(text, CultureInfo.InvariantCulture);
+					return new EntityId((uint)(packed & 0xFFFFFFFF), (uint)(packed >> 32));
+				}).ToArray();
 				commands[i] = new SimCommand((SimCommandKind)byte.Parse(f[0], CultureInfo.InvariantCulture),
-					new EntityId((uint)(packed & 0xFFFFFFFF), (uint)(packed >> 32)),
+					recipients,
 					new Vec2(FromBits(f[2]), FromBits(f[3])), FromBits(f[4]));
 			}
 			if (log._batches.Count > 0 && tick < log._batches[^1].Tick)

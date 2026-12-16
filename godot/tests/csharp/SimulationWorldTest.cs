@@ -273,6 +273,15 @@ public class SimulationWorldTest
 
 	private static readonly string[] ForbiddenNamespaces = { "Godot" };
 
+	private static Type Outermost(Type type)
+	{
+		while (type.DeclaringType != null)
+		{
+			type = type.DeclaringType;
+		}
+		return type;
+	}
+
 	[TestCase]
 	public void TheWorldTypesReferenceNoGodotTypes()
 	{

@@ -14,6 +14,13 @@ class_name CommandManager
 ## manager queues one MOVE per slot with exactly one recipient, so each slot target reaches only its
 ## unit. The slot orders enter the queue as one batch, so a group order takes one place of
 ## `queue_capacity` whatever its size; each of them is still validated and dispatched on its own.
+##
+## Simulated units (M4-06, C-12): with a `simulation` set, recipients that are live simulated units are
+## validated against the world's read view and ordered through SimulationFacade.submit_move_orders. All
+## the commands one dispatch accepts reach the world in one batch: a selection-wide order is one row
+## with every recipient ID, a per-slot formation order is one row per slot. Node entities keep the
+## `_on_command_issued` call, so special units and simulated crowds share one command path. Only MOVE
+## is carried to simulated units; ATTACK and FOLLOW have no simulation executor before M6.
 
 const REASON_QUEUE_FULL := "queue_full"
 ## A formation MOVE whose layout yields no slot for the live, owned recipients (an invalid layout).
@@ -43,11 +50,15 @@ const REASON_NO_FORMATION_SLOTS := "no_formation_slots"
 @export_range(1, 1024) var queue_capacity := 64
 ## Layout for group MOVE orders (C-11); null sends every recipient to the picked point.
 @export var formation: FormationLayout
+## The simulation whose units this manager commands by ID; optional (M4-06).
+@export var simulation: SimulationFacade
 
 var validator := CommandValidator.new()
 var queue: CommandQueue
 ## Raycasts performed; input-driven only.
 var pick_count := 0
+## Batches sent to the simulation (one per dispatch that ordered simulated units).
+var sim_batch_count := 0
 
 var _selection: Array[int] = []
 var _registry: EntityRegistry
@@ -133,6 +144,7 @@ func build_formation_commands(recipient_ids: Array[int], layout: FormationLayout
 		facing: Variant = null) -> Array[Command]:
 	var commands: Array[Command] = []
 	var world := _view()
+	world.prefetch(recipient_ids)
 	var owned: Array[int] = []
 	var foreign: Array[int] = []
 	var probe := Command.create(Command.MOVE, team, [] as Array[int])
@@ -174,19 +186,40 @@ func enqueue_batch(commands: Array[Command]) -> bool:
 ## Validates and dispatches every queued command in order.
 func dispatch() -> void:
 	var world := _view()
+	var sim_ids := PackedInt64Array()
+	var sim_offsets := PackedInt32Array([0])
+	var sim_targets := PackedVector2Array()
+	# One boundary call for every recipient of the queue, not one per command.
+	world.prefetch(queue.pending_recipients())
 	for command in queue.drain_valid(validator, world, _on_rejected):
 		_emit_issued(command)
 		var target: Variant = command.target_position if command.type == Command.MOVE else world.resolve(command.target_id)
 		var context := {"command_sequence": command.sequence, "target_id": command.target_id}
 		if command.payload.has("formation_slot"):
 			context["formation_slot"] = command.payload["formation_slot"]
+		var row_start := sim_ids.size()
 		for id in command.recipients:
 			# Recorded IDs only; a recipient that died or changed team since validation is skipped.
-			if not validator.recipient_problem(command, id, world).is_empty():
+			var problem := validator.recipient_problem(command, id, world)
+			if problem == CommandValidator.REASON_RECIPIENT_MISSING and command.type == Command.MOVE and world.has_simulation():
+				# Stale since validation (or dropped by it): the world rejects and counts it alone.
+				sim_ids.append(id)
+				continue
+			if not problem.is_empty():
 				continue
 			var recipient := world.resolve(id)
-			if recipient.has_method("_on_command_issued"):
+			if recipient == null:
+				if command.type == Command.MOVE and world.is_simulated(id):
+					sim_ids.append(id)
+			elif recipient.has_method("_on_command_issued"):
 				recipient._on_command_issued(String(command.type), target, context)
+		if sim_ids.size() > row_start:
+			sim_offsets.append(sim_ids.size())
+			sim_targets.append(_to_plane(command.target_position))
+	if not sim_targets.is_empty():
+		# One batch for the whole dispatch: one call, one row per command.
+		simulation.submit_move_orders(sim_ids, sim_offsets, sim_targets)
+		sim_batch_count += 1
 
 
 func _on_selection_event(event: GameEvent) -> void:
@@ -224,8 +257,13 @@ func _entity_id_for(collider: Node) -> int:
 	return EntityId.INVALID
 
 
+## A ground-plane point (Vector2 in 2D, Vector3 in 3D) on the simulation plane: (x, y) or (x, z).
+func _to_plane(world_position: Variant) -> Vector2:
+	return Vector2(world_position.x, world_position.z) if world_position is Vector3 else world_position
+
+
 func _view() -> EntityRegistryView:
-	return EntityRegistryView.new(_get_registry())
+	return EntityRegistryView.new(_get_registry(), simulation)
 
 
 func _get_registry() -> EntityRegistry:

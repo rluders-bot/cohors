@@ -4,6 +4,7 @@ using System;
 using RTSFramework.Core;
 using RTSFramework.Movement;
 using RTSFramework.Navigation.Grid;
+using RTSFramework.Spatial;
 
 public enum SimCommandKind : byte
 {
@@ -15,12 +16,21 @@ public enum SimCommandKind : byte
 	Wander = 3,
 }
 
-/// <summary>One order for one unit. Targets are ground-plane world units (3D callers use x, z).</summary>
-public readonly record struct SimCommand(SimCommandKind Kind, EntityId Unit, Vec2 Target, float Radius = 0f)
+/// <summary>
+/// One order for a set of recipient units (C-12, M4-06). A selection-wide order carries every selected ID
+/// in <see cref="Recipients"/>; a per-slot formation order carries one. Each recipient is validated when
+/// the command is applied: a stale or unknown ID is rejected on its own (counted in
+/// <see cref="SimulationWorld.RejectedCommands"/>) and never affects the other recipients. The array is
+/// read when the command is applied, so callers must not change it after submitting. Targets are
+/// ground-plane world units (3D callers use x, z).
+/// </summary>
+public readonly record struct SimCommand(SimCommandKind Kind, EntityId[] Recipients, Vec2 Target, float Radius = 0f)
 {
-	public static SimCommand Wander(EntityId unit, Vec2 center, float radius) => new(SimCommandKind.Wander, unit, center, radius);
-	public static SimCommand Move(EntityId unit, Vec2 target) => new(SimCommandKind.Move, unit, target);
-	public static SimCommand Stop(EntityId unit) => new(SimCommandKind.Stop, unit, Vec2.Zero);
+	public static SimCommand Move(EntityId[] recipients, Vec2 target) => new(SimCommandKind.Move, recipients, target);
+	public static SimCommand Stop(EntityId[] recipients) => new(SimCommandKind.Stop, recipients, Vec2.Zero);
+	public static SimCommand Wander(EntityId unit, Vec2 center, float radius) => new(SimCommandKind.Wander, new[] { unit }, center, radius);
+	public static SimCommand Move(EntityId unit, Vec2 target) => Move(new[] { unit }, target);
+	public static SimCommand Stop(EntityId unit) => Stop(new[] { unit });
 }
 
 /// <summary>
@@ -36,6 +46,19 @@ public sealed record SimulationConfig
 	public int PathBudget { get; init; } = 20_000;
 	/// <summary>Seed of the world-owned RNG (M4-07). The same seed and command log reproduce the same run.</summary>
 	public ulong Seed { get; init; } = 1;
+	/// <summary>
+	/// Index of the first unit the world creates. Node entities take their IDs from the EntityRegistry,
+	/// which counts up from 0; a host that mixes both gives the world a base above them so an ID names one
+	/// entity only (M4-06). Units occupy <c>FirstIndex .. FirstIndex + UnitCount</c>.
+	/// </summary>
+	public uint FirstIndex { get; init; }
+	/// <summary>Cell size of the world's spatial index, in simulation units.</summary>
+	public float SpatialCellSize { get; init; } = SpatialHash.DefaultCellSize;
+	/// <summary>
+	/// Result cap of one spatial query, so the most units one box selection can return. Memory is 8 bytes
+	/// per slot. A query that would return more reports it (see <see cref="SimulationWorld.QueryRect"/>).
+	/// </summary>
+	public int MaxQueryResults { get; init; } = 16_384;
 }
 
 /// <summary>The pipeline stages, in execution order.</summary>

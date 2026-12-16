@@ -54,3 +54,55 @@ func get_tick() -> int:
 ## Steps dropped by the catch-up cap since start; non-zero means the simulation fell behind real time.
 func get_total_dropped_steps() -> int:
 	return driver.get_total_dropped_steps()
+
+
+## Many orders in one call (M4-06, compressed rows): order k sends targets[k] to the recipients
+## ids[offsets[k]..offsets[k + 1]). A selection-wide order is one row with every selected ID; a
+## per-slot formation order is one row per slot. Stale IDs are dropped per recipient by the world.
+func submit_move_orders(ids: PackedInt64Array, offsets: PackedInt32Array, targets: PackedVector2Array) -> bool:
+	return driver.submit_move_orders(ids, offsets, targets)
+
+
+## One stop order per row; same row layout as submit_move_orders, without targets.
+func submit_stop_orders(ids: PackedInt64Array, offsets: PackedInt32Array) -> bool:
+	return driver.submit_stop_orders(ids, offsets)
+
+
+## True when `id` is a live simulated unit (the read view commands validate against).
+func contains(id: int) -> bool:
+	return driver.contains(id)
+
+
+## The unit's simulation-plane position (x, z in 3D), or Vector2.INF for an unknown or stale ID.
+func get_position(id: int) -> Vector2:
+	return driver.get_position(id)
+
+
+## Live unit IDs inside `rect` (simulation plane), from the spatial index; never a scan of Nodes.
+func query_rect(rect: Rect2) -> PackedInt64Array:
+	return driver.query_rect(rect)
+
+
+## Live unit IDs within `radius` of `center`, nearest first, at most `max_results`.
+func query_circle(center: Vector2, radius: float, max_results: int = 1) -> PackedInt64Array:
+	return driver.query_circle(center, radius, max_results)
+
+
+## True when the last query found more units than the world's query cap and returned the nearest.
+func was_last_query_truncated() -> bool:
+	return driver.get_last_query_truncated()
+
+
+## Recipients the world refused so far (stale or unknown IDs, bad orders).
+func get_rejected_commands() -> int:
+	return driver.get_rejected_commands()
+
+
+## The IDs among `ids` that are live simulated units, in order; one call for a whole group.
+func filter_live(ids: PackedInt64Array) -> PackedInt64Array:
+	return driver.filter_live(ids)
+
+
+## Positions of `ids` in order (Vector2.INF for a stale or unknown ID); one call for a whole group.
+func get_positions(ids: PackedInt64Array) -> PackedVector2Array:
+	return driver.get_positions(ids)

@@ -34,6 +34,12 @@ public partial class SimulationDriver : Node
 	/// <summary>Stops the automatic stepping from <c>_Process</c>; <see cref="step_once"/> still works.</summary>
 	[Export] public bool Paused { get; set; }
 
+	/// <summary>
+	/// Index of the first unit ID (<see cref="SimulationConfig.FirstIndex"/>), set before the world is
+	/// created. The default keeps simulated crowds clear of the EntityRegistry's Node entity IDs.
+	/// </summary>
+	[Export] public long FirstIndex { get; set; } = 0x10000000;
+
 	public SimulationWorld World => _world ??= CreateWorld(null);
 
 	public FixedStepAccumulator Accumulator => _accumulator ??= new FixedStepAccumulator(TickRate, MaxCatchUpSteps);
@@ -57,7 +63,7 @@ public partial class SimulationDriver : Node
 		{
 			return false;
 		}
-		Use(new SimulationConfig { TickRate = TickRate, Steering = steering });
+		Use(new SimulationConfig { TickRate = TickRate, Steering = steering, FirstIndex = (uint)FirstIndex });
 		return true;
 	}
 
@@ -142,6 +148,138 @@ public partial class SimulationDriver : Node
 		World.SubmitCommands(commands);
 	}
 
+	/// <summary>
+	/// Submits many orders in one call (M4-06). Order <c>k</c> sends <c>targets[k]</c> to the recipients
+	/// <c>ids[offsets[k] .. offsets[k + 1])</c>, so a selection-wide order is one entry with all its IDs and
+	/// a per-slot formation order is one entry per slot. <paramref name="offsets"/> has one more entry than
+	/// <paramref name="targets"/>, starts at 0, never decreases, and ends at <c>ids.Length</c>. A malformed
+	/// batch submits nothing and returns false. Returns true when the whole batch was queued; stale IDs are
+	/// dropped by the world per recipient (see <see cref="get_rejected_commands"/>).
+	/// </summary>
+	public bool submit_move_orders(long[] ids, int[] offsets, Vector2[] targets)
+	{
+		if (!ValidRows(nameof(submit_move_orders), ids.Length, offsets, targets.Length))
+		{
+			return false;
+		}
+		var commands = new SimCommand[targets.Length];
+		for (var k = 0; k < commands.Length; k++)
+		{
+			commands[k] = SimCommand.Move(Recipients(ids, offsets[k], offsets[k + 1]), new Vec2(targets[k].X, targets[k].Y));
+		}
+		World.SubmitCommands(commands);
+		return true;
+	}
+
+	/// <summary>One stop order per row, shaped like <see cref="submit_move_orders"/> without targets.</summary>
+	public bool submit_stop_orders(long[] ids, int[] offsets)
+	{
+		var rows = offsets.Length - 1;
+		if (!ValidRows(nameof(submit_stop_orders), ids.Length, offsets, rows))
+		{
+			return false;
+		}
+		var commands = new SimCommand[rows];
+		for (var k = 0; k < rows; k++)
+		{
+			commands[k] = SimCommand.Stop(Recipients(ids, offsets[k], offsets[k + 1]));
+		}
+		World.SubmitCommands(commands);
+		return true;
+	}
+
+	/// <summary>True when <paramref name="id"/> is a live unit of this world (the read view for validation).</summary>
+	public bool contains(long id) => World.Contains(EntityId.FromGodot(id));
+
+	/// <summary>The IDs of <paramref name="ids"/> that are live units, in the given order; one call for a whole selection.</summary>
+	public long[] filter_live(long[] ids)
+	{
+		var live = new System.Collections.Generic.List<long>(ids.Length);
+		foreach (var id in ids)
+		{
+			if (World.Contains(EntityId.FromGodot(id)))
+			{
+				live.Add(id);
+			}
+		}
+		return live.ToArray();
+	}
+
+	/// <summary>Positions of <paramref name="ids"/>, one per id in order; <c>Vector2.Inf</c> for an unknown or stale id.</summary>
+	public Vector2[] get_positions(long[] ids)
+	{
+		var result = new Vector2[ids.Length];
+		for (var i = 0; i < ids.Length; i++)
+		{
+			result[i] = get_position(ids[i]);
+		}
+		return result;
+	}
+
+	/// <summary>The unit's simulation-plane position, or <c>Vector2.Inf</c> for an unknown or stale id.</summary>
+	public Vector2 get_position(long id) =>
+		World.TryGetPosition(EntityId.FromGodot(id), out var p) ? new Vector2(p.X, p.Y) : Vector2.Inf;
+
+	/// <summary>
+	/// IDs of the live units inside the closed rectangle (simulation plane; 3D uses x, z), from the spatial
+	/// index. A rectangle holding more units than the query cap returns the nearest ones and
+	/// <see cref="get_last_query_truncated"/> is true.
+	/// </summary>
+	public long[] query_rect(Rect2 rect)
+	{
+		var min = new Vec2(rect.Position.X, rect.Position.Y);
+		var max = new Vec2(rect.End.X, rect.End.Y);
+		_lastQueryTruncated = !World.QueryRect(min, max, _found, out _);
+		return ToGodot(_found);
+	}
+
+	/// <summary>IDs of live units within <paramref name="radius"/> of <paramref name="center"/>, nearest first, at most <paramref name="max"/>.</summary>
+	public long[] query_circle(Vector2 center, float radius, int max)
+	{
+		var total = World.QueryCircle(new Vec2(center.X, center.Y), radius, max, _found);
+		_lastQueryTruncated = total > _found.Count;
+		return ToGodot(_found);
+	}
+
+	public bool get_last_query_truncated() => _lastQueryTruncated;
+
+	private readonly System.Collections.Generic.List<EntityId> _found = new();
+	private bool _lastQueryTruncated;
+
+	private static long[] ToGodot(System.Collections.Generic.List<EntityId> ids)
+	{
+		var result = new long[ids.Count];
+		for (var i = 0; i < result.Length; i++)
+		{
+			result[i] = ids[i].ToGodot();
+		}
+		return result;
+	}
+
+	private static EntityId[] Recipients(long[] ids, int from, int to)
+	{
+		var recipients = new EntityId[to - from];
+		for (var i = 0; i < recipients.Length; i++)
+		{
+			recipients[i] = EntityId.FromGodot(ids[from + i]);
+		}
+		return recipients;
+	}
+
+	private static bool ValidRows(string method, int idCount, int[] offsets, int rows)
+	{
+		var ok = offsets.Length == rows + 1 && offsets.Length > 0 && offsets[0] == 0 && offsets[^1] == idCount;
+		for (var k = 1; ok && k < offsets.Length; k++)
+		{
+			ok = offsets[k] >= offsets[k - 1];
+		}
+		if (!ok)
+		{
+			GD.PushError($"SimulationDriver.{method}: offsets must start at 0, not decrease, end at the id count ({idCount}) and hold one more entry than there are orders ({rows})");
+		}
+		return ok;
+	}
+
 	/// <summary>A copy of the current state as packed arrays; independent of later steps.</summary>
 	public SimulationSnapshotHandle get_snapshot()
 	{
@@ -159,7 +297,7 @@ public partial class SimulationDriver : Node
 	}
 
 	private SimulationWorld CreateWorld(SimulationConfig? config) =>
-		new(config ?? new SimulationConfig { TickRate = TickRate });
+		new(config ?? new SimulationConfig { TickRate = TickRate, FirstIndex = (uint)FirstIndex });
 }
 
 /// <summary>The GDScript read handle of one snapshot (temporary until M4-03): packed copies, one entry per unit in creation order.</summary>
