@@ -16,6 +16,8 @@ class_name CommandManager
 ## `queue_capacity` whatever its size; each of them is still validated and dispatched on its own.
 
 const REASON_QUEUE_FULL := "queue_full"
+## A formation MOVE whose layout yields no slot for the live, owned recipients (an invalid layout).
+const REASON_NO_FORMATION_SLOTS := "no_formation_slots"
 
 @export var team: int = 0:
 	set(value):
@@ -89,12 +91,15 @@ func issue_at(screen_position: Vector2) -> Array[Command]:
 	var command := build_command(hit)
 	if formation != null and command.type == Command.MOVE and command.recipients.size() > 1:
 		var slot_commands := build_formation_commands(command.recipients, formation, command.target_position)
-		# No slot at all (an invalid layout, or no live unit): keep the group order, so the validator
-		# reports it instead of the click doing nothing.
-		if not slot_commands.is_empty():
-			for slot_command in slot_commands:
-				slot_command.issuer = command.issuer.duplicate()
-			return slot_commands if enqueue_batch(slot_commands) else [] as Array[Command]
+		if not slot_commands.any(func(c: Command) -> bool: return c.payload.has("formation_slot")):
+			# No slot at all: never fall back to sending the whole group to one point. Report why, as
+			# the validator sees it (no live or owned unit, bad target) or as a layout failure.
+			var reason := validator.validate(command, _view())
+			_on_rejected(command, reason if not reason.is_empty() else REASON_NO_FORMATION_SLOTS)
+			return [] as Array[Command]
+		for slot_command in slot_commands:
+			slot_command.issuer = command.issuer.duplicate()
+		return slot_commands if enqueue_batch(slot_commands) else [] as Array[Command]
 	return [command] as Array[Command] if enqueue(command) else [] as Array[Command]
 
 
@@ -120,15 +125,30 @@ func build_command(hit: Dictionary) -> Command:
 ## One MOVE per assigned slot of `layout` around `anchor` (Vector2 or Vector3), each with exactly one
 ## recipient, in slot order. `payload.formation_slot` holds the slot index. `facing` is a direction;
 ## null faces from the group's centroid towards the anchor. Dead and stale IDs are skipped with a
-## warning (FormationAssignment). The commands are built, not queued; pass them to enqueue_batch.
+## warning (FormationAssignment). Live units of another team take no part in the planning, so they
+## cannot take a slot or turn the formation; each gets its own slot-less MOVE to `anchor`, after the
+## slot orders, which the validator refuses (recipient_not_owned). The commands are built, not
+## queued; pass them to enqueue_batch.
 func build_formation_commands(recipient_ids: Array[int], layout: FormationLayout, anchor: Variant,
 		facing: Variant = null) -> Array[Command]:
 	var commands: Array[Command] = []
-	var assignment := FormationAssignment.plan(layout, recipient_ids, _view(), anchor, facing)
+	var world := _view()
+	var owned: Array[int] = []
+	var foreign: Array[int] = []
+	var probe := Command.create(Command.MOVE, team, [] as Array[int])
+	for id in recipient_ids:
+		if validator.recipient_problem(probe, id, world) == CommandValidator.REASON_RECIPIENT_NOT_OWNED:
+			if not id in foreign:
+				foreign.append(id)
+		else:
+			owned.append(id)
+	var assignment := FormationAssignment.plan(layout, owned, world, anchor, facing)
 	for id: int in assignment.targets:
 		var command := Command.create(Command.MOVE, team, [id] as Array[int], EntityId.INVALID, assignment.targets[id])
 		command.payload = {"formation_slot": assignment.slots[id]}
 		commands.append(command)
+	for id in foreign:
+		commands.append(Command.create(Command.MOVE, team, [id] as Array[int], EntityId.INVALID, anchor))
 	return commands
 
 

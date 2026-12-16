@@ -59,9 +59,13 @@ static func plan(layout: FormationLayout, ids: Array[int], world: EntityRegistry
 	var plane_anchor := _to_plane(anchor)
 	var plane_facing := _to_plane(facing) if facing is Vector2 or facing is Vector3 else Vector2.ZERO
 	if plane_facing.is_zero_approx():
+		# Sum in ID order, so float rounding (and so the facing) cannot depend on selection order.
+		var order: Array[int] = []
+		order.assign(range(live_ids.size()))
+		order.sort_custom(func(a: int, b: int) -> bool: return live_ids[a] < live_ids[b])
 		var centroid := Vector2.ZERO
-		for p in positions:
-			centroid += p
+		for i in order:
+			centroid += positions[i]
 		plane_facing = plane_anchor - centroid / positions.size()
 	plane_facing = plane_facing.normalized() if not plane_facing.is_zero_approx() else Vector2(0, -1)
 	result.facing = plane_facing

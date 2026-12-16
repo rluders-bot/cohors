@@ -218,7 +218,7 @@ func test_without_a_formation_a_group_move_stays_one_order() -> void:
 	assert_array(commands[0].recipients).contains_exactly(ids)
 
 
-func test_a_formation_without_slots_keeps_the_group_order() -> void:
+func test_a_formation_without_slots_is_refused_not_broadcast() -> void:
 	_ground()
 	var ids := _group_3d()
 	await get_tree().physics_frame
@@ -228,8 +228,57 @@ func test_a_formation_without_slots_keeps_the_group_order() -> void:
 	manager.formation = broken
 	_select(ids)
 	var commands := manager.issue_at(camera.unproject_position(Vector3(0, 0, -4)))
-	assert_int(commands.size()).is_equal(1)
-	assert_array(commands[0].recipients).contains_exactly(ids)
+	assert_array(commands).is_empty()
+	assert_bool(manager.queue.is_empty()).is_true()
+	assert_array(_reasons()).contains_exactly([CommandManager.REASON_NO_FORMATION_SLOTS])
+	var failed: GameEvent = order_log[0]
+	assert_array(failed.payload["recipients"]).contains_exactly(ids)
+	manager.dispatch()
+	for id in ids:
+		assert_int((registry.resolve(id) as Recipient3D).received.size()).is_equal(0)
+	# With no live unit at all, the validator's own reason is reported instead.
+	order_log.clear()
+	for id in ids:
+		(registry.resolve(id) as Node).free()
+	manager.formation = _wedge()
+	assert_array(manager.issue_at(camera.unproject_position(Vector3(0, 0, -4)))).is_empty()
+	assert_array(_reasons()).contains_exactly([CommandValidator.REASON_RECIPIENT_MISSING])
+
+
+func test_a_foreign_unit_takes_no_slot_and_does_not_turn_the_formation() -> void:
+	var ids := _group_3d()
+	# The enemy stands on the anchor, closer to the slots than any own unit; with it in the planning
+	# it would take a slot and pull the centroid (and so the facing).
+	var enemy := _unit_3d(Vector2(0, -4), 1)
+	var requested: Array[int] = [enemy.entity_id]
+	requested.append_array(ids)
+	var layout := _wedge(5)
+	var commands := manager.build_formation_commands(requested, layout, Vector3(0, 0, -4))
+	assert_int(commands.size()).is_equal(6)
+	var expected := FormationAssignment.plan(layout, ids, registry.view(), Vector3(0, 0, -4))
+	for i in 5:
+		assert_int(commands[i].recipients[0]).is_not_equal(enemy.entity_id)
+		assert_vector(commands[i].target_position).is_equal(expected.targets[commands[i].recipients[0]])
+	assert_array(commands[5].recipients).contains_exactly([enemy.entity_id])
+	assert_bool(commands[5].payload.has("formation_slot")).is_false()
+	assert_bool(manager.enqueue_batch(commands)).is_true()
+	manager.dispatch()
+	assert_array(_reasons()).contains_exactly([CommandValidator.REASON_RECIPIENT_NOT_OWNED])
+	assert_int(enemy.received.size()).is_equal(0)
+
+
+func test_assignment_facing_is_the_same_for_any_selection_order() -> void:
+	# Large and small coordinates whose float sum depends on the order they are added in.
+	var a := _unit_3d(Vector2(10000, 0)).entity_id
+	var b := _unit_3d(Vector2(0.0003, 0)).entity_id
+	var c := _unit_3d(Vector2(-10000, 0)).entity_id
+	var facings := []
+	for order: Array in [[a, b, c], [a, c, b], [c, b, a], [b, a, c]]:
+		var typed: Array[int] = []
+		typed.assign(order)
+		facings.append(FormationAssignment.plan(_wedge(), typed, registry.view(), Vector3.ZERO).facing)
+	for facing in facings:
+		assert_vector(facing).is_equal(facings[0])
 
 
 func test_2d_and_3d_produce_the_same_relative_layout() -> void:

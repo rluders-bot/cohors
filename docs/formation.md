@@ -106,10 +106,12 @@ selected IDs ─► FormationAssignment.plan(layout, ids, view, anchor, facing)
   takes the anchor's height, so 2D and 3D give the same relative layout. Keep the anchor on the
   navigation surface (the picked point is); movement resolves the final approach.
 - **Assignment.** Greedy by distance: repeatedly take the closest free unit/slot pair. No slot gets
-  two units. Up to the greedy cutoff (64 units), a unit already standing on a slot keeps it; larger
-  groups use the sweep below, which pairs by rank and does not guarantee that.
-- **Determinism.** Units are ordered by ID after duplicates are dropped, so the result depends on the
-  set of units and their positions, never on selection order. Distance ties go to the lower slot,
+  two units. A unit already standing on a slot keeps it: on the greedy path because its pair is the
+  closest, on the sweep (above 64 units) because units within `OccupiedTolerance` (0.05) of a slot
+  are reserved before the sweep runs.
+- **Determinism.** Units are ordered by ID after duplicates are dropped (also when the default
+  facing sums their positions), so the result depends on the set of units and their positions, never
+  on selection order. Distance ties go to the lower slot,
   then the lower ID.
 - **Counts.** Slots are generated for the number of live units, so every live unit gets a slot. Only
   when the layout has fewer slots (`max_slots`, or a short `CUSTOM` list) are the farthest units left
@@ -123,6 +125,11 @@ Greedy assignment sorts every unit/slot pair, O(n² log n). Groups above
 `FormationAssignment.GreedyLimit` (**64** units) use a sweep instead, O(n log n): units and slots are
 sorted front to back along the facing, cut into bands of about √n, each band sorted left to right,
 and paired in that order. It keeps the front units at the front, but it does not minimise travel.
+Before it, units standing on a slot keep it (a hash of slot cells, O(n)), and when units outnumber the
+free slots the ones nearest to those slots' centre are kept, so the farthest units are left out on
+both paths. These two steps roughly double the sweep's cost: at 1,024 units it measured 0.6–0.8 ms
+against 0.4 ms before (Release, warmed up, median of 101 runs on the same VM). That is still well
+under a millisecond, paid once per order.
 
 Measured on the 6-vCPU build VM, Debug build, random positions, grid layout, median of 9 runs:
 
@@ -149,8 +156,11 @@ orders enter the queue as one batch, so a group order takes one of the `queue_ca
 whatever its size; a full queue refuses the whole batch and reports each order as `queue_full`. Code
 that builds orders itself calls `build_formation_commands(ids, layout, anchor, facing)` and passes the
 result to `enqueue_batch`.
-If the layout yields no slot (it is invalid, or no selected unit is alive), the manager keeps the
-single group order, so the validator reports it instead of the click doing nothing.
+If the layout yields no slot, nothing is queued and nobody moves: the manager emits one
+`ORDER_FAILED` for the group, with the validator's reason (for example `recipient_missing` when no
+selected unit is alive) or `no_formation_slots` for an invalid layout. Selected units of another
+team take no part in the planning, so they cannot take a slot or turn the formation; each gets its
+own slot-less order, which the validator refuses (`recipient_not_owned`).
 
 Out of scope here: turning the formation while it moves, collision-aware slot displacement (M3-05),
 and squads (M6).

@@ -2,7 +2,6 @@ namespace RTSFramework.Tests;
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using GdUnit4;
 using RTSFramework.Formation;
@@ -188,9 +187,7 @@ public class FormationAssignmentTest
 		var random = new Random(3);
 		var ids = Enumerable.Range(0, count).Select(i => (long)i + 1).ToArray();
 		var positions = ids.Select(_ => new PlanePoint(random.Next(0, 200), random.Next(0, 200))).ToArray();
-		var watch = Stopwatch.StartNew();
 		var assigned = FormationAssignment.Assign(ids, positions, slots, facing);
-		watch.Stop();
 		AssertThat(assigned.Length).IsEqual(count);
 		AssertThat(assigned.Select(a => a.EntityId).Distinct().Count()).IsEqual(count);
 		AssertThat(assigned.Select(a => a.Slot).ToArray()).IsEqual(Enumerable.Range(0, count).ToArray());
@@ -203,8 +200,6 @@ public class FormationAssignmentTest
 		// Shuffled input, same result.
 		var order = Enumerable.Range(0, count).OrderBy(_ => random.Next()).ToArray();
 		AssertThat(FormationAssignment.Assign(order.Select(i => ids[i]).ToArray(), order.Select(i => positions[i]).ToArray(), slots, facing)).IsEqual(assigned);
-		// A planning step, not a frame cost; generous bound for a shared CI machine.
-		AssertThat(watch.ElapsedMilliseconds).IsLess(500L);
 		// More units than slots: the sweep fills every slot once and leaves the rest out.
 		var fewer = slots.Take(600).ToArray();
 		var overflow = FormationAssignment.Assign(ids, positions, fewer, facing);
@@ -214,7 +209,7 @@ public class FormationAssignmentTest
 	}
 
 	[TestCase]
-	public void AGroupAtTheGreedyLimitStaysWithinBudget()
+	public void AGroupAtTheGreedyLimitIsAssignedGreedily()
 	{
 		var count = FormationAssignment.GreedyLimit;
 		var layout = new FormationParameters(FormationKind.Grid, 2f, 16, 0f, FormationAnchor.Center, 1024, Array.Empty<SlotOffset>());
@@ -222,13 +217,53 @@ public class FormationAssignmentTest
 		var random = new Random(5);
 		var ids = Enumerable.Range(0, count).Select(i => (long)i + 1).ToArray();
 		var positions = ids.Select(_ => new PlanePoint(random.Next(-100, 100), random.Next(-100, 100))).ToArray();
-		FormationAssignment.Assign(ids, positions, slots, Up);
-		var watch = Stopwatch.StartNew();
 		var assigned = FormationAssignment.Assign(ids, positions, slots, Up);
-		watch.Stop();
 		AssertThat(assigned.Length).IsEqual(count);
 		AssertThat(assigned.Select(a => a.EntityId).Distinct().Count()).IsEqual(count);
-		AssertThat(watch.ElapsedMilliseconds).IsLess(500L);
+		// Timing is a benchmark concern (docs/formation.md, "Cost and the greedy cutoff"), not asserted here.
+	}
+
+	[TestCase]
+	public void TheSweepKeepsUnitsAlreadyOnSlots()
+	{
+		// Above the greedy cutoff, one slot at the origin. A stands on it; B is far ahead; the rest behind.
+		var count = FormationAssignment.GreedyLimit + 1;
+		var slot = new[] { new PlanePoint(0f, 0f) };
+		var ids = Enumerable.Range(1, count).Select(i => (long)i).ToArray();
+		var positions = ids.Select(id => id switch
+		{
+			1 => new PlanePoint(0.01f, 0f),
+			2 => new PlanePoint(100f, -1f),
+			_ => new PlanePoint(0f, 5f + id),
+		}).ToArray();
+		var assigned = FormationAssignment.Assign(ids, positions, slot, Up);
+		AssertThat(assigned.Length).IsEqual(1);
+		AssertThat(assigned[0].EntityId).IsEqual(1L);
+		// Several occupied slots among many: each occupant keeps its own slot, the others fill the rest.
+		var layout = new FormationParameters(FormationKind.Grid, 2f, 10, 0f, FormationAnchor.Center, 1024, Array.Empty<SlotOffset>());
+		var grid = Place(layout, 100, new PlanePoint(0f, 0f), Up);
+		var crowd = Enumerable.Range(1, 100).Select(i => (long)i).ToArray();
+		var spots = crowd.Select(id => id <= 10 ? grid[(int)id * 7 % 100] : new PlanePoint(id, 80f)).ToArray();
+		var placed = FormationAssignment.Assign(crowd, spots, grid, Up);
+		AssertThat(placed.Length).IsEqual(100);
+		AssertThat(placed.Select(a => a.Slot).ToArray()).IsEqual(Enumerable.Range(0, 100).ToArray());
+		for (var id = 1; id <= 10; id++)
+		{
+			AssertThat(placed.Single(a => a.EntityId == id).Slot).IsEqual(id * 7 % 100);
+		}
+	}
+
+	[TestCase]
+	public void TheSweepLeavesOutTheFarthestUnitsNotTheRearmost()
+	{
+		// One slot at the origin, facing -y. ID 1 is 1 unit behind it; the rest are 100 units ahead.
+		var count = FormationAssignment.GreedyLimit + 1;
+		var slot = new[] { new PlanePoint(0f, 0f) };
+		var ids = Enumerable.Range(1, count).Select(i => (long)i).ToArray();
+		var positions = ids.Select(id => id == 1 ? new PlanePoint(0f, 1f) : new PlanePoint(0f, -100f)).ToArray();
+		var assigned = FormationAssignment.Assign(ids, positions, slot, Up);
+		AssertThat(assigned.Length).IsEqual(1);
+		AssertThat(assigned[0].EntityId).IsEqual(1L);
 	}
 
 	[TestCase]

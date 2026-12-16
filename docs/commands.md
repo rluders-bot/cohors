@@ -55,8 +55,9 @@ Subclass it for game rules and call `super.validate()` first.
 - **Formations:** with a `formation` layout, a MOVE for two or more units is split into one MOVE per
   formation slot, each with exactly one recipient (`build_formation_commands`, M3-07; see
   [formation.md](formation.md#formation-orders-through-the-command-queue)). They are queued as one
-  batch (`enqueue_batch`), so the group order takes one queue place. `issue_at` returns every
-  command it queued.
+  batch (`enqueue_batch`), so the group order takes one queue place. A layout that yields no slot
+  queues nothing and reports `ORDER_FAILED` (`no_formation_slots`, or the validator's reason).
+  `issue_at` returns every command it queued.
 - **Dispatch** (each frame while the queue is not empty):
   - accepted commands emit `ORDER_ISSUED` on `order_events`;
   - each recorded recipient that is still alive and owned gets
