@@ -7,6 +7,11 @@ extends Resource
 ## squared. The defaults are 3D scale; a 2D profile scales them to pixels. get_warnings() lists
 ## impossible settings; nothing here crashes.
 
+## steering_backend values (M3-05): where MovementBackend computes desired velocities.
+const STEERING_AUTO := 0
+const STEERING_MANAGED := 1
+const STEERING_NATIVE := 2
+
 ## Every configuration property, in SteeringConfig order; the last six must not be negative.
 const FIELDS: Array[String] = [
 	"max_speed", "max_acceleration", "arrival_radius", "arrival_tolerance", "waypoint_tolerance", "agent_radius",
@@ -60,6 +65,13 @@ const FIELDS: Array[String] = [
 @export var avoidance_weight := 1.0:
 	set(value):
 		avoidance_weight = value
+		emit_changed()
+## Where desired velocities are computed (M3-05): Managed runs the C# stages, Native the C++ kernels of
+## the cohors_native extension (same stages, same order, one call per batch), Auto native when the
+## extension is loaded. Integration always runs in C#. Native without the extension fails prepare().
+@export_enum("Auto:0", "Managed:1", "Native:2") var steering_backend: int = STEERING_AUTO:
+	set(value):
+		steering_backend = value
 		emit_changed()
 
 @export_group("Entity timers (M3-02)")
@@ -130,6 +142,8 @@ func get_warnings() -> PackedStringArray:
 		warnings.append("stuck_speed_fraction must be a finite number of at least 0 (is %s)" % stuck_speed_fraction)
 	if not is_finite(rest_speed) or rest_speed < 0.0:
 		warnings.append("rest_speed must be a finite number of at least 0 (is %s)" % rest_speed)
+	if steering_backend < STEERING_AUTO or steering_backend > STEERING_NATIVE:
+		warnings.append("steering_backend must be 0 (auto), 1 (managed) or 2 (native) (is %s)" % steering_backend)
 	return warnings
 
 

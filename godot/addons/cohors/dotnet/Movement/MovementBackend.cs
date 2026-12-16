@@ -1,6 +1,8 @@
 #pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
 using System;
 using Godot;
+using RTSFramework.Core;
+using RTSFramework.Spatial;
 
 namespace RTSFramework.Movement;
 
@@ -23,11 +25,20 @@ namespace RTSFramework.Movement;
 /// </list>
 /// An unprepared backend returns an empty array. Malformed input (mismatched sizes, a bad offset or
 /// index) returns an empty array and pushes an error; nothing is partially computed.
+///
+/// The profile's <c>steering_backend</c> (M3-05) selects where the desired velocities are computed:
+/// the C# <see cref="SteeringPipeline"/> (managed) or the C++ kernels (<see cref="NativeSteering"/>,
+/// the same stages and order in one boundary call per batch). Integration always runs in C#.
 /// </summary>
 [GlobalClass]
 public partial class MovementBackend : Node
 {
 	private SteeringNeighbor[] _neighborScratch = Array.Empty<SteeringNeighbor>();
+	private NativeSteering? _native;
+	private ISpatialIndex? _neighborIndex;
+	private long[] _neighborIds = Array.Empty<long>();
+	private float[] _neighborXs = Array.Empty<float>();
+	private float[] _neighborYs = Array.Empty<float>();
 
 	/// <summary>The MovementProfile bound by <see cref="prepare"/>, or null.</summary>
 	public Resource? Profile { get; private set; }
@@ -35,27 +46,62 @@ public partial class MovementBackend : Node
 	/// <summary>The configuration read from <see cref="Profile"/> at <see cref="prepare"/>.</summary>
 	public SteeringConfig Config { get; private set; } = SteeringConfig.Default;
 
+	/// <summary>The steering implementation read from the profile's <c>steering_backend</c> at <see cref="prepare"/>.</summary>
+	public SteeringImplementation Implementation { get; private set; } = SteeringImplementation.Auto;
+
+	/// <summary>True when desired velocities run natively: the prepared native kernels are in use.</summary>
+	public bool UsesNative => _native != null;
+
 	public bool is_prepared() => Profile != null;
+
+	/// <summary>"native" or "managed": what the next desired-velocity batch uses.</summary>
+	public string get_steering_backend() => UsesNative ? "native" : "managed";
 
 	/// <summary>
 	/// Binds a MovementProfile and reads its values; call again after editing the profile. False (and
-	/// unprepared) when the profile is null or invalid.
+	/// unprepared) when the profile is null or invalid, or when it asks for the native backend and
+	/// the cohors_native extension is not loaded.
 	/// </summary>
 	public bool prepare(Resource? profile)
 	{
 		Profile = null;
+		_native = null;
 		if (profile == null)
 		{
 			return false;
 		}
 		var config = ConfigFrom(profile);
-		if (config.Validate().Count > 0)
+		var implementation = ImplementationFrom(profile);
+		if (config.Validate().Count > 0 || !Enum.IsDefined(implementation))
 		{
 			return false;
 		}
+		NativeSteering? native = null;
+		if (implementation == SteeringImplementation.Native
+			|| (implementation == SteeringImplementation.Auto && NativeSteering.Available))
+		{
+			native = NativeSteering.Create();
+			if (native == null)
+			{
+				return Fail("steering_backend is Native but the cohors_native extension (CohorsSteering) is not loaded");
+			}
+			if (!native.Configure(config))
+			{
+				return Fail("the native steering kernels rejected the profile");
+			}
+		}
 		Config = config;
+		Implementation = implementation;
+		_native = native;
 		Profile = profile;
 		return true;
+	}
+
+	/// <summary>The profile's <c>steering_backend</c>; Auto when the resource has no such property.</summary>
+	public static SteeringImplementation ImplementationFrom(Resource profile)
+	{
+		var value = profile.Get("steering_backend");
+		return value.VariantType == Variant.Type.Nil ? SteeringImplementation.Auto : (SteeringImplementation)value.AsInt32();
 	}
 
 	/// <summary>Reads a MovementProfile (or any Resource with the same properties) into plain data.</summary>
@@ -75,6 +121,10 @@ public partial class MovementBackend : Node
 	public Vector2[] compute_desired_velocities_2d(Vector2[] positions, Vector2[] velocities, Vector2[] targets,
 		byte[] modes, int[] neighbor_offsets, int[] neighbor_indices, float[] obstacles)
 	{
+		if (_native != null && IsReady())
+		{
+			return _native.Compute2D(positions, velocities, targets, modes, neighbor_offsets, neighbor_indices, obstacles);
+		}
 		var n = positions.Length;
 		if (!CheckBatch(n, velocities.Length, targets.Length, modes.Length, neighbor_offsets, neighbor_indices, obstacles))
 		{
@@ -100,6 +150,10 @@ public partial class MovementBackend : Node
 	public Vector3[] compute_desired_velocities_3d(Vector3[] positions, Vector3[] velocities, Vector3[] targets,
 		byte[] modes, int[] neighbor_offsets, int[] neighbor_indices, float[] obstacles)
 	{
+		if (_native != null && IsReady())
+		{
+			return _native.Compute3D(positions, velocities, targets, modes, neighbor_offsets, neighbor_indices, obstacles);
+		}
 		var n = positions.Length;
 		if (!CheckBatch(n, velocities.Length, targets.Length, modes.Length, neighbor_offsets, neighbor_indices, obstacles))
 		{
@@ -172,12 +226,16 @@ public partial class MovementBackend : Node
 	}
 
 	/// <summary>
-	/// Neighbour lists for a batch on the simulation plane (M3-02 interim; the spatial hash, M3-03,
-	/// replaces it): for every agent, each other agent closer than <paramref name="radius"/>, in
-	/// ascending index order, as <c>[neighbor_offsets, neighbor_indices]</c> (PackedInt32Array, the
-	/// layout <see cref="compute_desired_velocities_2d"/> takes). A uniform grid of radius-sized cells
-	/// keeps it linear in the batch size. A radius at or below zero, or fewer than two agents, gives two
-	/// empty arrays (no neighbours). It reads no profile, so it also works unprepared.
+	/// Neighbour lists for a batch on the simulation plane, from the spatial hash (C-10): for every
+	/// agent, each other agent within <paramref name="radius"/> (inclusive, the C-10 rule; separation
+	/// ignores a neighbour at exactly the radius), ordered by distance, then by index, as
+	/// <c>[neighbor_offsets, neighbor_indices]</c> (PackedInt32Array, the layout
+	/// <see cref="compute_desired_velocities_2d"/> takes). One <c>SetPositions</c> and one
+	/// <c>QueryNeighbors</c> batch per call. The hash follows the steering backend (M3-05): the C++
+	/// <see cref="NativeSpatialIndex"/> (M3-04) when desired velocities run natively, the C#
+	/// <see cref="SpatialHash"/> when they run managed, and native when the extension is loaded while
+	/// unprepared. Both give identical rows. A radius at or below zero, or fewer than two agents, gives
+	/// two empty arrays (no neighbours). It reads no profile, so it also works unprepared.
 	/// </summary>
 	public Godot.Collections.Array neighbor_lists_2d(Vector2[] positions, float radius)
 	{
@@ -186,49 +244,56 @@ public partial class MovementBackend : Node
 		{
 			return new Godot.Collections.Array { Array.Empty<int>(), Array.Empty<int>() };
 		}
-		var cells = new System.Collections.Generic.Dictionary<(int, int), System.Collections.Generic.List<int>>();
-		var keys = new (int, int)[n];
+		var index = NeighborIndex(radius, n);
+		if (_neighborIds.Length < n)
+		{
+			_neighborIds = new long[n];
+			_neighborXs = new float[n];
+			_neighborYs = new float[n];
+		}
+		var ids = _neighborIds.AsSpan(0, n);
 		for (var i = 0; i < n; i++)
 		{
-			var key = ((int)MathF.Floor(positions[i].X / radius), (int)MathF.Floor(positions[i].Y / radius));
-			keys[i] = key;
-			if (!cells.TryGetValue(key, out var bucket))
-			{
-				bucket = new System.Collections.Generic.List<int>();
-				cells[key] = bucket;
-			}
-			bucket.Add(i);
+			// The ID is the batch index as a first-generation EntityId (C-01), so ties sort by index.
+			ids[i] = new EntityId((uint)i, EntityId.FirstGeneration).ToGodot();
+			_neighborXs[i] = positions[i].X;
+			_neighborYs[i] = positions[i].Y;
 		}
-		var offsets = new int[n + 1];
-		var indices = new System.Collections.Generic.List<int>(n * 4);
-		var found = new System.Collections.Generic.List<int>();
-		var radiusSquared = radius * radius;
-		for (var i = 0; i < n; i++)
+		index.SetPositions(ids, _neighborXs.AsSpan(0, n), _neighborYs.AsSpan(0, n));
+		var rows = index.QueryNeighbors(ids, radius);
+		var indices = new int[rows.Ids.Length];
+		for (var k = 0; k < indices.Length; k++)
 		{
-			found.Clear();
-			var (cx, cy) = keys[i];
-			for (var dy = -1; dy <= 1; dy++)
-			{
-				for (var dx = -1; dx <= 1; dx++)
-				{
-					if (!cells.TryGetValue((cx + dx, cy + dy), out var bucket))
-					{
-						continue;
-					}
-					foreach (var j in bucket)
-					{
-						if (j != i && positions[j].DistanceSquaredTo(positions[i]) < radiusSquared)
-						{
-							found.Add(j);
-						}
-					}
-				}
-			}
-			found.Sort();
-			indices.AddRange(found);
-			offsets[i + 1] = indices.Count;
+			indices[k] = (int)EntityId.FromGodot(rows.Ids[k]).Index;
 		}
-		return new Godot.Collections.Array { offsets, indices.ToArray() };
+		return new Godot.Collections.Array { rows.Offsets, indices };
+	}
+
+	/// <summary>
+	/// The neighbour index for one batch: emptied, on the backend that matches the steering backend,
+	/// with cells of the query radius and a cap that never truncates a row (at most n - 1 neighbours).
+	/// </summary>
+	private ISpatialIndex NeighborIndex(float radius, int count)
+	{
+		var useNative = Profile == null ? NativeSpatialIndex.Available : _native != null;
+		if (_neighborIndex == null || (_neighborIndex is NativeSpatialIndex) != useNative)
+		{
+			_neighborIndex = useNative ? NativeSpatialIndex.Create(radius, count) : null;
+			_neighborIndex ??= new SpatialHash(radius, count);
+		}
+		else
+		{
+			_neighborIndex.Clear();
+			if (_neighborIndex.CellSize != radius)
+			{
+				_neighborIndex.SetCellSize(radius);
+			}
+			if (_neighborIndex.MaxResults < count)
+			{
+				_neighborIndex.MaxResults = count;
+			}
+		}
+		return _neighborIndex;
 	}
 
 	private Vec2 Desired(int i, Vec2[] positions, Vec2 velocity, Vec2 target, byte mode,

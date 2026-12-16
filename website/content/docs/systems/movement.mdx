@@ -60,9 +60,16 @@ neighbour-heavy ones can move to C++ without changing the others.
 
 | Stage | Tier | Native port |
 |---|---|---|
-| Seek, Arrive | <Tier tone="csharp" /> | stays C# |
-| Separation, avoidance, crowd | <Tier tone="csharp" /> interim | M3-05 <Tier tone="cpp" /> |
-| Batch integration | <Tier tone="csharp" /> interim | M3-05 <Tier tone="cpp" /> |
+| Seek, Arrive | <Tier tone="csharp" /> | C# reference; the native batch runs them too |
+| Separation, avoidance, crowd | <Tier tone="csharp" /> reference | M3-05 <Tier tone="cpp" /> |
+| Batch integration | <Tier tone="csharp" /> | stays C# (unless M4-08 moves the tick) |
+
+<Status state="done" milestone="M3-05" /> The desired-velocity pipeline also runs in C++. Set
+`steering_backend` on the `MovementProfile`: **Auto** (the default) uses the native kernels when the
+`cohors_native` extension is loaded, **Managed** always uses the C# stages, and **Native** requires the
+extension. Both backends take the same packed batch and return the same desired velocities, within
+1e-4 units per second. The native batch crosses the language boundary in one call per batch.
+Integration stays in C#.
 
 Alignment, cohesion, formation steering, and flow following are candidates added only when a real
 scenario needs them. RVO/ORCA is evaluated on cost and visual quality, not applied to every unit.

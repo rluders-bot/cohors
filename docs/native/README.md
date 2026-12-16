@@ -1,7 +1,7 @@
 # Native code (C++ tier)
 
 The high tier of the framework (ADR-005, ADR-008): an engine-independent C++20 core and a thin Godot
-extension over it. Added in M2-08 as a scaffold; ports (M2-09, M2-10, M3-04, M5-02) fill it in.
+extension over it. Added in M2-08 as a scaffold; ports (M2-09, M2-10, M3-04, M3-05, M5-02) fill it in.
 
 ## Layout
 
@@ -58,6 +58,7 @@ ones listed in `godot/.godot/extension_list.cfg`.
 | `GridMap`, `Pathfinder` (A*, Dijkstra) | `CohorsGridPathfinder` (RefCounted): `set_grid(width, height, cost, blocked)`, `find_paths(queries, algorithm, diagonal_policy, max_expansions)` | `GridNavigationBackend` with `Implementation` Native or Auto (M2-09); see [navigation](../navigation.md#native-grid-search-m2-09) |
 | `build_flow_field` (`FlowField`) | `CohorsGridPathfinder.set_layout` / `build_flow_field`; `CohorsFlowField` (RefCounted): `sample_2d`, `sample_3d`, `get_dependencies`, `get_bytes` | the backend's flow sampling (M2-10); see [navigation](../navigation.md#native-flow-fields-m2-10) |
 | `SpatialHash` (C-10) | `CohorsSpatialHash` (RefCounted): `insert`, `update`, `upsert`, `remove`, `set_positions(ids, positions)`, `remove_many`, `query_radius`, `query_radius_batch(centers, radii, exclude_ids)`, `query_neighbors(ids, radius)` | `SpatialHashIndex` with `Implementation` Native or Auto, through `NativeSpatialIndex` (M3-04); see [spatial index](../spatial-index.md#backends-m3-04) |
+| `compute_desired_velocities` (`steering.hpp`: `Vec2`, `SteeringConfig`, `SteeringBatch`, the stages) | `CohorsSteering` (RefCounted): `configure(...)`, `compute_desired_velocities_2d`, `compute_desired_velocities_3d` | `MovementBackend` with `steering_backend` Native or Auto (M3-05); see [movement](../movement.md#native-steering-m3-05) |
 
 ## Calling it
 
