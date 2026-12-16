@@ -18,7 +18,7 @@ public sealed record CommandBatch(ulong Tick, SimCommand[] Commands);
 /// <code>
 /// cohors-command-log 1
 /// batch &lt;tick&gt; &lt;count&gt;
-/// &lt;kind&gt; &lt;idPacked&gt; &lt;xBits&gt; &lt;yBits&gt; &lt;radiusBits&gt;
+/// &lt;kind&gt; &lt;idPacked,idPacked,...&gt; &lt;xBits&gt; &lt;yBits&gt; &lt;radiusBits&gt;
 /// </code>
 /// </summary>
 public sealed class CommandLog

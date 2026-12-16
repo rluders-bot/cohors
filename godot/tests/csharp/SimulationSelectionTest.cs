@@ -222,4 +222,44 @@ public class SimulationSelectionTest
 		world.QueryRect(moved - new Vec2(0.01f, 0.01f), moved + new Vec2(0.01f, 0.01f), near, out _);
 		AssertThat(near.Contains(selected[0])).IsTrue();
 	}
+
+	[TestCase]
+	public void TheQueryCapAppliesToRectangleMembersNotCoveringCircleCandidates()
+	{
+		var world = new SimulationWorld(new SimulationConfig { MaxQueryResults = 1, Steering = SteeringConfig.Default with { SeparationWeight = 0f } });
+		var ids = world.CreateUnits(new[] { new Vec2(0f, 2f), new Vec2(9f, 0f) });
+		var found = new List<EntityId>();
+		var complete = world.QueryRect(new Vec2(-10f, -1f), new Vec2(10f, 1f), found, out var total);
+		AssertThat(complete).IsTrue();
+		AssertThat(total).IsEqual(1);
+		AssertThat(found.Count).IsEqual(1);
+		AssertThat(found[0]).IsEqual(ids[1]);
+	}
+
+	[TestCase]
+	public void ARectangleHoldingMoreUnitsThanTheCapReturnsTheNearestAndReportsTruncation()
+	{
+		var world = new SimulationWorld(new SimulationConfig { MaxQueryResults = 2, Steering = SteeringConfig.Default with { SeparationWeight = 0f } });
+		var ids = world.CreateUnits(new[] { new Vec2(5f, 0f), new Vec2(1f, 0f), new Vec2(-3f, 0f) });
+		var found = new List<EntityId>();
+		var complete = world.QueryRect(new Vec2(-10f, -1f), new Vec2(10f, 1f), found, out var total);
+		AssertThat(complete).IsFalse();
+		AssertThat(total).IsEqual(3);
+		AssertThat(found.Count).IsEqual(2);
+		AssertThat(found[0]).IsEqual(ids[1]);
+	}
+
+	[TestCase]
+	public void CreatingUnitsPastTheLastEntityIndexIsRejectedWholesale()
+	{
+		var world = NewWorld(EntityId.MaxIndex - 1);
+		var threw = false;
+		try { world.CreateUnits(new[] { new Vec2(0f, 0f), new Vec2(1f, 0f), new Vec2(2f, 0f) }); }
+		catch (InvalidOperationException) { threw = true; }
+		AssertThat(threw).IsTrue();
+		AssertThat(world.UnitCount).IsEqual(0);
+		var ok = world.CreateUnits(new[] { new Vec2(0f, 0f), new Vec2(1f, 0f) });
+		AssertThat(world.Contains(ok[1])).IsTrue();
+		AssertThat(ok[1].Index).IsEqual(EntityId.MaxIndex);
+	}
 }

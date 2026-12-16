@@ -189,6 +189,8 @@ func dispatch() -> void:
 	var sim_ids := PackedInt64Array()
 	var sim_offsets := PackedInt32Array([0])
 	var sim_targets := PackedVector2Array()
+	# One boundary call for every recipient of the queue, not one per command.
+	world.prefetch(queue.pending_recipients())
 	for command in queue.drain_valid(validator, world, _on_rejected):
 		_emit_issued(command)
 		var target: Variant = command.target_position if command.type == Command.MOVE else world.resolve(command.target_id)
@@ -198,7 +200,12 @@ func dispatch() -> void:
 		var row_start := sim_ids.size()
 		for id in command.recipients:
 			# Recorded IDs only; a recipient that died or changed team since validation is skipped.
-			if not validator.recipient_problem(command, id, world).is_empty():
+			var problem := validator.recipient_problem(command, id, world)
+			if problem == CommandValidator.REASON_RECIPIENT_MISSING and command.type == Command.MOVE and world.has_simulation():
+				# Stale since validation (or dropped by it): the world rejects and counts it alone.
+				sim_ids.append(id)
+				continue
+			if not problem.is_empty():
 				continue
 			var recipient := world.resolve(id)
 			if recipient == null:

@@ -65,6 +65,16 @@ func clear() -> void:
 	_entries.clear()
 
 
+## Every recipient ID of the queued commands, in queue order (duplicates kept), so a caller can
+## prefetch them from the simulation in one call before drain_valid().
+func pending_recipients() -> Array[int]:
+	var ids: Array[int] = []
+	for entry in _entries:
+		for command: Command in entry:
+			ids.append_array(command.recipients)
+	return ids
+
+
 ## Removes every queued command in order and returns those the validator accepts. Each rejected
 ## command is passed to `on_rejected(command, reason)` when given. A batch is validated per command.
 func drain_valid(validator: CommandValidator, world: EntityRegistryView, on_rejected := Callable()) -> Array[Command]:

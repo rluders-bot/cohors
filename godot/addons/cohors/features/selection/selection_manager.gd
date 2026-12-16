@@ -26,6 +26,12 @@ const CLICK_DISTANCE_THRESHOLD : float = 16.0
 @export var selection_events: EventChannel
 ## The simulation whose units can be selected by ID; optional (M4-06).
 @export var simulation: SimulationFacade
+## Where simulated units are drawn (M4-04): when set, the 3D box test projects each unit's presentation
+## position, height included, instead of its ground-plane position. Optional.
+var presentation: PresentationSnapshot
+## Tallest height above `ground_height` a presentation position can have; the box query also covers the
+## ground area the box sees at that height. Only used with `presentation` in 3D.
+@export_range(0.0, 100.0, 0.1, "or_greater") var max_presentation_height: float = 0.0
 ## Pick radius around the ground point under a click, in simulation units, for simulated units.
 @export_range(0.05, 50.0, 0.05, "or_greater") var click_radius: float = 1.0
 @export var team: int = 0:
@@ -194,25 +200,41 @@ func _sim_ids_in_rect(picking: RefCounted, rect: Rect2) -> Array[int]:
 	if simulation == null:
 		return ids
 	# The box on the ground: the bounds of its four corners (corners that miss the ground are skipped).
+	# With presentation heights, the same corners at the tallest height widen the candidate area.
+	var is_3d: bool = picking.get_dimension() == SpatialDimension.DIM_3D
+	var ground_height: float = picking.get("ground_height") if picking.get("ground_height") != null else 0.0
+	var heights: Array[float] = [ground_height]
+	if is_3d and presentation != null and max_presentation_height > 0.0:
+		heights.append(ground_height + max_presentation_height)
 	var bounds := Rect2()
 	var have_bounds := false
-	for corner in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
-		var ground: Variant = picking.screen_to_world(corner)
-		if ground == null:
-			continue
-		var point := _to_plane(ground)
-		bounds = Rect2(point, Vector2.ZERO) if not have_bounds else bounds.expand(point)
-		have_bounds = true
+	for height in heights:
+		if is_3d:
+			picking.set("ground_height", height)
+		for corner in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]:
+			var ground: Variant = picking.screen_to_world(corner)
+			if ground == null:
+				continue
+			var point := _to_plane(ground)
+			bounds = Rect2(point, Vector2.ZERO) if not have_bounds else bounds.expand(point)
+			have_bounds = true
+	if is_3d:
+		picking.set("ground_height", ground_height)
 	if not have_bounds:
 		return ids
 	var candidates := simulation.query_rect(bounds)
 	if simulation.was_last_query_truncated():
 		push_warning("SelectionManager: the box holds more simulated units than the query cap; selecting the nearest to its centre")
-	var ground_height: float = picking.get("ground_height") if picking.get("ground_height") != null else 0.0
-	var is_3d: bool = picking.get_dimension() == SpatialDimension.DIM_3D
-	for id in candidates:
-		var plane := simulation.get_position(id)
-		var world: Variant = Vector3(plane.x, ground_height, plane.y) if is_3d else plane
+	# One boundary call for every candidate position.
+	var planes := simulation.get_positions(candidates)
+	for i in candidates.size():
+		var id := candidates[i]
+		var plane := planes[i]
+		var world: Variant = plane
+		if is_3d:
+			world = Vector3(plane.x, ground_height, plane.y)
+			if presentation != null and presentation.has_entity(id):
+				world = presentation.position_of(id)
 		if rect.has_point(picking.world_to_screen(world)):
 			ids.append(id)
 	return ids

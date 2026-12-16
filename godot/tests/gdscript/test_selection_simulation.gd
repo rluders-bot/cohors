@@ -188,20 +188,34 @@ func test_a_stale_recipient_does_not_affect_the_rest_of_the_batch() -> void:
 	var ids := sim.create_units(PackedVector2Array([Vector2(10, 10), Vector2(10, 20), Vector2(10, 30)]))
 	var stale := EntityId.pack(EntityId.index_of(ids[1]), EntityId.generation_of(ids[1]) + 1)
 	var order: Array[int] = [ids[0], stale, ids[2]]
-	# The validator refuses the whole order up front (recipient_missing) ...
+	# A stale recipient is dropped on its own: the order is issued and the world counts the stale ID.
 	var command := Command.create(Command.MOVE, 0, order, EntityId.INVALID, Vector3(90, 0, 10))
+	assert_str(commands.validator.validate(command, commands._view())).is_empty()
 	commands.enqueue(command)
 	commands.dispatch()
-	assert_int(_count(order_log, GameEvents.ORDER_FAILED)).is_equal(1)
-	assert_int(commands.sim_batch_count).is_equal(0)
-	# ... and an ID that goes stale after validation is dropped by the world alone.
-	sim.submit_move_orders(PackedInt64Array([ids[0], stale, ids[2]]), PackedInt32Array([0, 3]), PackedVector2Array([Vector2(90, 10)]))
+	assert_int(_count(order_log, GameEvents.ORDER_FAILED)).is_equal(0)
+	assert_int(_count(order_log, GameEvents.ORDER_ISSUED)).is_equal(1)
+	assert_int(commands.sim_batch_count).is_equal(1)
 	for i in 30:
 		sim.step_once()
 	assert_int(sim.get_rejected_commands()).is_equal(1)
 	assert_bool(sim.get_position(ids[0]).x > 11.0).is_true()
 	assert_bool(sim.get_position(ids[2]).x > 11.0).is_true()
 	assert_float(sim.get_position(ids[1]).x).is_equal(10.0)
+	# An order whose recipients are all stale is still refused.
+	var all_stale := Command.create(Command.MOVE, 0, [stale] as Array[int], EntityId.INVALID, Vector3(90, 0, 10))
+	assert_str(commands.validator.validate(all_stale, commands._view())).is_equal(CommandValidator.REASON_RECIPIENT_MISSING)
+
+
+func test_simulated_units_refuse_attack_and_follow() -> void:
+	var ids := sim.create_units(PackedVector2Array([Vector2(10, 10)]))
+	var friend := _recipient(Vector3(20, 0, 20))
+	var enemy := _recipient(Vector3(30, 0, 30))
+	enemy.team = 1
+	var follow := Command.create(Command.FOLLOW, 0, [ids[0]] as Array[int], friend.entity_id)
+	var attack := Command.create(Command.ATTACK, 0, [ids[0]] as Array[int], enemy.entity_id)
+	assert_str(commands.validator.validate(follow, commands._view())).is_equal(CommandValidator.REASON_UNSUPPORTED_FOR_SIMULATED)
+	assert_str(commands.validator.validate(attack, commands._view())).is_equal(CommandValidator.REASON_UNSUPPORTED_FOR_SIMULATED)
 
 
 func test_malformed_batches_submit_nothing() -> void:

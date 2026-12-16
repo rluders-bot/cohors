@@ -16,6 +16,11 @@ func _init(registry: EntityRegistry, simulation: SimulationFacade = null) -> voi
 	_simulation = simulation
 
 
+## True when a simulation is attached to this view.
+func has_simulation() -> bool:
+	return _simulation != null
+
+
 ## True for a live Node entity or a live simulated unit.
 func contains(id: int) -> bool:
 	return (_registry != null and _registry.contains(id)) or is_simulated(id)
@@ -40,6 +45,8 @@ func prefetch(ids: Array[int]) -> void:
 		if not _simulated.has(id) and not (_registry != null and _registry.contains(id)):
 			unknown.append(id)
 			_simulated[id] = false
+	if unknown.is_empty():
+		return
 	for id in _simulation.filter_live(unknown):
 		_simulated[id] = true
 

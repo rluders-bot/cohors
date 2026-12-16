@@ -50,6 +50,7 @@ public sealed class SimulationWorld
 	private float[] _spatialXs = new float[16];
 	private float[] _spatialYs = new float[16];
 	private readonly long[] _queryBuffer;
+	private long[] _rectBuffer = new long[16];
 	private List<SimCommand> _pending = new();
 	private List<SimCommand> _applying = new();
 	private Unit[] _units = new Unit[16];
@@ -153,6 +154,11 @@ public sealed class SimulationWorld
 		if (_stepping)
 		{
 			throw new InvalidOperationException("units cannot be created during a step");
+		}
+		// The last usable index is EntityId.MaxIndex (InvalidIndex is reserved): reject the whole batch up front.
+		if ((ulong)_firstIndex + (ulong)UnitCount + (ulong)positions.Length - 1UL > EntityId.MaxIndex && positions.Length > 0)
+		{
+			throw new InvalidOperationException("the entity ID range is exhausted");
 		}
 		var created = new EntityId[positions.Length];
 		Reserve(UnitCount + positions.Length);
@@ -263,10 +269,28 @@ public sealed class SimulationWorld
 		var hy = (max.Y - min.Y) * 0.5f;
 		// A circle that covers the rectangle, then an exact rectangle test on each candidate.
 		var radius = MathF.Sqrt(hx * hx + hy * hy) * 1.0001f + 1e-3f;
-		var candidates = _spatial.QueryRadius(cx, cy, radius, 0, _queryBuffer, out var written);
+		// The cap applies to the rectangle's own members, not to the covering circle's candidates: lift the
+		// index cap for this one query, filter, then truncate the nearest-first matches.
+		var all = Math.Max(UnitCount, 1);
+		if (_rectBuffer.Length < all)
+		{
+			_rectBuffer = new long[Math.Max(all, _rectBuffer.Length * 2)];
+		}
+		var indexCap = _spatial.MaxResults;
+		_spatial.MaxResults = all;
+		int written;
+		try
+		{
+			_spatial.QueryRadius(cx, cy, radius, 0, _rectBuffer, out written);
+		}
+		finally
+		{
+			_spatial.MaxResults = indexCap;
+		}
+		var matches = 0;
 		for (var i = 0; i < written; i++)
 		{
-			var id = EntityId.FromGodot(_queryBuffer[i]);
+			var id = EntityId.FromGodot(_rectBuffer[i]);
 			if (!TrySlot(id, out var slot))
 			{
 				continue;
@@ -274,11 +298,15 @@ public sealed class SimulationWorld
 			var p = _units[slot].Position;
 			if (p.X >= min.X && p.X <= max.X && p.Y >= min.Y && p.Y <= max.Y)
 			{
-				found.Add(id);
+				matches++;
+				if (found.Count < indexCap)
+				{
+					found.Add(id);
+				}
 			}
 		}
-		total = found.Count;
-		return candidates <= written;
+		total = matches;
+		return matches <= indexCap;
 	}
 
 	/// <summary>Result cap of a spatial query: the world can hold no more units than this in one selection query.</summary>

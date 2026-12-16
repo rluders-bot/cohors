@@ -12,6 +12,8 @@ const REASON_RECIPIENT_NOT_OWNED := "recipient_not_owned"
 const REASON_TARGET_MISSING := "target_missing"
 const REASON_TARGET_KIND := "invalid_target_kind"
 const REASON_OUT_OF_BOUNDS := "out_of_bounds"
+## A simulated unit received an order the simulation cannot execute yet (only MOVE; ATTACK and FOLLOW wait for M6).
+const REASON_UNSUPPORTED_FOR_SIMULATED := "unsupported_for_simulated"
 
 ## Playable area on the ground plane: (x, z) in 3D, (x, y) in 2D. An empty rect means unbounded.
 var map_bounds := Rect2()
@@ -25,10 +27,21 @@ func validate(command: Command, world: EntityRegistryView) -> String:
 	if command.recipients.is_empty():
 		return REASON_NO_RECIPIENTS
 	world.prefetch(command.recipients)
+	var first_problem := ""
+	var usable := 0
 	for id in command.recipients:
 		var problem := recipient_problem(command, id, world)
-		if not problem.is_empty():
+		if problem.is_empty():
+			usable += 1
+		elif problem == REASON_RECIPIENT_MISSING and world.has_simulation():
+			# With a simulation, a stale recipient is dropped on its own (the world counts it); the other
+			# recipients of a selection-wide order still get the order.
+			if first_problem.is_empty():
+				first_problem = problem
+		else:
 			return problem
+	if usable == 0:
+		return first_problem
 	match command.type:
 		Command.MOVE:
 			if command.target_id != EntityId.INVALID or not (command.target_position is Vector2 or command.target_position is Vector3):
@@ -50,7 +63,7 @@ func recipient_problem(command: Command, id: int, world: EntityRegistryView) -> 
 	var entity := world.resolve(id)
 	if entity == null and world.is_simulated(id):
 		# A simulated unit belongs to the issuing manager's team (it has no Node, so no `team` property).
-		return ""
+		return "" if command.type == Command.MOVE else REASON_UNSUPPORTED_FOR_SIMULATED
 	if entity == null:
 		return REASON_RECIPIENT_MISSING
 	if not "team" in entity or entity.team != command.team:
