@@ -116,7 +116,8 @@ the listed tasks · **External** waiting on something outside the repository (se
   p95 budget (8 ms) is missed** (12.5–18.3 ms on the build VM) by the per-unit GDScript layer, to be
   closed by M4-02/M4-04/M4-05; `NavigationAgent` is guarded out of the addon and demos. See
   `docs/performance/crowd/README.md`.
-- **Ready: M4-01** (`SimulationWorld`).
+- M4-01: the `SimulationWorld` facade (C-12): fixed 30 Hz step with an external capped accumulator, five timed
+  stages, a Node driver and a GDScript facade; see `docs/simulation.md`.
 - The addon and demo are still the GDScript prototype. It is replaced task by task with no
   compatibility layer (ADR-027).
 
@@ -224,7 +225,7 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 
 | # | Task | Issue | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **M4-01** Add the `SimulationWorld` facade with a fixed tick | #96 | M1-01, M1-09, M3-02, M2-07 | Ready |
+| 1 | **M4-01** Add the `SimulationWorld` facade with a fixed tick | #96 | M1-01, M1-09, M3-02, M2-07 | Done |
 | 2 | **M4-02** Add SoA entity storage and the ID allocator | #97 | M4-01, M1-02 | Done |
 | 3 | **M4-03** Add the double-buffered `SnapshotBuffer` with dirty IDs | #98 | M4-02 | Blocked |
 | 4 | **M4-07** Add determinism-friendly rules and replay tests | #102 | M4-01, M4-02 | Blocked |
