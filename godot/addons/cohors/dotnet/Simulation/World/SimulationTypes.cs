@@ -11,11 +11,14 @@ public enum SimCommandKind : byte
 	Move = 1,
 	/// <summary>Drop the current order and decelerate.</summary>
 	Stop = 2,
+	/// <summary>Walk to a random point within <see cref="SimCommand.Radius"/> of the target, drawn from the world RNG (M4-07).</summary>
+	Wander = 3,
 }
 
 /// <summary>One order for one unit. Targets are ground-plane world units (3D callers use x, z).</summary>
-public readonly record struct SimCommand(SimCommandKind Kind, EntityId Unit, Vec2 Target)
+public readonly record struct SimCommand(SimCommandKind Kind, EntityId Unit, Vec2 Target, float Radius = 0f)
 {
+	public static SimCommand Wander(EntityId unit, Vec2 center, float radius) => new(SimCommandKind.Wander, unit, center, radius);
 	public static SimCommand Move(EntityId unit, Vec2 target) => new(SimCommandKind.Move, unit, target);
 	public static SimCommand Stop(EntityId unit) => new(SimCommandKind.Stop, unit, Vec2.Zero);
 }
@@ -31,6 +34,8 @@ public sealed record SimulationConfig
 	public NavigationWorld? Navigation { get; init; }
 	/// <summary>Search budget for one path query; a query over budget leaves the unit without a path.</summary>
 	public int PathBudget { get; init; } = 20_000;
+	/// <summary>Seed of the world-owned RNG (M4-07). The same seed and command log reproduce the same run.</summary>
+	public ulong Seed { get; init; } = 1;
 }
 
 /// <summary>The pipeline stages, in execution order.</summary>
