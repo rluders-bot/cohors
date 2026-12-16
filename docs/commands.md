@@ -20,9 +20,13 @@ no `call_group` and no selection group.
 
 ## `CommandQueue`
 
-`enqueue`, `peek`, `size`, `clear`, and `drain_valid(validator, view, on_rejected)`. Commands leave in
-enqueue order. A full queue (`capacity`) refuses a command, and the manager reports it as
-`ORDER_FAILED` with reason `queue_full`.
+`enqueue`, `enqueue_batch`, `peek`, `size`, `command_count`, `clear`, and
+`drain_valid(validator, view, on_rejected)`. Commands leave in enqueue order. `capacity` limits
+entries: a single command is one entry, and a batch (`enqueue_batch`, the per-slot orders of one
+formation order) is one entry however many commands it holds, so a 1,000-unit group order fits in one
+place. Each command of a batch keeps its own `sequence` and is validated on its own. A full queue
+refuses a command or a whole batch, and the manager reports each refused command as `ORDER_FAILED`
+with reason `queue_full`.
 
 ## `CommandValidator`
 
@@ -48,6 +52,12 @@ Subclass it for game rules and call `super.validate()` first.
 - **Building:** a surface hit gives MOVE, another team's entity gives ATTACK, and an own entity gives
   FOLLOW. The recipients are the current selection, which the manager learns from `SELECTION_CHANGED`
   on `selection_events`.
+- **Formations:** with a `formation` layout, a MOVE for two or more units is split into one MOVE per
+  formation slot, each with exactly one recipient (`build_formation_commands`, M3-07; see
+  [formation.md](formation.md#formation-orders-through-the-command-queue)). They are queued as one
+  batch (`enqueue_batch`), so the group order takes one queue place. A layout that yields no slot
+  queues nothing and reports `ORDER_FAILED` (`no_formation_slots`, or the validator's reason).
+  `issue_at` returns every command it queued.
 - **Dispatch** (each frame while the queue is not empty):
   - accepted commands emit `ORDER_ISSUED` on `order_events`;
   - each recorded recipient that is still alive and owned gets

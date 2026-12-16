@@ -13,6 +13,8 @@ Controls (shared input actions from `project.godot`):
 - Pan: arrow keys (`ui_left/right/up/down`) or move the mouse to a screen edge.
 - Zoom: mouse wheel (`zoom_in`, `zoom_out`).
 - Select: left click or drag a box (`select`), in both sandboxes. Command: right click (`command`), 3D only.
+  With two or more units selected, a move order places them in a wedge (`FormationLayout`, M3-07)
+  with its tip on the clicked point, facing away from the group: one move order per unit.
 
 The camera stops at the ground's edges (camera limits = ground bounds), so edge scrolling is easy to
 test on a small map.

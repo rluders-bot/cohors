@@ -1,4 +1,4 @@
-[gd_scene load_steps=29 format=3 uid="uid://c4by2q2g1r3em"]
+[gd_scene load_steps=31 format=3 uid="uid://c4by2q2g1r3em"]
 
 [ext_resource type="Texture2D" uid="uid://cj6w0rv0tko5d" path="res://demo/common/assets/textures/green.png" id="1_0crr1"]
 [ext_resource type="Resource" path="res://demo/common/events/selection_events.tres" id="20_selev"]
@@ -19,10 +19,17 @@
 [ext_resource type="Script" uid="uid://j3lqut6ny3ou" path="res://addons/cohors/dotnet/Navigation/NavmeshBackend3D.cs" id="22_navbk"]
 [ext_resource type="Script" path="res://addons/cohors/features/movement/movement_system.gd" id="23_movsys"]
 [ext_resource type="Script" uid="uid://cwjtc4elgxa4k" path="res://addons/cohors/features/navigation/navigation_profile.gd" id="24_navprof"]
+[ext_resource type="Script" uid="uid://cbtin0gfvwnol" path="res://addons/cohors/features/formation/formation_layout.gd" id="12_formn"]
 
 [sub_resource type="Resource" id="Resource_navprof"]
 script = ExtResource("24_navprof")
 dimension = 3
+
+[sub_resource type="Resource" id="FormationLayout_wedge"]
+script = ExtResource("12_formn")
+kind = 2
+spacing = 2.5
+anchor = 1
 
 [sub_resource type="Environment" id="Environment_tavya"]
 sdfgi_enabled = true
@@ -126,6 +133,7 @@ selection_events = ExtResource("20_selev")
 
 [node name="CommandManager" type="Node" parent="RTSController"]
 script = ExtResource("4_lcg0b")
+formation = SubResource("FormationLayout_wedge")
 selection_events = ExtResource("20_selev")
 order_events = ExtResource("21_ordev")
 
