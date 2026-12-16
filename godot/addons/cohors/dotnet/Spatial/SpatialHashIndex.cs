@@ -5,8 +5,10 @@ using Godot;
 namespace RTSFramework.Spatial;
 
 /// <summary>
-/// GDScript facade over an <see cref="ISpatialIndex"/> backend (C-10, M3-03; <see cref="SpatialHash"/>
-/// by default, the C++ port in M3-04). Positions are simulation-plane
+/// GDScript facade over an <see cref="ISpatialIndex"/> backend (C-10, M3-03): the C++
+/// <see cref="NativeSpatialIndex"/> (M3-04) when the cohors_native extension is loaded, else the C#
+/// <see cref="SpatialHash"/>; <see cref="Implementation"/> selects one. Both give the same IDs in the same
+/// order. Positions are simulation-plane
 /// <c>Vector2</c>s (2D: x, y; 3D: x, z, as the spatial adapter's <c>get_sim_position</c>), IDs are packed
 /// <c>EntityId</c> ints. Bulk calls take and return packed arrays and cross the boundary once per batch
 /// (ADR-009).
@@ -19,16 +21,66 @@ namespace RTSFramework.Spatial;
 [GlobalClass]
 public partial class SpatialHashIndex : RefCounted
 {
-	private readonly ISpatialIndex _index;
+	private ISpatialIndex _index;
+	private SpatialIndexImplementation _implementation;
 	private int _lastTotal;
 
 	public SpatialHashIndex()
-		: this(new SpatialHash())
 	{
+		_index = (ISpatialIndex?)NativeSpatialIndex.Create() ?? new SpatialHash();
+		_implementation = SpatialIndexImplementation.Auto;
 	}
 
 	/// <summary>A facade over another backend, for C# callers and backend equivalence tests.</summary>
-	public SpatialHashIndex(ISpatialIndex backend) => _index = backend ?? throw new ArgumentNullException(nameof(backend));
+	public SpatialHashIndex(ISpatialIndex backend)
+	{
+		_index = backend ?? throw new ArgumentNullException(nameof(backend));
+		_implementation = backend is NativeSpatialIndex ? SpatialIndexImplementation.Native : SpatialIndexImplementation.Managed;
+	}
+
+	/// <summary>
+	/// Managed (C#), native (C++), or auto (native when the extension is loaded; the default). M3-04.
+	/// Switching backends keeps <see cref="CellSize"/> and <see cref="MaxResults"/> and works only while
+	/// the index is empty (set it before the first insert); otherwise, or when Native is asked for without
+	/// the extension, it pushes an error and changes nothing.
+	/// </summary>
+	[Export]
+	public SpatialIndexImplementation Implementation
+	{
+		get => _implementation;
+		set
+		{
+			var useNative = value switch
+			{
+				SpatialIndexImplementation.Native => true,
+				SpatialIndexImplementation.Managed => false,
+				_ => NativeSpatialIndex.Available,
+			};
+			if (useNative == _index is NativeSpatialIndex)
+			{
+				_implementation = value;
+				return;
+			}
+			if (_index.Count > 0)
+			{
+				GD.PushError($"SpatialHashIndex: set Implementation while the index is empty (it holds {_index.Count} IDs)");
+				return;
+			}
+			ISpatialIndex? backend = useNative
+				? NativeSpatialIndex.Create(_index.CellSize, _index.MaxResults)
+				: new SpatialHash(_index.CellSize, _index.MaxResults);
+			if (backend == null)
+			{
+				GD.PushError("SpatialHashIndex: Implementation is Native but the cohors_native extension is not loaded");
+				return;
+			}
+			_index = backend;
+			_implementation = value;
+		}
+	}
+
+	/// <summary>"native" or "managed": the backend queries run on.</summary>
+	public string get_implementation() => _index is NativeSpatialIndex ? "native" : "managed";
 
 	/// <summary>Cell edge in simulation units. Changing it rehashes every stored point.</summary>
 	[Export]
@@ -89,24 +141,22 @@ public partial class SpatialHashIndex : RefCounted
 			GD.PushError("SpatialHashIndex.set_positions: ids and positions must have the same length");
 			return -1;
 		}
-		var accepted = 0;
+		if (_index is NativeSpatialIndex native)
+		{
+			return native.SetPositions(ids, positions);
+		}
+		var xs = new float[ids.Length];
+		var ys = new float[ids.Length];
 		for (var i = 0; i < ids.Length; i++)
 		{
-			accepted += _index.Set(ids[i], positions[i].X, positions[i].Y) ? 1 : 0;
+			xs[i] = positions[i].X;
+			ys[i] = positions[i].Y;
 		}
-		return accepted;
+		return _index.SetPositions(ids, xs, ys);
 	}
 
 	/// <summary>Removes every listed ID; returns how many were stored.</summary>
-	public int remove_many(long[] ids)
-	{
-		var removed = 0;
-		foreach (var id in ids)
-		{
-			removed += _index.Remove(id) ? 1 : 0;
-		}
-		return removed;
-	}
+	public int remove_many(long[] ids) => _index.RemoveMany(ids);
 
 	/// <summary>IDs within <paramref name="radius"/> (inclusive), nearest first; exclude_id 0 excludes nothing.</summary>
 	public long[] query_radius(Vector2 center, float radius, long exclude_id)
@@ -133,6 +183,10 @@ public partial class SpatialHashIndex : RefCounted
 		{
 			return Error("exclude_ids must be empty or hold one per centre");
 		}
+		if (_index is NativeSpatialIndex native)
+		{
+			return native.QueryBatchPacked(centers, radii, exclude_ids);
+		}
 		var xs = new float[centers.Length];
 		var ys = new float[centers.Length];
 		for (var i = 0; i < centers.Length; i++)
@@ -144,7 +198,8 @@ public partial class SpatialHashIndex : RefCounted
 	}
 
 	/// <summary>Neighbours of stored IDs, each row excluding its own ID (the separation query).</summary>
-	public Godot.Collections.Dictionary query_neighbors(long[] ids, float radius) => Pack(_index.QueryNeighbors(ids, radius));
+	public Godot.Collections.Dictionary query_neighbors(long[] ids, float radius) =>
+		_index is NativeSpatialIndex native ? native.QueryNeighborsPacked(ids, radius) : Pack(_index.QueryNeighbors(ids, radius));
 
 	/// <summary>Approximate managed bytes held by the index (<see cref="ISpatialIndex.EstimatedBytes"/>).</summary>
 	public long get_memory_bytes() => _index.EstimatedBytes();
@@ -156,7 +211,14 @@ public partial class SpatialHashIndex : RefCounted
 		{ "cell_size", _index.CellSize },
 		{ "max_results", _index.MaxResults },
 		{ "memory_bytes", _index.EstimatedBytes() },
+		{ "implementation", get_implementation() },
 	};
+
+	/// <summary>
+	/// Calls the native backend has made across the C#/C++ boundary (0 for managed); reading it does not
+	/// cross. Each batch method adds one, whatever the batch size; <see cref="get_stats"/> adds three.
+	/// </summary>
+	public long get_boundary_calls() => _index is NativeSpatialIndex native ? native.BoundaryCalls : 0;
 
 	private static Godot.Collections.Dictionary Pack(SpatialBatchResult result) => new()
 	{

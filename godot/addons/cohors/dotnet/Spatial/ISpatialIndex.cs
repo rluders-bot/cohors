@@ -6,7 +6,8 @@ using System;
 /// ISpatialIndex (C-10, M3-03): neighbour queries over simulation-plane points keyed by packed
 /// <c>EntityId</c> (C-01, the signed 64-bit Godot form). A simulation structure, never physics bodies.
 ///
-/// Observable contract, shared by every backend (C# now, C++ in M3-04):
+/// Observable contract, shared by every backend (the C# <see cref="SpatialHash"/> and the C++
+/// <see cref="NativeSpatialIndex"/>, M3-04):
 /// <list type="bullet">
 /// <item>An ID is stored at most once; inserting a stored ID fails, updating a missing one fails.</item>
 /// <item>A radius query returns every stored ID whose distance to the centre is &lt;= radius
@@ -58,6 +59,16 @@ public interface ISpatialIndex
 	bool Set(long id, float x, float y);
 
 	bool Remove(long id);
+
+	/// <summary>
+	/// Inserts or moves every ID (<see cref="Set"/> for each, in order) in one call, the per-tick update
+	/// form; a native backend crosses the language boundary once (ADR-009). Returns how many were
+	/// accepted. <paramref name="xs"/> and <paramref name="ys"/> must have the length of <paramref name="ids"/>.
+	/// </summary>
+	int SetPositions(ReadOnlySpan<long> ids, ReadOnlySpan<float> xs, ReadOnlySpan<float> ys);
+
+	/// <summary>Removes every listed ID in one call; returns how many were stored.</summary>
+	int RemoveMany(ReadOnlySpan<long> ids);
 
 	bool Contains(long id);
 

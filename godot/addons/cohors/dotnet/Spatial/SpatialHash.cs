@@ -122,6 +122,30 @@ public sealed class SpatialHash : ISpatialIndex
 		return true;
 	}
 
+	public int SetPositions(ReadOnlySpan<long> ids, ReadOnlySpan<float> xs, ReadOnlySpan<float> ys)
+	{
+		if (xs.Length != ids.Length || ys.Length != ids.Length)
+		{
+			throw new ArgumentException("xs and ys must hold one value per id");
+		}
+		var accepted = 0;
+		for (var i = 0; i < ids.Length; i++)
+		{
+			accepted += Set(ids[i], xs[i], ys[i]) ? 1 : 0;
+		}
+		return accepted;
+	}
+
+	public int RemoveMany(ReadOnlySpan<long> ids)
+	{
+		var removed = 0;
+		foreach (var id in ids)
+		{
+			removed += Remove(id) ? 1 : 0;
+		}
+		return removed;
+	}
+
 	public bool Contains(long id) => _slotById.ContainsKey(id);
 
 	public bool TryGetPosition(long id, out float x, out float y)
@@ -279,7 +303,7 @@ public sealed class SpatialHash : ISpatialIndex
 		offsets[q + 1] = written;
 	}
 
-	private static void ValidateBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds)
+	internal static void ValidateBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds)
 	{
 		if (ys.Length != xs.Length)
 		{
@@ -295,7 +319,7 @@ public sealed class SpatialHash : ISpatialIndex
 		}
 	}
 
-	private static void ValidateBuffers(int count, Span<int> offsets, Span<int> totals)
+	internal static void ValidateBuffers(int count, Span<int> offsets, Span<int> totals)
 	{
 		if (offsets.Length < count + 1 || totals.Length < count)
 		{
@@ -429,12 +453,12 @@ public sealed class SpatialHash : ISpatialIndex
 
 	private static long Key(long cx, long cy) => (cx << 32) | (uint)(int)cy;
 
-	private static bool ValidId(long id) => EntityId.FromGodot(id).IsValid;
+	internal static bool ValidId(long id) => EntityId.FromGodot(id).IsValid;
 
-	private static float ValidCellSize(float cellSize) =>
+	internal static float ValidCellSize(float cellSize) =>
 		float.IsFinite(cellSize) && cellSize > 0f ? cellSize : throw new ArgumentOutOfRangeException(nameof(cellSize), "cell size must be finite and > 0");
 
-	private static int ValidMaxResults(int maxResults) =>
+	internal static int ValidMaxResults(int maxResults) =>
 		maxResults >= 1 ? maxResults : throw new ArgumentOutOfRangeException(nameof(maxResults), "max results must be >= 1");
 
 	private readonly record struct Match(double DistanceSquared, long Id) : IComparable<Match>

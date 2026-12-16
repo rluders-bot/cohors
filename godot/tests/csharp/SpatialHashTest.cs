@@ -391,6 +391,29 @@ public class SpatialHashTest
 		AssertThrown(() => hash.QueryBatch(new[] { 0f, 1f }, new[] { 0f, 1f }, new[] { 1f, 2f, 3f }, Array.Empty<long>()))
 			.IsInstanceOf<ArgumentException>();
 		AssertThat(hash.EstimatedBytes()).IsGreater(0);
+		AssertThrown(() => hash.SetPositions(new[] { Id(1) }, Array.Empty<float>(), new[] { 0f })).IsInstanceOf<ArgumentException>();
+	}
+
+	/// <summary>M3-04: the batch update and removal forms equal the single-ID calls, in order.</summary>
+	[TestCase]
+	public void BatchSetAndRemoveMatchSingleCalls()
+	{
+		var batch = new SpatialHash(cellSize: 2f);
+		var single = new SpatialHash(cellSize: 2f);
+		long[] ids = { Id(1), Id(2), Id(1), 0, Id(3) };
+		float[] xs = { 0f, 1f, 5f, 0f, float.NaN };
+		float[] ys = { 0f, 1f, 5f, 0f, 0f };
+		var accepted = 0;
+		for (var i = 0; i < ids.Length; i++)
+		{
+			accepted += single.Set(ids[i], xs[i], ys[i]) ? 1 : 0;
+		}
+		AssertThat(batch.SetPositions(ids, xs, ys)).IsEqual(accepted).IsEqual(3);
+		AssertThat(batch.Count).IsEqual(2);
+		AssertThat(batch.QueryRadius(5f, 5f, 0f)).ContainsExactly(Id(1));
+		AssertThat(batch.RemoveMany(new[] { Id(1), Id(1), Id(9) })).IsEqual(1);
+		AssertThat(batch.Contains(Id(1))).IsFalse();
+		AssertThat(batch.Count).IsEqual(1);
 	}
 }
 
@@ -410,5 +433,48 @@ public class SpatialHashIndexBackendTest
 		facade.CellSize = 5f;
 		AssertThat(backend.CellSize).IsEqual(5f);
 		AssertThrown(() => new SpatialHashIndex(null!)).IsInstanceOf<ArgumentNullException>();
+		AssertThat(facade.Implementation).IsEqual(SpatialIndexImplementation.Managed);
+		AssertThat(facade.get_implementation()).IsEqual("managed");
 	}
+
+	/// <summary>M3-04: the managed backend stays selectable; the switch keeps the settings and needs an empty index.</summary>
+	[TestCase]
+	public void ImplementationSelectsTheBackend()
+	{
+		var facade = new SpatialHashIndex { Implementation = SpatialIndexImplementation.Managed, CellSize = 3f, MaxResults = 5 };
+		AssertThat(facade.Index).IsInstanceOf<SpatialHash>();
+		var native = NativeSpatialIndex.Create(3f, 5);
+		AssertThat(native != null).IsEqual(NativeSpatialIndex.Available);
+		if (native == null)
+		{
+			return;
+		}
+		facade.Implementation = SpatialIndexImplementation.Native;
+		AssertThat(facade.Index).IsInstanceOf<NativeSpatialIndex>();
+		AssertThat(facade.Index.CellSize).IsEqual(3f);
+		AssertThat(facade.Index.MaxResults).IsEqual(5);
+		long[] ids = { Id(1), Id(2), Id(3) };
+		AssertThat(facade.set_positions(ids, new[] { new Godot.Vector2(0, 0), new Godot.Vector2(1, 0), new Godot.Vector2(2, 0) })).IsEqual(3);
+		// The same buffer-form rows as the managed backend.
+		var managed = new SpatialHash(3f, 5);
+		managed.SetPositions(ids, new[] { 0f, 1f, 2f }, new[] { 0f, 0f, 0f });
+		var expectedIds = new long[15];
+		var expectedOffsets = new int[4];
+		var expectedTotals = new int[3];
+		var gotIds = new long[15];
+		var gotOffsets = new int[4];
+		var gotTotals = new int[3];
+		AssertThat(native.SetPositions(ids, new[] { 0f, 1f, 2f }, new[] { 0f, 0f, 0f })).IsEqual(3);
+		AssertThat(native.QueryNeighbors(ids, 1.5f, gotIds, gotOffsets, gotTotals))
+			.IsEqual(managed.QueryNeighbors(ids, 1.5f, expectedIds, expectedOffsets, expectedTotals));
+		AssertThat(gotIds).IsEqual(expectedIds);
+		AssertThat(gotOffsets).IsEqual(expectedOffsets);
+		AssertThat(gotTotals).IsEqual(expectedTotals);
+		AssertThrown(() => native.QueryNeighbors(ids, 1.5f, new long[1], gotOffsets, gotTotals)).IsInstanceOf<ArgumentException>();
+		// Switching back is refused while the index holds IDs.
+		facade.Implementation = SpatialIndexImplementation.Managed;
+		AssertThat(facade.Index).IsInstanceOf<NativeSpatialIndex>();
+	}
+
+	private static long Id(uint index) => new EntityId(index, 1).ToGodot();
 }
