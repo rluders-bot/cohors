@@ -187,11 +187,12 @@ func test_right_click_issues_one_validated_order() -> void:
 	_select([own.entity_id] as Array[int])
 	# Ground: one move.
 	var move := manager.issue_at(camera.unproject_position(Vector3(0, 0, 6)))
-	assert_str(move.type).is_equal(Command.MOVE)
+	assert_int(move.size()).is_equal(1)
+	assert_str(move[0].type).is_equal(Command.MOVE)
 	# Enemy: one attack.
 	var attack := manager.issue_at(camera.unproject_position(enemy.global_position + Vector3(0, 1, 0)))
-	assert_str(attack.type).is_equal(Command.ATTACK)
-	assert_int(attack.target_id).is_equal(enemy.entity_id)
+	assert_str(attack[0].type).is_equal(Command.ATTACK)
+	assert_int(attack[0].target_id).is_equal(enemy.entity_id)
 	# Nothing: an ORDER_FAILED instead of a silent no-op.
 	manager.issue_at(Vector2(2, 2))
 	assert_int(manager.pick_count).is_equal(3)
@@ -215,8 +216,9 @@ func test_3d_sandbox_moves_a_selected_unit_through_the_queue() -> void:
 	assert_array(command_manager.get_selection()).contains_exactly([soldier.entity_id])
 	var camera := scene.get_viewport().get_camera_3d()
 	var goal := soldier.global_position + Vector3(3, 0, 3)
-	var command := command_manager.issue_at(camera.unproject_position(goal))
-	assert_str(command.type).is_equal(Command.MOVE)
+	var commands := command_manager.issue_at(camera.unproject_position(goal))
+	assert_int(commands.size()).is_equal(1)
+	assert_str(commands[0].type).is_equal(Command.MOVE)
 	command_manager.dispatch()
 	# The demo Soldier's move state received the picked ground point.
 	var target: Vector3 = soldier.state_machine.states["move"].target_position

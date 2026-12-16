@@ -105,8 +105,10 @@ the listed tasks · **External** waiting on something outside the repository (se
   extension class, `NativeSpatialIndex`), selected by `SpatialHashIndex.Implementation` (auto,
   managed, native); equivalence tests against the C# backend on 120 generated cases, one boundary
   call per batch, and the `spatial_hash_backends` benchmark; see `docs/spatial-index.md`.
-- **Ready: M3-05** (native steering and avoidance), **M3-07** (group formation slots), and **M4-01**
-  (`SimulationWorld`).
+- M3-07: formation slot assignment (`FormationAssignment`, greedy by distance up to 64 units, a
+  sweep above), and `CommandManager.formation`: a group move becomes one MOVE per slot with one
+  recipient each, through the queue; the 3D sandbox orders a wedge. See `docs/formation.md`.
+- **Ready: M3-05** (native steering and avoidance) and **M4-01** (`SimulationWorld`).
 - The addon and demo are still the GDScript prototype. It is replaced task by task with no
   compatibility layer (ADR-027).
 
@@ -207,7 +209,7 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 | 5 | **M3-02** Integrate C# movement into `UnitEntity` | #89 | M3-01, M2-02, M1-03 | Done |
 | 6 | **M3-05** Add native steering and avoidance kernels | #92 | M3-01, M3-04, M2-10 | Ready |
 | 7 | **M3-08** Remove the duplicate movement path | #95 | M3-02 | Done |
-| 8 | **M3-07** Add group formation slot assignment | #94 | M3-06, M3-02, M1-09 | Ready |
+| 8 | **M3-07** Add group formation slot assignment | #94 | M3-06, M3-02, M1-09 | Done |
 | 9 | **M3-09** Add the 1,000-unit crowd stress demo for 2D and 3D | #122 | M3-05, M3-07, M3-08, M0.5-03 | Blocked |
 
 ### M4

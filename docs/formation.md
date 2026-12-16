@@ -1,14 +1,17 @@
-# Formation layouts (C-11)
+# Formation layouts and slot assignment (C-11)
 
 A `FormationLayout` is an authorable Resource that turns a unit count into a deterministic list of
-**local** slot offsets, for 2D and 3D. It holds no world positions: the slot assignment step (M3-07)
-rotates and translates the offsets around the clicked anchor and assigns units to them.
+**local** slot offsets, for 2D and 3D. It holds no world positions: the slot assignment step (M3-07,
+[below](#slot-assignment-m3-07)) rotates and translates the offsets around the clicked anchor and
+assigns units to them.
 
 | Piece | Where | Role |
 |---|---|---|
 | `FormationLayout` | `godot/addons/cohors/features/formation/formation_layout.gd` | GDScript Resource facade: exported values, `get_slots_2d/3d`, `get_warnings`, previews |
 | `FormationSlotGenerator` | `godot/addons/cohors/dotnet/Formation/FormationSlotGenerator.cs` | Godot face of the generator; reads the layout once and returns every slot in one call |
 | `FormationSlots` | `godot/addons/cohors/dotnet/Formation/FormationSlots.cs` | pure C# slot generation and validation, no engine types |
+| `FormationAssignment` (C#) | `godot/addons/cohors/dotnet/Formation/FormationAssignment.cs` | pure C# slot placement around an anchor and unit-to-slot assignment |
+| `FormationAssignment` (GDScript) | `godot/addons/cohors/features/formation/formation_assignment.gd` | resolves IDs to positions, skips dead ones, one C# call per group |
 
 ## Local frame and units
 
@@ -81,5 +84,75 @@ local forward), and `warnings`. The slots and warnings come from one C# call (`d
   that returns slots in a documented stable order with `spacing` centre-to-centre, add it to the
   `Generate` switch, and extend `FormationSlotsTest` with count, spacing, symmetry, and order tests.
 
-Tests: `godot/tests/csharp/FormationSlotsTest.cs` (generation and validation) and
-`godot/tests/gdscript/test_formation_layout.gd` (facade, 2D/3D, previews, save and load).
+## Slot assignment (M3-07)
+
+A group order is a planning step, not a movement loop: it turns the selected IDs into one world
+target per unit once, when the order is given, and the command queue carries the rest.
+
+```text
+selected IDs ─► FormationAssignment.plan(layout, ids, view, anchor, facing)
+                 ├─ resolve IDs; skip dead, stale, duplicate, and wrong-dimension ones (warning)
+                 ├─ C#: Generate(live count) ─► PlaceSlots(anchor, facing) ─► Assign(ids, positions)
+                 └─ { id: world target } in slot order
+             ─► CommandManager.build_formation_commands: one MOVE per slot, one recipient each
+             ─► CommandQueue ─► CommandValidator (per order) ─► dispatch to that one unit
+```
+
+- **Placement.** Local forward (-y) is turned to `facing` and right is the facing turned 90° clockwise
+  seen from above, so facing `(0, -1)` (or -Z in 3D) keeps the layout as authored. A zero or missing
+  facing faces from the group's centroid towards the anchor; if that is zero too, the layout's own
+  forward. The layout's `orientation_degrees` applies first, on top of it the facing.
+- **2D and 3D.** In 3D the anchor, facing, and unit positions are read on `(x, z)` and every target
+  takes the anchor's height, so 2D and 3D give the same relative layout. Keep the anchor on the
+  navigation surface (the picked point is); movement resolves the final approach.
+- **Assignment.** Greedy by distance: repeatedly take the closest free unit/slot pair. A unit already
+  standing on a slot keeps it; no slot gets two units.
+- **Determinism.** Units are ordered by ID after duplicates are dropped, so the result depends on the
+  set of units and their positions, never on selection order. Distance ties go to the lower slot,
+  then the lower ID.
+- **Counts.** Slots are generated for the number of live units, so every live unit gets a slot. Only
+  when the layout has fewer slots (`max_slots`, or a short `CUSTOM` list) are the farthest units left
+  out; `plan()` lists them in `unassigned` and warns.
+- **Dead and stale IDs** are skipped with a warning before assignment (`plan().skipped`), and the
+  queue revalidates every order at dispatch, so a unit that dies in between only loses its own order.
+
+### Cost and the greedy cutoff
+
+Greedy assignment sorts every unit/slot pair, O(n² log n). Groups above
+`FormationAssignment.GreedyLimit` (**64** units) use a sweep instead, O(n log n): units and slots are
+sorted front to back along the facing, cut into bands of about √n, each band sorted left to right,
+and paired in that order. It keeps the front units at the front, but it does not minimise travel.
+
+Measured on the 6-vCPU build VM, Debug build, random positions, grid layout, median of 9 runs:
+
+| Units | Greedy | Sweep |
+|---|---|---|
+| 16 | 0.02 ms | 0.01 ms |
+| 64 | 0.34 ms | 0.03 ms |
+| 128 | 1.5 ms | 0.07 ms |
+| 256 | 6.4 ms | 0.15 ms |
+| 1,024 | 108 ms | 0.73 ms |
+
+The cutoff keeps a group order inside the 5 % "commands, selection, and queues" share of a 60 Hz tick
+(about 0.8 ms; see `docs/planning/plan/10-performance-budgets.md`). Raise it only with a new
+measurement.
+
+## Formation orders through the command queue
+
+Set `formation` on the `CommandManager` (the 3D sandbox uses a front-anchored wedge). A MOVE for two
+or more selected units then becomes one MOVE per slot, each with exactly one recipient and
+`payload.formation_slot`; a five-unit wedge queues five commands, never a broadcast. Every command is
+validated on its own (a stale or foreign recipient only fails its own order) and emits its own
+`ORDER_ISSUED` or `ORDER_FAILED` (E-03). The recipient's `context` carries `formation_slot`. Code that
+builds orders itself calls `build_formation_commands(ids, layout, anchor, facing)` and enqueues them.
+If the layout yields no slot (it is invalid, or no selected unit is alive), the manager keeps the
+single group order, so the validator reports it instead of the click doing nothing.
+
+Out of scope here: turning the formation while it moves, collision-aware slot displacement (M3-05),
+and squads (M6).
+
+Tests: `godot/tests/csharp/FormationSlotsTest.cs` (generation and validation),
+`godot/tests/csharp/FormationAssignmentTest.cs` (placement, rotation, greedy and sweep assignment,
+occupied slots, duplicates, count mismatch, determinism, cost), `godot/tests/gdscript/test_formation_layout.gd`
+(facade, 2D/3D, previews, save and load), and `godot/tests/gdscript/test_formation_assignment.gd`
+(2D and 3D group orders through the queue, dead IDs, the 3D sandbox wedge).

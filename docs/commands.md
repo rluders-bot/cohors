@@ -48,6 +48,10 @@ Subclass it for game rules and call `super.validate()` first.
 - **Building:** a surface hit gives MOVE, another team's entity gives ATTACK, and an own entity gives
   FOLLOW. The recipients are the current selection, which the manager learns from `SELECTION_CHANGED`
   on `selection_events`.
+- **Formations:** with a `formation` layout, a MOVE for two or more units is split into one MOVE per
+  formation slot, each with exactly one recipient (`build_formation_commands`, M3-07; see
+  [formation.md](formation.md#formation-orders-through-the-command-queue)). `issue_at` returns every
+  command it queued.
 - **Dispatch** (each frame while the queue is not empty):
   - accepted commands emit `ORDER_ISSUED` on `order_events`;
   - each recorded recipient that is still alive and owned gets
