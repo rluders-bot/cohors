@@ -5,14 +5,18 @@ physics bodies or a scan over every unit. The index is a simulation structure: i
 `EntityId`s (C-01) at simulation-plane positions — the `Vector2` that the spatial adapter
 ([spatial.md](spatial.md)) returns, (x, y) in 2D and (x, z) in 3D.
 
-M3-03 adds the C# interim backend, a uniform spatial hash (ADR-007). The C++ port (M3-04) must give
-the same IDs in the same order. Steering does not use it yet; that comes in M3-05.
+The index is a uniform spatial hash (ADR-007) with two backends: the C# reference added in M3-03
+and its C++ port (M3-04), which gives the same IDs in the same order. Steering does not use it yet;
+that comes in M3-05.
 
 | File | What |
 |---|---|
 | [`dotnet/Spatial/ISpatialIndex.cs`](../godot/addons/cohors/dotnet/Spatial/ISpatialIndex.cs) | the contract, plus `SpatialBatchResult` |
-| [`dotnet/Spatial/SpatialHash.cs`](../godot/addons/cohors/dotnet/Spatial/SpatialHash.cs) | the uniform hash (pure C#, no Godot types) |
-| [`dotnet/Spatial/SpatialHashIndex.cs`](../godot/addons/cohors/dotnet/Spatial/SpatialHashIndex.cs) | `SpatialHashIndex`, the GDScript facade (`RefCounted`) over packed arrays |
+| [`dotnet/Spatial/SpatialHash.cs`](../godot/addons/cohors/dotnet/Spatial/SpatialHash.cs) | the C# uniform hash (pure C#, no Godot types): the reference and the fallback |
+| [`native/rts_core/…/spatial_hash.hpp`](../native/rts_core/include/rts_core/spatial_hash.hpp) | `rts_core::SpatialHash`, the C++ port (no Godot types) |
+| [`native/godot_extension/src/cohors_spatial_hash.hpp`](../native/godot_extension/src/cohors_spatial_hash.hpp) | `CohorsSpatialHash`, the extension class over it (packed arrays in and out) |
+| [`dotnet/Spatial/NativeSpatialIndex.cs`](../godot/addons/cohors/dotnet/Spatial/NativeSpatialIndex.cs) | `NativeSpatialIndex`, the `ISpatialIndex` over `CohorsSpatialHash`, and the `SpatialIndexImplementation` enum |
+| [`dotnet/Spatial/SpatialHashIndex.cs`](../godot/addons/cohors/dotnet/Spatial/SpatialHashIndex.cs) | `SpatialHashIndex`, the GDScript facade (`RefCounted`) over packed arrays; selects the backend |
 
 ## Contract
 
@@ -22,15 +26,16 @@ the same IDs in the same order. Steering does not use it yet; that comes in M3-0
 - **Radius query.** Every stored ID at distance ≤ radius (inclusive) from the centre is returned, and
   no other ID. A negative or NaN radius, or a non-finite centre, gives an empty result. The batch
   forms take an optional exclude ID per query, normally the querying unit itself.
-- **Order.** Results are sorted by squared distance, then by packed ID as an unsigned 64-bit value.
-  The order does not depend on insertion order, cell size, or hashing, so replays see the same
-  neighbours.
+- **Order (the deterministic ordering rule).** Results are sorted by squared distance (rule 1, in
+  `double`), then by packed ID as an unsigned 64-bit value. IDs are unique, so this is a total order:
+  it does not depend on insertion order, cell size, hashing, map iteration, or the backend, so replays
+  see the same neighbours. A capped query keeps the first `MaxResults` of that order.
 - **Batch.** `query_radius_batch` and `query_neighbors` resolve many queries in one call, and query
   *i* gives exactly what the single `query_radius` gives for the same arguments.
-- **Backend.** The facade `SpatialHashIndex` holds an `ISpatialIndex`, never the concrete hash; a
-  C# caller can pass another backend (the C++ port in M3-04) to its constructor, and `Index` returns
-  it. `QueryNeighbors`, `SetCellSize`, `CellCount`, and `EstimatedBytes` are on the interface, so the
-  facade needs nothing else.
+- **Backend.** The facade `SpatialHashIndex` holds an `ISpatialIndex`, never the concrete hash; it
+  picks one with `Implementation` (below), a C# caller can pass any backend to its constructor, and
+  `Index` returns it. `QueryNeighbors`, `SetPositions`, `RemoveMany`, `SetCellSize`, `CellCount`, and
+  `EstimatedBytes` are on the interface, so the facade needs nothing else.
 
 ### Normative rules
 
@@ -39,7 +44,10 @@ bit for bit on them. `x`, `y`, and `r` are the stored `float` values widened to 
 
 1. **Distances in double.** `dx = px - x` and `dy = py - y` are computed in `double` (exact for
    float inputs), and the test is `dx * dx + dy * dy <= r * r`, also in `double`. Results are
-   sorted by that `double` squared distance, then by unsigned packed ID.
+   sorted by that `double` squared distance, then by unsigned packed ID. Each multiply and the add
+   round separately: a fused multiply-add would round mirrored points differently and break ties,
+   so `rts_core` is built with `-ffp-contract=off` (`/fp:precise` on MSVC), and a core test of
+   mirrored points fails if contraction comes back.
 2. **Cell index in double.** A coordinate `v` falls in cell `floor(v / CellSize)`, with the division
    and `floor` in `double` (`CellSize` widened from `float`). A query visits the cells from
    `floor(lo / CellSize)` to `floor(hi / CellSize)`, and the same in `y`, where, in `double`,
@@ -84,9 +92,18 @@ returns `{"error": message}` and pushes an error. `set_positions` returns -1 whe
 
 The GDScript facade and the C# `QueryBatch`/`QueryNeighbors` forms that return a
 `SpatialBatchResult` allocate their rows on each call. For per-tick callers (M3-05 steering), the
-interface also has buffer forms that write into caller-owned `ids`, `offsets`, and `totals` spans and
-allocate nothing per call; an `ids` buffer of query count × `MaxResults` always fits, and a smaller one
-that runs out throws `ArgumentException`.
+interface also has buffer forms that write into caller-owned `ids`, `offsets`, and `totals` spans
+kept between ticks; an `ids` buffer of query count × `MaxResults` always fits, and a smaller one that
+runs out throws `ArgumentException`. An `ids` output that overlaps the input IDs (`excludeIds`, or the
+queried `ids` of `QueryNeighbors`) also throws `ArgumentException`, before anything is written. The
+C++ core instead copies an input that views its output buffer, so a reused `SpatialBatch` is safe.
+
+Caller buffers save the result arrays, not every allocation. The managed backend allocates nothing
+in steady state but grows its match scratch buffer the first time a query finds more matches than it
+holds; the native backend allocates the packed arrays that carry each call across the boundary.
+
+Offsets are 32-bit: a native batch whose kept IDs would pass `int32` max returns `{"error": ...}`
+(an `InvalidOperationException` from `NativeSpatialIndex`) instead of a negative offset.
 
 ```gdscript
 var index: RefCounted = load("res://addons/cohors/dotnet/Spatial/SpatialHashIndex.cs").new()
@@ -95,6 +112,45 @@ index.set("MaxResults", 16)
 index.set_positions(ids, positions)              # PackedInt64Array, PackedVector2Array
 var rows: Dictionary = index.query_neighbors(ids, 3.0)  # one call for every unit
 ```
+
+## Backends (M3-04)
+
+`SpatialHashIndex.Implementation` selects the backend, as `GridNavigationBackend.Implementation` does
+for path search (M2-09):
+
+| Value | Backend |
+|---|---|
+| `Auto` (0, default) | native when the `cohors_native` extension is loaded, else managed |
+| `Managed` (1) | the C# `SpatialHash`, always available |
+| `Native` (2) | the C++ `rts_core::SpatialHash` through `CohorsSpatialHash`; an error when the extension is not loaded |
+
+```gdscript
+var index: RefCounted = load("res://addons/cohors/dotnet/Spatial/SpatialHashIndex.cs").new()
+index.set("Implementation", 1)        # managed; set it before the first insert
+print(index.get_implementation())     # "managed" or "native"
+```
+
+- Switch while the index is empty: the facade keeps `CellSize` and `MaxResults` and creates the
+  other backend. With stored IDs, or `Native` without the extension, it pushes an error and changes
+  nothing. `get_stats()` reports `implementation`; `get_boundary_calls()` counts the native
+  backend's crossings (0 for managed).
+- Both backends apply the same contract and normative rules, so results do not depend on the choice;
+  only cost and `get_memory_bytes()` (each backend's own estimate) differ. The internal layouts
+  differ: the C++ side keeps its cells in a vector indexed through a key map and reuses emptied
+  cell lists.
+- **One boundary call per batch.** With the native backend, `set_positions`, `remove_many`,
+  `query_radius_batch`, and `query_neighbors` each cross the C#/C++ boundary once, with packed arrays,
+  whatever the batch size (ADR-009); `query_radius` and the single-ID calls cross once per call, so
+  per-tick code uses the batch forms. C# callers reach the same through `NativeSpatialIndex`
+  (`BoundaryCalls` counts the crossings).
+- **Equivalence.** `tests/gdscript/test_native_spatial_hash.gd` compares the two backends on 120
+  generated cases (uniform, lattice-snapped boundary points and ties, clustered, and far coordinates
+  that hit the clamped edge cells; moves, removals, re-insertions; radius 0, an infinite radius, and
+  excludes) with different cell sizes per backend, and requires identical `ids`, `offsets`, and
+  `totals`. It also checks a 1,000-agent neighbour batch for identity, repeatability, and one boundary
+  call. The Catch2 tests (`native/rts_core/tests/test_spatial_hash.cpp`) check the C++ core against
+  a brute-force reference on 150 random sets. The native cases skip when the extension is not built,
+  unless `COHORS_REQUIRE_NATIVE=1`.
 
 ## Cell size
 
@@ -116,9 +172,20 @@ scans the occupied cells instead.
 
 ## Memory
 
-`get_memory_bytes()` (and `memory_bytes` in `get_stats()`) estimates the managed bytes held by the
-index: slot arrays (28 bytes per slot), the ID and cell maps, the cell lists, and the query scratch
-buffer. It is about 78 bytes per unit at 2,000 units (155 KB).
+`get_memory_bytes()` (and `memory_bytes` in `get_stats()`) estimates the bytes held by the backend
+in use; each backend counts its own buffers.
+
+- **Managed:** slot arrays (28 bytes per slot), the ID and cell maps by retained capacity (28 bytes
+  per slot; a cleared map keeps its arrays), the live and pooled cell lists, the free stacks, and the
+  query scratch buffer. About 114 bytes per unit at 2,000 units (222 KB).
+- **Native:** the capacities of the slot arrays, the two open-addressing maps (16 bytes per entry,
+  kept at most half full), the cell lists (12 bytes per point, positions inline), and the scratch
+  buffer. About 113 bytes per unit at 2,000 units (220 KB); a new index holds nothing.
+
+Both are far inside the budget: the simulation-storage allowance is 25 % of the memory high-water
+budget (128 MB at 1k, 256 MB at 2k; [plan/10](planning/plan/10-performance-budgets.md)), and the
+index takes about 0.1 % of it. The memory columns below were re-measured after the managed estimate
+moved to retained capacity; the times did not change.
 
 ## Benchmark
 
@@ -134,13 +201,38 @@ Measured on the shared build VM (6 vCPUs, not the
 
 | Units | update batch | neighbour batch | index memory |
 |---:|---:|---:|---:|
-| 100 | 0.019 / 0.026 | 0.191 / 0.212 | 9 KB |
-| 500 | 0.051 / 0.065 | 0.958 / 1.005 | 40 KB |
-| 1,000 | 0.099 / 0.112 | 2.026 / 2.100 | 78 KB |
-| 2,000 | 0.197 / 0.211 | 4.280 / 4.413 | 155 KB |
-| 2,000 clustered (8 clusters) | — | 45.9 / 47.5 | 125 KB |
+| 100 | 0.019 / 0.026 | 0.191 / 0.212 | 12 KB |
+| 500 | 0.051 / 0.065 | 0.958 / 1.005 | 53 KB |
+| 1,000 | 0.099 / 0.112 | 2.026 / 2.100 | 108 KB |
+| 2,000 | 0.197 / 0.211 | 4.280 / 4.413 | 222 KB |
+| 2,000 clustered (8 clusters) | — | 45.9 / 47.5 | 186 KB |
 
 On its own, the 2,000-unit neighbour batch is above the movement share of the 2k tick budget (20 % of
 16.6 ms, about 3.3 ms; [plan/10](planning/plan/10-performance-budgets.md)). This is the C# interim
-tier; the C++ port (M3-04) is the planned answer. The clustered case shows the hash's weak spot (ADR-007): many units share a few
-cells. The comparison with a loose quadtree stays open for M3-04.
+tier; the C++ backend below is the answer. The clustered case shows the hash's weak spot (ADR-007):
+many units share a few cells. The comparison with a loose quadtree is still open; M3-04 ports the hash
+as it is.
+
+### Managed versus native (M3-04)
+
+`spatial_hash_backends` (local only; needs the extension) runs the same workload at 1,000 and 2,000
+units through both backends of `SpatialHashIndex`, on the same positions, and times three costs
+separately per backend: **build** (`clear`, then one `set_positions` batch that inserts every unit),
+**update** (every unit moves, then one `set_positions` batch), and **query** (one `query_neighbors`
+batch over every unit). Setup checks that both backends return identical rows (`identical` in the
+manifest). The times include the GDScript → C# → C++ calls and the packed-array copies, one boundary
+call per batch.
+
+Same VM and settings as above (seed 1, 3 runs × 300 frames after 120 warm-up frames), extension built
+with `tools/ci/build-native.sh` (CMake Release), p50 / p95 in ms:
+
+| Units | Backend | build | update | query | index memory |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | managed | 0.190 / 0.213 | 0.088 / 0.101 | 1.674 / 1.769 | 109 KB |
+| 1,000 | native | 0.097 / 0.112 | 0.053 / 0.066 | 0.457 / 0.492 | 94 KB |
+| 2,000 | managed | 0.377 / 0.411 | 0.176 / 0.194 | 3.597 / 4.442 | 224 KB |
+| 2,000 | native | 0.184 / 0.215 | 0.098 / 0.126 | 0.935 / 0.999 | 220 KB |
+
+The native query batch is about 3.7× faster at both sizes, and the 2,000-unit batch (p95 1.0 ms) now
+fits the movement share of the 2k tick budget (about 3.3 ms) with room left for steering (M3-05).
+Build is about 2× and update about 1.7× faster.

@@ -80,8 +80,14 @@ A **uniform spatial hash** buckets units by cell, so a query only checks nearby 
   </Boundary>
 </Diagram>
 
-<Status state="done" milestone="M3-03" /> The C# hash and its GDScript facade, `SpatialHashIndex`,
-are available; the C++ port (M3-04) will return the same results.
+<Status state="done" milestone="M3-04" /> The GDScript facade `SpatialHashIndex` runs on the C++
+hash when the `cohors_native` extension is loaded and on the C# hash otherwise (M3-03); both return
+the same IDs in the same order, checked by equivalence tests.
+
+- **Backend.** `Implementation` is `Auto` (0, the default: native when the extension is loaded),
+  `Managed` (1, always available), or `Native` (2). Set it before the first insert;
+  `get_implementation()` says which one runs. With the native backend, each batch call crosses into
+  C++ once, whatever its size.
 
 - **IDs and positions.** Packed `EntityId`s at simulation-plane `Vector2` positions: (x, y) in 2D,
   (x, z) in 3D. `insert`, `update`, `remove`, `clear`, and the batch `set_positions(ids, positions)`.
@@ -90,7 +96,7 @@ are available; the C++ port (M3-04) will return the same results.
   queries in one call and return `ids`, `offsets` (row *i* is `ids[offsets[i] .. offsets[i + 1])`),
   and `totals`.
 - **Inclusive and deterministic.** Every ID at distance ≤ radius is returned, ordered by distance and
-  then by ID, whatever the insertion order or cell size.
+  then by ID (as an unsigned 64-bit value), whatever the insertion order, cell size, or backend.
 - **Result cap.** `MaxResults` (default 32) keeps the nearest IDs; `totals` always reports every
   match, so a capped row is visible instead of silently dropping neighbours.
 - **Cell size.** `CellSize` (default 4) works best close to the usual query radius; changing it

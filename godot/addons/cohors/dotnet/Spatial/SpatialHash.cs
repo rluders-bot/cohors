@@ -122,6 +122,30 @@ public sealed class SpatialHash : ISpatialIndex
 		return true;
 	}
 
+	public int SetPositions(ReadOnlySpan<long> ids, ReadOnlySpan<float> xs, ReadOnlySpan<float> ys)
+	{
+		if (xs.Length != ids.Length || ys.Length != ids.Length)
+		{
+			throw new ArgumentException("xs and ys must hold one value per id");
+		}
+		var accepted = 0;
+		for (var i = 0; i < ids.Length; i++)
+		{
+			accepted += Set(ids[i], xs[i], ys[i]) ? 1 : 0;
+		}
+		return accepted;
+	}
+
+	public int RemoveMany(ReadOnlySpan<long> ids)
+	{
+		var removed = 0;
+		foreach (var id in ids)
+		{
+			removed += Remove(id) ? 1 : 0;
+		}
+		return removed;
+	}
+
 	public bool Contains(long id) => _slotById.ContainsKey(id);
 
 	public bool TryGetPosition(long id, out float x, out float y)
@@ -163,9 +187,12 @@ public sealed class SpatialHash : ISpatialIndex
 	/// <summary>Convenience form of <see cref="QueryRadius"/> that allocates its result.</summary>
 	public long[] QueryRadius(float x, float y, float radius, long excludeId = 0)
 	{
-		var output = new long[_maxResults];
-		QueryRadius(x, y, radius, excludeId, output, out var written);
-		return written == output.Length ? output : output[..written];
+		var output = new long[Math.Min(Collect(x, y, radius, excludeId), _maxResults)];
+		for (var i = 0; i < output.Length; i++)
+		{
+			output[i] = _scratch[i].Id;
+		}
+		return output;
 	}
 
 	public SpatialBatchResult QueryBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds)
@@ -192,7 +219,7 @@ public sealed class SpatialHash : ISpatialIndex
 	public int QueryBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds, Span<long> ids, Span<int> offsets, Span<int> totals)
 	{
 		ValidateBatch(xs, ys, radii, excludeIds);
-		ValidateBuffers(xs.Length, offsets, totals);
+		ValidateBuffers(xs.Length, excludeIds, ids, offsets, totals);
 		var written = 0;
 		for (var q = 0; q < xs.Length; q++)
 		{
@@ -227,7 +254,7 @@ public sealed class SpatialHash : ISpatialIndex
 
 	public int QueryNeighbors(ReadOnlySpan<long> ids, float radius, Span<long> output, Span<int> offsets, Span<int> totals)
 	{
-		ValidateBuffers(ids.Length, offsets, totals);
+		ValidateBuffers(ids.Length, ids, output, offsets, totals);
 		var written = 0;
 		for (var q = 0; q < ids.Length; q++)
 		{
@@ -237,24 +264,26 @@ public sealed class SpatialHash : ISpatialIndex
 	}
 
 	/// <summary>
-	/// Slot arrays, both maps, the cell lists, and the query scratch buffer; an estimate, not an exact
-	/// heap measurement.
+	/// Slot arrays, both maps, the cell lists, the free stacks, and the query scratch buffer, by retained
+	/// capacity (a cleared map keeps its arrays); an estimate, not an exact heap measurement.
 	/// </summary>
 	public long EstimatedBytes()
 	{
-		const int mapEntry = 24; // Dictionary<long, int|ref> entry plus bucket.
+		const int mapSlot = 28; // Dictionary<long, int|ref>: a 24-byte entry and a 4-byte bucket per slot.
+		const int listObject = 32;
 		long bytes = (long)_ids.Length * (sizeof(long) + sizeof(float) * 2 + sizeof(long) + sizeof(int));
-		bytes += (long)_slotById.Count * mapEntry;
-		bytes += (long)_cells.Count * (mapEntry + 32);
+		// EnsureCapacity(0) reports the current capacity without changing it.
+		bytes += (long)(_slotById.EnsureCapacity(0) + _cells.EnsureCapacity(0)) * mapSlot;
 		foreach (var list in _cells.Values)
 		{
-			bytes += (long)list.Capacity * sizeof(int);
+			bytes += listObject + (long)list.Capacity * sizeof(int);
 		}
 		foreach (var list in _spareLists)
 		{
-			bytes += 32 + (long)list.Capacity * sizeof(int);
+			bytes += listObject + (long)list.Capacity * sizeof(int);
 		}
-		bytes += (long)_freeSlots.Count * sizeof(int);
+		bytes += (long)_spareLists.EnsureCapacity(0) * IntPtr.Size;
+		bytes += (long)_freeSlots.EnsureCapacity(0) * sizeof(int);
 		bytes += (long)_scratch.Length * 16;
 		return bytes;
 	}
@@ -279,7 +308,7 @@ public sealed class SpatialHash : ISpatialIndex
 		offsets[q + 1] = written;
 	}
 
-	private static void ValidateBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds)
+	internal static void ValidateBatch(ReadOnlySpan<float> xs, ReadOnlySpan<float> ys, ReadOnlySpan<float> radii, ReadOnlySpan<long> excludeIds)
 	{
 		if (ys.Length != xs.Length)
 		{
@@ -295,11 +324,19 @@ public sealed class SpatialHash : ISpatialIndex
 		}
 	}
 
-	private static void ValidateBuffers(int count, Span<int> offsets, Span<int> totals)
+	/// <summary>
+	/// Checks the caller buffers of a buffer-form batch: sizes, and that the <paramref name="ids"/> output
+	/// does not overlap <paramref name="inputIds"/> (an earlier row would overwrite a later row's input).
+	/// </summary>
+	internal static void ValidateBuffers(int count, ReadOnlySpan<long> inputIds, Span<long> ids, Span<int> offsets, Span<int> totals)
 	{
 		if (offsets.Length < count + 1 || totals.Length < count)
 		{
 			throw new ArgumentException("offsets must hold query count + 1 entries and totals query count");
+		}
+		if (inputIds.Overlaps(ids))
+		{
+			throw new ArgumentException("the ids output must not overlap the input ids", nameof(ids));
 		}
 		offsets[0] = 0;
 	}
@@ -429,12 +466,12 @@ public sealed class SpatialHash : ISpatialIndex
 
 	private static long Key(long cx, long cy) => (cx << 32) | (uint)(int)cy;
 
-	private static bool ValidId(long id) => EntityId.FromGodot(id).IsValid;
+	internal static bool ValidId(long id) => EntityId.FromGodot(id).IsValid;
 
-	private static float ValidCellSize(float cellSize) =>
+	internal static float ValidCellSize(float cellSize) =>
 		float.IsFinite(cellSize) && cellSize > 0f ? cellSize : throw new ArgumentOutOfRangeException(nameof(cellSize), "cell size must be finite and > 0");
 
-	private static int ValidMaxResults(int maxResults) =>
+	internal static int ValidMaxResults(int maxResults) =>
 		maxResults >= 1 ? maxResults : throw new ArgumentOutOfRangeException(nameof(maxResults), "max results must be >= 1");
 
 	private readonly record struct Match(double DistanceSquared, long Id) : IComparable<Match>
