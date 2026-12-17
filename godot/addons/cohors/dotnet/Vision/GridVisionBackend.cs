@@ -274,6 +274,8 @@ public sealed class GridVisionBackend : IVisionBackend
 		while (true)
 		{
 			var e2 = 2 * err;
+			var px = x;
+			var py = y;
 			if (e2 >= dy)
 			{
 				err += dy;
@@ -283,6 +285,13 @@ public sealed class GridVisionBackend : IVisionBackend
 			{
 				err += dx;
 				y += sy;
+			}
+			// No corner cutting (matches pathfinding): a diagonal step is blocked when both
+			// orthogonal neighbours are blockers.
+			if (x != px && y != py
+				&& _blockers[py * _width + x] != 0 && _blockers[y * _width + px] != 0)
+			{
+				return false;
 			}
 			if (x == x1 && y == y1)
 			{

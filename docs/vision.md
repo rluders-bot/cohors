@@ -28,7 +28,9 @@ visibility; only blocked cells occlude. Per-unit Area3D shapes are not used.
 - **Line of sight.** The cells strictly between viewer cell and target cell on an integer Bresenham
   line must not be blockers. The line uses `err = dx + dy` (`dy` negated) and, per step, advances x
   when `2·err ≥ dy` and y when `2·err ≤ dx`; on a diagonal tie both advance. A blocker cell itself is
-  visible: you see the wall, not behind it.
+  visible: you see the wall, not behind it. **No corner cutting:** a diagonal step is blocked when
+  both orthogonal neighbours of the step are blockers (the same rule as pathfinding's
+  `NoCornerCutting`), so two diagonally touching walls are opaque; one blocker alone does not block.
 - **Facing cone.** `ConeAngle` is the full angle in radians; 0 (or ≥ 2π, or a zero facing vector)
   means no cone. A cell is inside when `dot(d, facing) ≥ |d|·cos(ConeAngle/2) − 1e-9` (edge
   inclusive), with `d` the cell offset from the viewer cell and `facing` normalised.

@@ -44,6 +44,32 @@ public class GridVisionBackendTest
 	}
 
 	[TestCase]
+	public void DiagonalWallDoesNotLeakVisionThroughCorner()
+	{
+		var (world, vision) = Setup();
+		world.SetBlocked(new CellCoord(13, 12), true);
+		world.SetBlocked(new CellCoord(12, 13), true);
+		vision.SyncBlockers(world);
+		Update(vision, Viewer(1, 0, 12, 12, 8f));
+		vision.Compute(1);
+		AssertThat(vision.IsVisible(0, new CellCoord(13, 12))).IsTrue();
+		AssertThat(vision.IsVisible(0, new CellCoord(12, 13))).IsTrue();
+		AssertThat(vision.IsVisible(0, new CellCoord(13, 13))).IsFalse();
+		AssertThat(vision.IsVisible(0, new CellCoord(14, 14))).IsFalse();
+	}
+
+	[TestCase]
+	public void SingleBlockerDiagonalStillAllowsSight()
+	{
+		var (world, vision) = Setup();
+		world.SetBlocked(new CellCoord(13, 12), true);
+		vision.SyncBlockers(world);
+		Update(vision, Viewer(1, 0, 12, 12, 8f));
+		vision.Compute(1);
+		AssertThat(vision.IsVisible(0, new CellCoord(13, 13))).IsTrue();
+	}
+
+	[TestCase]
 	public void WallBlocksCellsBehindItButIsItselfSeen()
 	{
 		var (world, vision) = Setup();
