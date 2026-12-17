@@ -1,13 +1,16 @@
 # Grid vision backend (C-15, M5-01)
 
 `IVisionBackend` computes, per team, which grid cells are visible now and which were ever seen
-(explored), and reports changes in batches (E-07). The C# `GridVisionBackend` is the interim tier;
-M5-02 ports it to C++ and must match the rules below exactly.
+(explored), and reports changes in batches (E-07). The C# `GridVisionBackend` is the reference and the
+fallback; the C++ port (M5-02, [below](#native-backend-m5-02)) matches the rules below exactly.
 
 | File | Role |
 |---|---|
 | [`dotnet/Vision/IVisionBackend.cs`](../godot/addons/cohors/dotnet/Vision/IVisionBackend.cs) | the contract, viewer/target types, and the E-07 event records |
 | [`dotnet/Vision/GridVisionBackend.cs`](../godot/addons/cohors/dotnet/Vision/GridVisionBackend.cs) | the C# implementation (no Godot types) |
+| [`native/rts_core/…/vision.hpp`](../native/rts_core/include/rts_core/vision.hpp) | `rts_core::VisionGrid`, the C++ port (no Godot types) |
+| [`native/godot_extension/src/cohors_vision.hpp`](../native/godot_extension/src/cohors_vision.hpp) | `CohorsVision`, the extension class over it (packed arrays in and out) |
+| [`dotnet/Vision/NativeVisionBackend.cs`](../godot/addons/cohors/dotnet/Vision/NativeVisionBackend.cs) | `NativeVisionBackend`, the `IVisionBackend` over `CohorsVision`, plus the `VisionImplementation` enum and the `VisionBackends.Create` switch |
 | [`dotnet/Vision/VisionBenchmark.cs`](../godot/addons/cohors/dotnet/Vision/VisionBenchmark.cs) | GDScript handle for the benchmark only |
 
 ## Geometry and state
@@ -46,7 +49,68 @@ tracked with `UpdateTargets` and are revealed when their cell is visible to a te
 pushed since the last call the batch is empty and no work is done. Events are returned, not raised;
 the GDScript signals arrive with M5-03.
 
+## Native backend (M5-02)
+
+`rts_core::VisionGrid` is a line-for-line port of `GridVisionBackend`: the same per-viewer
+Bresenham walk over a blocker bitmap, the same float/double types and operation order (the core is
+built with `-ffp-contract=off`), and the same diff. The C# class stays selectable; nothing about the
+rules changes between backends, so the equivalence tolerance is **zero**: visible cells, explored
+cells, and the E-07 batches are identical.
+
+### Backend switch
+
+```csharp
+var vision = VisionBackends.Create(VisionImplementation.Auto);   // Auto | Managed | Native
+```
+
+| Value | Backend |
+|---|---|
+| `Auto` (0) | native when the `cohors_native` extension is loaded, else managed |
+| `Managed` (1) | the C# `GridVisionBackend` (reference and fallback) |
+| `Native` (2) | `NativeVisionBackend` over `CohorsVision`; `InvalidOperationException` when the extension is not loaded |
+
+Both implement `IVisionBackend`. The Godot-facing `VisionManager` moves onto the backend in M5-03 and
+will read the same switch.
+
+### Boundary
+
+`UpdateViewers`, `UpdateTargets` and `Compute` each cross once per call, however many viewers or cells
+they carry (`NativeVisionBackend.BoundaryCalls` counts them). Viewers go in as parallel packed arrays
+(`ids`, `teams`, 7 floats each); `compute` returns the changes as compressed rows grouped by team
+(`cell_teams`, `revealed_cells`/`revealed_offsets`, `hidden_cells`/`hidden_offsets`,
+`newly_explored`, then the entity groups), which `NativeVisionBackend` rebuilds into the same
+`VisionBatch` records. `SyncBlockers` re-reads changed chunks in C# and sends the whole blocker bitmap
+in one call, only if a chunk changed.
+
+### Rounding rule at cell boundaries
+
+- A world position maps to a cell with `floor((p − origin) / cellSize)` evaluated in `float`. A point
+  exactly on a boundary belongs to the cell on its **positive** side (x = 0 with origin −4 and cell
+  size 2 is cell 2). A point outside the grid, or one whose index overflows, is out of bounds: a
+  viewer there sees nothing and a target there is never visible.
+- A cell is in range when its centre is within the radius: `dx² + dy² ≤ (Radius / CellSize)²`, in
+  `double`, so a cell exactly at the radius is **inside**.
+- Line-of-sight ties (a line passing exactly between two cells) follow the integer Bresenham rule
+  above: on a diagonal tie both axes step, so a blocker beside the diagonal does not occlude it; only
+  blockers on the stepped cells do.
+- The cone edge is inclusive with a `1e-9` tolerance, so a cell exactly on the edge is inside.
+
+### Memory
+
+`CohorsVision.get_memory_bytes()` sums the capacities of the blocker bitmap, two bytes-per-cell
+state bitmaps per team (visible/explored and the scratch grid), the viewer and target tables, and
+the per-team seen-target maps. A 256 × 256 grid with two teams is about 0.4 MB plus 16 bytes per
+tracked entity; the budget for the 1,000-viewer case is 4 MB (asserted in the test). Measured: 0.34 MB at 100
+viewers and 0.40 MB at 1,000.
+
 ## Tests and benchmark
+
+`tests/csharp/NativeVisionBackendTest.cs` runs the C# and C++ backends side by side on 120 generated
+maps (random walls, wall segments, 2 × 2 pillars, varied cell size and origin, viewers on centres,
+edges and corners, cones, entities, moves, removals and blocker edits) and checks cells and batches at
+every tick; it also covers the 1,000-viewer slice, the boundary calls, the rounding rule and the
+switch. `native/rts_core/tests/test_vision.cpp` (Catch2) tests the core rules directly. The native
+cases skip when the extension is not built, and fail with `COHORS_REQUIRE_NATIVE=1`.
 
 `tests/csharp/GridVisionBackendTest.cs` covers radius, wall occlusion, team separation, explored vs
 visible, batching, entities, the cone, and blocker sync. The `vision_grid` scenario
@@ -55,3 +119,19 @@ visible, batching, entities, the cone, and blocker sync. The `vision_grid` scena
 Local run on the shared 6-vCPU build VM (Godot 4.8 .NET, 60 measured frames, radius 8 cells, ~4 %
 walls): p50 step time 1.7 ms at 100 viewers, 6.2 ms at 500, and 11.7 ms at 1,000 (p95 13.1 ms), all
 within a 30 Hz tick. Indicative only; M5-02 compares the C++ port against these.
+
+### Managed versus native (M5-02)
+
+`vision_grid_backends` runs the same workload on both backends (same seed, walls, and movement),
+local run on the shared 6-vCPU build VM (Godot 4.8 .NET, native Release-config extension built with
+`cmake --build native/build`, 300 measured frames), p50 step time in ms (one batched viewer update plus
+one Compute, including the packing across the boundary):
+
+| Viewers | Managed | Native | Gain |
+|---:|---:|---:|---:|
+| 100 | 1.74 | 0.59 | 3.0× |
+| 500 | 6.13 | 2.02 | 3.0× |
+| 1,000 | 11.63 | 3.86 | 3.0× |
+
+The visible cells of both teams were identical at every count (`identical_visible_cells`). Indicative
+only; the shared VM adds noise.
