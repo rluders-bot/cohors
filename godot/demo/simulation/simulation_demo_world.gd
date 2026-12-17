@@ -18,7 +18,8 @@ extends Node
 ## - the camera is fixed.
 ##
 ## step() advances one fixed 30 Hz tick: the simulation step, then the snapshot write, each timed.
-## present() updates the MultiMesh once. With `auto_step`, _process does both from frame time.
+## present() updates the MultiMesh once. With `auto_step`, _process runs whole ticks from frame time (capped
+## catch-up) and presents once per frame at the accumulator's alpha.
 
 signal leg_completed(result: Dictionary)
 
@@ -39,13 +40,16 @@ const ARRIVED_SHARE := 0.9
 const CHECK_EVERY_TICKS := 30
 const LEG_TIME_LIMIT := 240.0
 const UNIT_RADIUS := 0.45
-const MAX_UNITS := 10000
+## Rows of the spawn block that fit the 128-cell grid (the last row, with jitter, stays below y = 128):
+## 84 rows x COLUMNS. A larger count would put starts and slots outside the map, where no path exists.
+const MAX_UNITS := 6720
 const TEAM_COUNT := 2
 const TICK_RATE := 30.0
+const MAX_CATCH_UP_STEPS := 5
 const STAGE_NAMES: Array[String] = ["commands", "navigation_intent", "steering", "movement", "post_step"]
 
 @export_enum("2D:2", "3D:3") var dimension := 2
-@export_range(1, 10000) var unit_count := 5000
+@export_range(1, 6720) var unit_count := 5000
 @export var seed := 1
 ## Step from frame time (the demo). Off, the caller drives step() and present() (tests, benchmarks).
 @export var auto_step := true
@@ -81,11 +85,24 @@ var _starts := PackedVector2Array()
 var _error := ""
 var _built := false
 var _tick_samples: Array = []
+var _accumulator := 0.0
 
 
-func _process(_delta: float) -> void:
-	if _built and auto_step and _error.is_empty():
-		present(sim.get_alpha())
+func _process(delta: float) -> void:
+	if not (_built and auto_step and _error.is_empty()):
+		return
+	# The demo steps itself: whole fixed ticks from frame time, each one written to the snapshot, so a frame
+	# that runs several ticks (catch-up) still leaves the last two consecutive states for interpolation.
+	_accumulator += delta
+	var interval := 1.0 / TICK_RATE
+	var steps := 0
+	while _accumulator >= interval and steps < MAX_CATCH_UP_STEPS and _error.is_empty():
+		step()
+		_accumulator -= interval
+		steps += 1
+	if steps == MAX_CATCH_UP_STEPS:
+		_accumulator = fmod(_accumulator, interval)
+	present(clampf(_accumulator / interval, 0.0, 1.0))
 
 
 ## Builds the simulation, the units, and the presentation, then orders the first leg. Returns "" or the
@@ -99,12 +116,11 @@ func build() -> String:
 		return "dimension must be 2 or 3 (is %d)" % dimension
 	_built = true
 	sim = SimulationFacade.new()
-	sim.driver.set(&"Paused", not auto_step)
+	# The world drives the steps itself (step()), in both modes, so the driver never steps from frame time.
+	sim.driver.set(&"Paused", true)
 	# The snapshot is indexed by the ID's slot, so the simulated IDs start at slot 0 (the driver's default
 	# keeps them clear of Node entity IDs; this demo has none, special units arrive with M5).
 	sim.driver.set(&"FirstIndex", 0)
-	if auto_step:
-		sim.driver.connect(&"Stepped", _on_stepped)
 	add_child(sim)
 	var profile := MovementProfile.new()
 	profile.max_speed = 4.0
@@ -147,7 +163,8 @@ func step() -> String:
 		first_step_usec = last_sim_usec
 	_read_stage_costs()
 	_publish()
-	_tick_samples.append(last_sim_usec + last_snapshot_usec)
+	if not auto_step:
+		_tick_samples.append(last_sim_usec + last_snapshot_usec)
 	leg_ticks += 1
 	total_ticks += 1
 	if leg_ticks % CHECK_EVERY_TICKS == 0:
@@ -251,17 +268,6 @@ func describe() -> Dictionary:
 		"node_count": node_count() if is_inside_tree() else 0,
 		"error": _error,
 	}
-
-
-## Self-stepping mode: the driver ran `steps` fixed steps from frame time; publish the result once.
-func _on_stepped(_tick: int, steps: int, _dropped: int) -> void:
-	var before := leg_ticks
-	total_ticks += steps
-	leg_ticks += steps
-	_read_stage_costs()
-	_publish()
-	if leg_ticks / CHECK_EVERY_TICKS != before / CHECK_EVERY_TICKS:
-		_check_leg()
 
 
 func _publish() -> void:

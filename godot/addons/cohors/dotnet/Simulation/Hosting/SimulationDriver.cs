@@ -78,7 +78,7 @@ public partial class SimulationDriver : Node
 	/// </summary>
 	public bool prepare_navigation(int widthCells, int heightCells, float cellSize, byte[] blocked)
 	{
-		if (widthCells < 1 || heightCells < 1 || cellSize <= 0f || blocked.Length != widthCells * heightCells)
+		if (widthCells < 1 || heightCells < 1 || cellSize <= 0f || blocked.Length != (long)widthCells * heightCells)
 		{
 			GD.PushError($"SimulationDriver.prepare_navigation: {blocked.Length} cells do not fit a {widthCells} x {heightCells} grid");
 			return false;

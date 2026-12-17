@@ -11,7 +11,7 @@ extends Node
 const SAMPLE_WINDOW := 120
 
 @export_enum("2D:2", "3D:3") var dimension := 2
-@export_range(1, 10000) var unit_count := 5000
+@export_range(1, 6720) var unit_count := 5000
 @export var seed := 1
 
 var world: SimulationDemoWorld
@@ -59,7 +59,7 @@ func _process(delta: float) -> void:
 		if i < world.last_stage_usec.size():
 			stages.append("%s %.2f" % [SimulationDemoWorld.STAGE_NAMES[i], world.last_stage_usec[i] / 1000.0])
 	var lines: PackedStringArray = [
-		"Simulation %dD: %d units, seed %d, kernels %s" % [dimension, unit_count, world.sim.get_unit_count() if world.is_built() else 0, world.get_kernel_backend() if world.is_built() else "-"],
+		"Simulation %dD: %d units, seed %d, kernels %s" % [dimension, world.sim.get_unit_count() if world.is_built() else unit_count, seed, world.get_kernel_backend() if world.is_built() else "-"],
 		"leg %d: %d/%d at their slot, %.1f s; %d legs done" % [world.leg, world.arrived, unit_count, world.leg_ticks / SimulationDemoWorld.TICK_RATE, world.legs.size()],
 		"tick %d: simulation %.2f ms, snapshot %.2f ms, presentation %.2f ms" % [world.total_ticks, world.last_sim_usec / 1000.0, world.last_snapshot_usec / 1000.0, world.last_present_usec / 1000.0],
 		"stages (ms): " + ", ".join(stages),

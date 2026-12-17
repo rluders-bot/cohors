@@ -84,7 +84,7 @@ The first measurement of the full M4 tick is in [tick-tier](../../performance/ti
 
 The 5,000-unit demo ([simulation-demo](../../performance/simulation-demo/README.md), shared build VM,
 headless, Debug C#, native kernels; not the reference hardware) measures tick p95 30.5 ms (2D) and 30.0 ms (3D)
-against 33.3 ms, p95/p50 1.29 and p99/p50 1.32, and an RSS peak of 228 MiB against 2 GB. The frame budget has no
+against 33.3 ms, p95/p50 1.29 and p99/p50 1.32, and an RSS peak of 228 MiB against 2 GB. These are two measured runs, not the three this page asks for, so they are preliminary. The frame budget has no
 verdict until a windowed run on the reference hardware. The steering stage is over its share (26 ms against
 6.7 ms), recorded with its next action in that report.
 

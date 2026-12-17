@@ -23,8 +23,11 @@ result: see [Runs the owner has to do](#runs-the-owner-has-to-do).
 - The C# assembly is the **Debug** build that `dotnet build` and the headless runner use. A Release build is
   faster by an unknown factor.
 - The C++ kernels (steering and A*) are the **debug-template** extension library, copied from another
-  checkout of upstream `main` into this worktree (it is git-ignored). The world reported `kernels: native`
-  in every manifest. A run with the extension missing uses the C# code and is much slower (see
+  checkout of upstream `main` into this worktree (it is git-ignored). That checkout's exact revision was not
+  recorded; the native sources are those of upstream `main` at `52dc762` (M4-08 follow-up, #192), the base of
+  this branch, which changes nothing under `godot/addons/cohors/native/`. Build: `scons target=template_debug`
+  (see [docs/native/README.md](../../native/README.md)). The world reported `kernels: native` in every manifest.
+  A rerun should rebuild the kernels from the commit under test. A run with the extension missing uses the C# code and is much slower (see
   [tick-tier](../tick-tier/README.md)).
 - Headless, `presentation_update` is the CPU side only (the C# pack and the buffer assignment); **GPU upload
   and draw are not measured**, and the frame series excludes them. The frame verdict needs a windowed run.
@@ -40,7 +43,7 @@ is fixed: a change to it invalidates earlier reports and must bump the version. 
 | Part | Value |
 |---|---|
 | Map | 256 × 128 grid of 1-unit cells; a 2-cell wall at x = 128–129 with one 17-cell gap (cells 56–72); the map edge is the only other wall |
-| Units | 5,000, simulated in the `SimulationWorld` (SoA storage); **no Node per unit**; two team colours |
+| Units | 5,000 (the map holds at most 6,720: 84 rows of 80), simulated in the `SimulationWorld` (SoA storage); **no Node per unit**; two team colours |
 | Spawn | a block of 80 columns × 63 rows on the left, 1.5 apart, with a seeded ±0.2 jitter (`--seed`) |
 | Orders | one batched group order per leg (`submit_move_orders`, one row per unit): unit k goes to slot k of the mirrored block on the right (odd legs) or back to its start (even legs) |
 | Leg end | 90 % of the units within 3 of their slot, or 240 simulated seconds (the leg is then recorded as timed out) |
@@ -60,6 +63,9 @@ the gap, and the tick cost peaks at about 29 ms around tick 800.
 - **Tick** is the simulation step plus the snapshot write (`drain_tick_samples`), so it compares with the tick
   budget and never includes rendering. **Frame** is the interval between engine frames: the only series that
   can include drawing. Frame and tick are never summed.
+- **Run count: this does not meet plan/10's rule of three measured runs.** The headline reports use 2 runs
+  (3,000 samples per series), because of the time on the shared VM; treat them as preliminary. The reference
+  hardware run (below) must use `--runs 3`.
 - 30 warm-up frames (the 3 s first step is in them) and 1,500 measured frames, 2 runs in one process
   (3,000 samples per series). The measured window is ticks 30 to 1,530 of a leg: it covers the choke at its
   worst, not a whole leg and not the return leg.
@@ -212,5 +218,6 @@ For this scenario:
   `snapshot_copy` is the write into the `SnapshotBuffer`, `presentation_update` is the MultiMesh update.
 - The `manifest` records the workload (`version`, map, orders), the kernels (`native` or `managed`), the legs,
   `instances`, `capacity`, `buffer_bytes`, `node_count` (does not grow with the units), `moved_units` (the
-  share that left the spawn block), `first_step_ms`, and whether the run was headless.
+  share of units away from their spawn slot when the run ended: a unit that came back counts as not moved,
+  so it checks the first leg, not the whole route), `first_step_ms`, and whether the run was headless.
 - A report whose manifest says `managed` was run without the extension: do not compare it with the budgets.

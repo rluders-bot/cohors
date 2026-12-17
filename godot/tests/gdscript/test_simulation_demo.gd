@@ -138,3 +138,12 @@ func test_the_scenarios_report_the_stages_separately() -> void:
 	var bad: Object = load("res://benchmarks/scenarios/simulation_demo_2d.gd").new()
 	assert_str(bad.configure({"unit_count": 0})).is_not_empty()
 	assert_str(bad.configure({"steering": "managed"})).is_not_empty()
+
+
+func test_the_largest_supported_count_keeps_every_start_and_slot_inside_the_map() -> void:
+	var last := SimulationDemoWorld.MAX_UNITS - 1
+	for origin in [SimulationDemoWorld.LEFT_ORIGIN, SimulationDemoWorld.RIGHT_ORIGIN]:
+		var point := SimulationDemoWorld.slot(last, origin)
+		assert_float(point.x).is_between(0.0, SimulationDemoWorld.WIDTH - 0.5)
+		assert_float(point.y).is_less(SimulationDemoWorld.HEIGHT - SimulationDemoWorld.SPAWN_JITTER)
+	assert_float(SimulationDemoWorld.slot(SimulationDemoWorld.MAX_UNITS, SimulationDemoWorld.LEFT_ORIGIN).y).is_greater_equal(SimulationDemoWorld.HEIGHT - SimulationDemoWorld.SPAWN_JITTER)
