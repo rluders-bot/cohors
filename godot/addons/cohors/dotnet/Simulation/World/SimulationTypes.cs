@@ -59,6 +59,29 @@ public sealed record SimulationConfig
 	/// per slot. A query that would return more reports it (see <see cref="SimulationWorld.QueryRect"/>).
 	/// </summary>
 	public int MaxQueryResults { get; init; } = 16_384;
+	/// <summary>
+	/// Optional batch steering kernel (the C++ one of M3-05, see <c>NativeSimulationKernels</c>). Null runs the C#
+	/// <see cref="SteeringPipeline"/>. It must give the results of that pipeline for the same <see cref="Steering"/>.
+	/// </summary>
+	public ISteeringKernel? SteeringKernel { get; init; }
+	/// <summary>Optional batch grid search kernel (the C++ pathfinder of M2-09). Null runs the C# <c>GridPathfinder</c>.</summary>
+	public IPathKernel? PathKernel { get; init; }
+}
+
+/// <summary>
+/// Batch desired-velocity kernel (M3-05 layout, simulation plane). Row <c>i</c> of the neighbour lists is
+/// <c>indices[offsets[i] .. offsets[i + 1])</c>, unit slots excluding <c>i</c>; <c>modes</c> are <see cref="TargetMode"/>.
+/// </summary>
+public interface ISteeringKernel
+{
+	void Compute(ReadOnlySpan<Vec2> positions, ReadOnlySpan<Vec2> velocities, ReadOnlySpan<Vec2> targets,
+		ReadOnlySpan<byte> modes, int[] offsets, ReadOnlySpan<int> indices, Span<Vec2> desired);
+}
+
+/// <summary>Batch grid search kernel: A*, no corner cutting, results in query order (M2-09).</summary>
+public interface IPathKernel
+{
+	GridPathResult[] FindMany(NavigationWorld world, ReadOnlySpan<(CellCoord Start, CellCoord Goal)> queries, int maxExpansions);
 }
 
 /// <summary>The pipeline stages, in execution order.</summary>

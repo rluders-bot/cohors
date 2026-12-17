@@ -4,6 +4,8 @@ extends RefCounted
 ## pipeline stages (commands, navigation_intent, steering, movement, post_step), the snapshot write, and
 ## the total, per unit count, in usec (`<stage>_nNNNNN`). The workload is SimulationTickBenchmark.cs:
 ## a walled 256 x 128 grid with one gap and a rotating 1/60 of the units re-ordered every tick. Local only.
+## The world uses the C++ steering and A* kernels when the extension is loaded; COHORS_TICK_BACKEND=managed
+## forces the C# code (the "before" figure of the M4-08 follow-up).
 
 const BENCHMARK := "res://addons/cohors/dotnet/Simulation/SimulationTickBenchmark.cs"
 const UNIT_COUNTS: Array[int] = [1000, 2000, 5000]
@@ -29,6 +31,7 @@ func get_unit_count() -> int:
 func setup(_root: Node, _seed: int) -> String:
 	for count in UNIT_COUNTS:
 		var world: RefCounted = load(BENCHMARK).new()
+		world.use_native = OS.get_environment("COHORS_TICK_BACKEND") != "managed"
 		if world.populate(count) != count:
 			return "simulation world rejected the %d-unit workload" % count
 		_worlds[count] = world
@@ -61,8 +64,11 @@ func _build_manifest() -> Dictionary:
 	var stats := {}
 	for count: int in _worlds:
 		stats["n%05d" % count] = _worlds[count].get_stats()
-	return {"unit_counts": UNIT_COUNTS, "stats": stats,
-		"note": "simulation only (grid A* navigation, C# steering, snapshot write); no presentation"}
+	var backends := {}
+	for count: int in _worlds:
+		backends["n%05d" % count] = _worlds[count].backend
+	return {"unit_counts": UNIT_COUNTS, "stats": stats, "backend": backends,
+		"note": "simulation only (grid A* navigation, steering, snapshot write); backend per count says native or managed; no presentation"}
 
 
 func teardown() -> void:
