@@ -1,46 +1,63 @@
 @tool
 extends BaseComponent
 class_name DamageableComponent
+## Node-entity facade over the C# damage model (C-16, M6-01). Every health rule (clamping, overkill,
+## death once, repair limits) lives in DamageModelBridge/DamageModel; this node only forwards calls
+## and publishes the results as signals and E-04 events.
 
-## Emitted when damage is applied.
+## Emitted when damage is applied (shim for one milestone; prefer `event_channel`).
 signal on_damage(damage: int)
-## Emitted when health reaches 0.
+## Emitted once when health reaches 0 (shim for one milestone; prefer `event_channel`).
 signal on_destroyed()
 
 ## Maximum health value for this entity
 @export_range(0, 100, 1, "or_greater") var max_health : int = 100
 ## Whether this entity can be repaired after taking damage
 @export var is_repairable : bool = true
+## Optional combat channel that receives DAMAGE_APPLIED and ENTITY_DESTROYED (E-04).
+@export var event_channel : EventChannel
 
-var _health : int = 0
+var _model := DamageModelBridge.new()
+
 var current_health : int :
 	get:
-		return _health
-	set(value):
-		_health = clampi(value, 0, max_health)
-		if _health == 0:
-			on_destroyed.emit()
+		return _model.GetCurrentHealth()
+
 
 func _ready() -> void:
 	assert(get_owner() is BaseEntity, "Scene's owner isn't of type BaseEntity. Scene's owner name: " + get_owner().name)
-	_health = max_health  # Initialize health after all properties are set
+	_model.Configure(max_health, is_repairable)  # After all properties are set
 
-# Reduces health by the given amount.
-func apply_damage(amount: int) -> int:
-	if amount <= 0:
+
+## Applies damage and returns the health actually removed. `source` is the attacker's EntityId or
+## EntityId.INVALID. Dead entities and amounts <= 0 return 0 and emit nothing.
+func apply_damage(amount: int, source: int = EntityId.INVALID) -> int:
+	var result: Dictionary = _model.ApplyDamage(amount)
+	var applied: int = result["applied"]
+	if applied <= 0:
 		return 0
-	var real_amount = min(amount, self.current_health)
-	self.current_health = self.current_health - amount
-	on_damage.emit(real_amount)
-	return real_amount
+	on_damage.emit(applied)
+	_publish(GameEvents.DAMAGE_APPLIED, source, {
+		"amount": applied, "overkill": result["overkill"], "remaining": result["remaining"],
+	})
+	if result["destroyed"]:
+		on_destroyed.emit()
+		_publish(GameEvents.ENTITY_DESTROYED, source, {})
+	return applied
 
-# Restores health up to max_health.
-func repair(amount: int) -> void:
-	if amount <= 0:
-		return
-	if is_repairable:
-		self.current_health = self.current_health + amount
 
-# Returns true if the entity's health is greater than 0.
+## Restores health up to max_health; returns the health restored.
+func repair(amount: int) -> int:
+	_model.SetRepairable(is_repairable)
+	return _model.Repair(amount)
+
+
 func is_alive() -> bool:
-	return current_health > 0
+	return _model.IsAlive()
+
+
+func _publish(event_name: StringName, source: int, data: Dictionary) -> void:
+	if event_channel == null:
+		return
+	var subject: int = owner.entity_id if owner is BaseEntity else EntityId.INVALID
+	event_channel.emit(GameEvent.create(event_name, subject, source, null, data))

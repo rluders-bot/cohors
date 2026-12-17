@@ -9,6 +9,9 @@ extends RefCounted
 ## E-03 orders              ORDER_ISSUED, ORDER_COMPLETED                     subject (recipient) required
 ##                          ORDER_FAILED                                      payload.reason: String; subject
 ##                                                                            when the order had a recipient
+## E-04 combat             DAMAGE_APPLIED                                    subject (target) required;
+##                                                                            payload.amount: int; other = source
+##                          ENTITY_DESTROYED                                  subject required; other = killer
 ## E-10 framework           MODULE_REGISTERED                                 payload.module: String
 ##                          MODULE_WARNING                                    payload.module, payload.message
 ## Custom events: any other non-empty name is accepted; subclass GameEvent and override validate()
@@ -22,6 +25,8 @@ const SELECTION_CHANGED := &"selection_changed"
 const ORDER_ISSUED := &"order_issued"
 const ORDER_COMPLETED := &"order_completed"
 const ORDER_FAILED := &"order_failed"
+const DAMAGE_APPLIED := &"damage_applied"
+const ENTITY_DESTROYED := &"entity_destroyed"
 const MODULE_REGISTERED := &"module_registered"
 const MODULE_WARNING := &"module_warning"
 
@@ -29,12 +34,13 @@ const DOMAINS := {
 	&"entity": [ENTITY_SPAWNED, ENTITY_DESPAWNED],
 	&"selection": [ENTITY_SELECTED, ENTITY_DESELECTED, SELECTION_CHANGED],
 	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED],
+	&"combat": [DAMAGE_APPLIED, ENTITY_DESTROYED],
 	&"framework": [MODULE_REGISTERED, MODULE_WARNING],
 }
 
 const _NEEDS_SUBJECT: Array[StringName] = [
 	ENTITY_SPAWNED, ENTITY_DESPAWNED, ENTITY_SELECTED, ENTITY_DESELECTED,
-	ORDER_ISSUED, ORDER_COMPLETED,
+	ORDER_ISSUED, ORDER_COMPLETED, DAMAGE_APPLIED, ENTITY_DESTROYED,
 ]
 
 
@@ -52,6 +58,8 @@ static func check_requirements(event: GameEvent) -> String:
 		return "%s needs a valid subject EntityId" % event.name
 	if event.name == SELECTION_CHANGED and not event.payload.get("selected") is Array:
 		return "%s needs payload.selected (Array of EntityId)" % event.name
+	if event.name == DAMAGE_APPLIED and not event.payload.get("amount") is int:
+		return "%s needs payload.amount (int)" % event.name
 	if event.name == ORDER_FAILED and not event.payload.get("reason") is String:
 		return "%s needs payload.reason (String)" % event.name
 	if event.name in [MODULE_REGISTERED, MODULE_WARNING] and not event.payload.get("module") is String:

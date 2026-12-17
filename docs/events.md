@@ -56,10 +56,12 @@ Use the constants; never write the names as raw strings.
 | E-02 | `SELECTION_CHANGED` | `payload.selected`: `Array` of `EntityId` (may be empty) |
 | E-03 | `ORDER_ISSUED`, `ORDER_COMPLETED` | valid `subject` (the recipient) |
 | E-03 | `ORDER_FAILED` | `payload.reason`: `String`; `subject` is the first recipient when there is one |
+| E-04 | `DAMAGE_APPLIED` | valid `subject` (the target); `payload.amount`: `int` health removed, plus `payload.overkill` and `payload.remaining`; `other` is the attacker |
+| E-04 | `ENTITY_DESTROYED` | valid `subject`; `other` is the killer; sent once, after the `DAMAGE_APPLIED` that killed it (see [combat.md](combat.md)) |
 | E-10 | `MODULE_REGISTERED` | `payload.module`: `String` (sent by `ModuleRegistry`, see [modules.md](modules.md)) |
 | E-10 | `MODULE_WARNING` | `payload.module`, `payload.message`: `String`; `payload.other` names the second module |
 
-`GameEvents.DOMAINS` groups the events into the `entity`, `selection`, `orders`, and `framework`
+`GameEvents.DOMAINS` groups the events into the `entity`, `selection`, `orders`, `combat`, and `framework`
 domains, one channel each. Any other non-empty name is a custom event with no extra requirements. Selection (M1-08)
 and commands (M1-09) start emitting these events in their tasks.
 
