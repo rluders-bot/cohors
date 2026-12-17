@@ -76,6 +76,10 @@ Navigation and physics take 85–89 % of the baseline tick (budget share: 45 % f
 series, below), so the tick misses are attributed to navigation and avoidance. Movement scripts stay
 within their 20 % share at every scale (10–16 %).
 
+### Simulation tick against the budgets (M4-08)
+
+The first measurement of the full M4 tick is in [tick-tier](../../performance/tick-tier/README.md) (shared build VM, headless, Debug; not the reference hardware). Tick p95 is 120.4 / 291.1 / 1,287.0 ms at 1k / 2k / 5k against 8 / 16.6 / 33.3 ms: a miss at every scale, attributed to steering neighbour search and navigation intent (both required C++ kernels not yet wired into the world). Storage, commands, integration, and snapshots pass their shares. See ADR-028.
+
 ## Per-system budgets and attribution
 
 The aggregate table is the pass/fail gate. Each benchmark report also records a p95 for every stage
