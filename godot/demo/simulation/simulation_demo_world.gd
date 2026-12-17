@@ -69,6 +69,8 @@ var total_ticks := 0
 var arrived := 0
 ## Last-tick costs in microseconds.
 var last_sim_usec := 0
+## The cost of the very first step in usec: every unit's first path query happens there.
+var first_step_usec := 0
 var last_snapshot_usec := 0
 var last_present_usec := 0
 ## Last-tick simulation stage costs in microseconds, in STAGE_NAMES order.
@@ -141,6 +143,8 @@ func step() -> String:
 	var started := Time.get_ticks_usec()
 	sim.step_once()
 	last_sim_usec = Time.get_ticks_usec() - started
+	if total_ticks == 0:
+		first_step_usec = last_sim_usec
 	_read_stage_costs()
 	_publish()
 	_tick_samples.append(last_sim_usec + last_snapshot_usec)
@@ -240,6 +244,7 @@ func describe() -> Dictionary:
 		"legs": legs.duplicate(),
 		"current_leg": {"leg": leg, "ticks": leg_ticks, "arrived": arrived},
 		"ticks": total_ticks,
+		"first_step_ms": first_step_usec / 1000.0,
 		"instances": backend.instance_count() if backend != null else 0,
 		"capacity": backend.capacity if backend != null else 0,
 		"buffer_bytes": 3 * backend.buffer_bytes() if backend != null else 0,
