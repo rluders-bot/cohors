@@ -95,6 +95,7 @@ private:
     bool cell_of(float x, float y, int32_t &cx, int32_t &cy) const noexcept;
     void mark(const VisionViewer &viewer, uint8_t *grid) const;
     bool line_of_sight(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const noexcept;
+    bool blocked(int32_t x, int32_t y) const noexcept;
     void diff_team(int32_t team);
     void diff_targets(int32_t team);
 

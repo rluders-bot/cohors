@@ -60,11 +60,10 @@ TEST_CASE("vision: a wall hides the cells behind it but is itself seen", "[visio
 }
 
 TEST_CASE("vision: corner rule, a diagonal tie steps both axes", "[vision]") {
-    // From (0,0) to (2,2) the line passes (1,1) only; a blocker at (1,0) or (0,1) does not occlude it.
+    // From (0,0) to (2,2) the line passes (1,1) only; one blocker at (1,0) does not occlude it.
     VisionGrid grid = make(8, 1);
     std::vector<uint8_t> blockers(64, 0);
-    blockers[1] = 1;      // (1, 0)
-    blockers[8] = 1;      // (0, 1)
+    blockers[1] = 1;  // (1, 0)
     grid.set_blockers(blockers);
     const VisionViewer v = viewer(1, 0, 0, 0, 4.0f);
     grid.update_viewers({&v, 1});
@@ -72,7 +71,15 @@ TEST_CASE("vision: corner rule, a diagonal tie steps both axes", "[vision]") {
     CHECK(grid.visible(0, 2, 2));
     CHECK(grid.visible(0, 1, 1));
     CHECK_FALSE(grid.visible(0, 3, 0));
+    // Both orthogonal neighbours blocked: the diagonal step cannot cut the corner.
+    blockers[8] = 1;  // (0, 1)
+    grid.set_blockers(blockers);
+    grid.compute();
+    CHECK_FALSE(grid.visible(0, 1, 1));
+    CHECK_FALSE(grid.visible(0, 2, 2));
     // A blocker on the diagonal does hide what is behind it.
+    blockers[1] = 0;
+    blockers[8] = 0;
     blockers[9] = 1;  // (1, 1)
     grid.set_blockers(blockers);
     grid.compute();

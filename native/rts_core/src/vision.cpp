@@ -226,7 +226,12 @@ void VisionGrid::mark(const VisionViewer &viewer, uint8_t *grid) const {
 }
 
 // The cells strictly between the endpoints on the integer Bresenham line must not be blockers. Diagonal
-// ties (e2 >= dy and e2 <= dx) step both axes; this is the tie rule of the contract.
+// ties (e2 >= dy and e2 <= dx) step both axes; this is the tie rule of the contract. A diagonal step
+// between two blockers is opaque (no corner cutting).
+bool VisionGrid::blocked(int32_t x, int32_t y) const noexcept {
+    return blockers_[static_cast<size_t>(y) * static_cast<size_t>(width_) + static_cast<size_t>(x)] != 0;
+}
+
 bool VisionGrid::line_of_sight(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const noexcept {
     const int32_t dx = std::abs(x1 - x0);
     const int32_t sx = x0 < x1 ? 1 : -1;
@@ -237,6 +242,8 @@ bool VisionGrid::line_of_sight(int32_t x0, int32_t y0, int32_t x1, int32_t y1) c
     int32_t y = y0;
     while (true) {
         const int32_t e2 = 2 * err;
+        const int32_t px = x;
+        const int32_t py = y;
         if (e2 >= dy) {
             err += dy;
             x += sx;
@@ -244,6 +251,11 @@ bool VisionGrid::line_of_sight(int32_t x0, int32_t y0, int32_t x1, int32_t y1) c
         if (e2 <= dx) {
             err += dx;
             y += sy;
+        }
+        // No corner cutting (matches pathfinding): a diagonal step is blocked when both orthogonal
+        // neighbours of the step are blockers. The check runs on the final step too.
+        if (x != px && y != py && blocked(x, py) && blocked(px, y)) {
+            return false;
         }
         if (x == x1 && y == y1) {
             return true;
