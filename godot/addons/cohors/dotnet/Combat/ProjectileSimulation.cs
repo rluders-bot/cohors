@@ -78,10 +78,12 @@ public sealed class ProjectileSimulation
 		public float Facing;
 		public float Age;
 		public float Travelled;
+		public bool Cancelled;
 	}
 
 	private readonly EntityIdAllocator _ids = new();
 	private readonly List<Live> _live = new();
+	private readonly List<Live> _batch = new();
 	private readonly List<ProjectileEvent> _events = new();
 	private readonly List<ProjectileState> _states = new();
 	private readonly IProjectileTargetView _targets;
@@ -128,6 +130,7 @@ public sealed class ProjectileSimulation
 		{
 			if (_live[i].Id == id)
 			{
+				_live[i].Cancelled = true;
 				_live.RemoveAt(i);
 				_ids.Free(id);
 				RebuildStates();
@@ -140,30 +143,27 @@ public sealed class ProjectileSimulation
 	/// <summary>Advances every projectile by <paramref name="dt"/> seconds, in spawn order.</summary>
 	public void Step(float dt)
 	{
-		for (int i = 0; i < _live.Count;)
+		// Iterate a snapshot: the damage sink may cancel projectiles (this one or others) mid-step, which
+		// would shift list indexes. Cancelled ones are flagged and skipped; none is advanced twice or skipped.
+		_batch.Clear();
+		_batch.AddRange(_live);
+		foreach (var p in _batch)
 		{
-			var p = _live[i];
+			if (p.Cancelled)
+			{
+				continue;
+			}
 			if (Advance(p, dt, out var outcome, out int applied))
 			{
 				_events.Add(new ProjectileEvent(outcome, p.Id, p.Source, p.Target, p.Position, applied));
-				// The damage sink may have cancelled this projectile (or others) during Advance, so
-				// locate it again instead of trusting the index; Cancel already freed a cancelled ID.
-				int at = _live.IndexOf(p);
-				if (at >= 0)
+				if (!p.Cancelled)
 				{
-					_live.RemoveAt(at);
+					_live.Remove(p);
 					_ids.Free(p.Id);
-					if (at < i)
-					{
-						i--;
-					}
 				}
 			}
-			else
-			{
-				i++;
-			}
 		}
+		_batch.Clear();
 		RebuildStates();
 	}
 

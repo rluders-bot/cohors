@@ -157,10 +157,12 @@ public class ProjectileSimulationTest
 	{
 		public ProjectileSimulation? Sim;
 		public EntityId Cancel;
+		public EntityId? Also;
 
 		public int Apply(EntityId target, int amount, EntityId source)
 		{
 			Sim!.Cancel(Cancel);
+			if (Also is { } also) Sim.Cancel(also);
 			return amount;
 		}
 	}
@@ -180,6 +182,26 @@ public class ProjectileSimulationTest
 		AssertThat(sim.Events.Count).IsEqual(1);
 		AssertThat(sim.Count).IsEqual(1);
 		AssertThat(sim.States[0].Id == second).IsTrue();
+	}
+
+	[TestCase]
+	public void SinkCancellingEarlierAndCurrentProjectilesStillAdvancesTheRest()
+	{
+		var targets = new Targets();
+		targets.Live[Victim] = new Vector3(1, 0, 0);
+		var sink = new CancellingSink();
+		var sim = new ProjectileSimulation(targets, sink);
+		sink.Sim = sim;
+		var far = new Vector3(0, 0, 50);
+		var a = sim.Spawn(Bolt, far, Victim, Attacker);
+		var b = sim.Spawn(Bolt, Vector3.Zero, Victim, Attacker);
+		var c = sim.Spawn(Bolt, far, Victim, Attacker);
+		sink.Cancel = a;
+		sink.Also = b;
+		sim.Step(0.1f);
+		AssertThat(sim.Count).IsEqual(1);
+		AssertThat(sim.States[0].Id == c).IsTrue();
+		AssertThat(sim.States[0].Position != sim.States[0].PreviousPosition).IsTrue();
 	}
 
 	[TestCase]
