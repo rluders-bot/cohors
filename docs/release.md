@@ -33,12 +33,16 @@ allowed in minor versions and listed in the changelog. The version lives in
    date, and make sure the changelog lists every user-visible change. Run
    `tools/release/check-version.sh` locally.
 2. Merge it; make sure `Godot CI` is green on `main`.
-3. Tag and push: `git tag -s v0.1.0 -m "Cohors 0.1.0" && git push origin v0.1.0`.
-4. The `Release` workflow checks that tag and files agree, builds and tests the native extension on
+3. **Rehearse before tagging.** Run *Actions > Release > Run workflow* on `main` and wait for every
+   job to pass, in particular the Windows and macOS native builds and the macOS export, which `Godot
+   CI` does not cover (the first release must not be their first run). Download the `release-assets`
+   artifact and spot-check it. Fix any failure in a PR and rehearse again.
+4. Tag and push: `git tag -s v0.1.0 -m "Cohors 0.1.0" && git push origin v0.1.0`.
+5. The `Release` workflow checks that tag and files agree, builds and tests the native extension on
    Linux, Windows, and macOS, runs the GDScript and C# tests with the extension, packages the addon,
    runs the clean-install check, exports the three desktop builds, and creates the draft release.
-5. Open the draft, download the package and one desktop build, then **publish**. Publishing is manual.
-6. Optional: submit the package to the Godot Asset Library (see below).
+6. Open the draft, download the package and one desktop build, then **publish**. Publishing is manual.
+7. Optional: submit the package to the Godot Asset Library (see below).
 
 To rehearse without a tag, run the workflow by hand (*Actions > Release > Run workflow*): everything
 runs and the assets are uploaded as the `release-assets` workflow artifact, but no release is created.
