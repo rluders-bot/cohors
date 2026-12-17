@@ -7,7 +7,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 build="$root/native/build"
 generator=()
-if command -v ninja >/dev/null 2>&1; then
+# An existing build tree keeps the generator it was configured with; changing it is a CMake error.
+if [[ ! -f "$build/CMakeCache.txt" ]] && command -v ninja >/dev/null 2>&1; then
 	generator=(-G Ninja)
 fi
 cmake -S "$root/native" -B "$build" "${generator[@]}" -DCMAKE_BUILD_TYPE=Release "$@"
