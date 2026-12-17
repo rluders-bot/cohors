@@ -12,15 +12,16 @@ namespace RTSFramework.Vision;
 /// </summary>
 public partial class VisionBenchmark : RefCounted
 {
-	private readonly GridVisionBackend _vision = new();
+	private IVisionBackend _vision = new GridVisionBackend();
 	private VisionViewer[] _viewers = Array.Empty<VisionViewer>();
 	private Random _rng = new(1);
 	private int _size;
 	private ulong _tick;
 
 	/// <summary>Builds a size × size grid (with scattered walls) and <paramref name="viewers"/> viewers; returns the viewer count.</summary>
-	public int populate(int viewers, int size, float radius, int seed)
+	public int populate(int viewers, int size, float radius, int seed, int implementation)
 	{
+		_vision = VisionBackends.Create((VisionImplementation)implementation);
 		_rng = new Random(seed);
 		_size = size;
 		_tick = 0;
@@ -59,6 +60,26 @@ public partial class VisionBenchmark : RefCounted
 			changed += c.RevealedCells.Length + c.HiddenCells.Length;
 		}
 		return changed;
+	}
+
+	/// <summary>"managed" or "native".</summary>
+	public string get_implementation() => _vision is NativeVisionBackend ? "native" : "managed";
+
+	/// <summary>The native memory estimate in bytes, or 0 for the managed backend.</summary>
+	public long get_memory_bytes() => (_vision as NativeVisionBackend)?.EstimatedBytes() ?? 0;
+
+	/// <summary>The cells visible to a team as one string of '0'/'1', for comparing backends.</summary>
+	public string visible_digest(int team)
+	{
+		var chars = new char[_vision.WidthCells * _vision.HeightCells];
+		for (var y = 0; y < _vision.HeightCells; y++)
+		{
+			for (var x = 0; x < _vision.WidthCells; x++)
+			{
+				chars[y * _vision.WidthCells + x] = _vision.IsVisible((ushort)team, new CellCoord(x, y)) ? '1' : '0';
+			}
+		}
+		return new string(chars);
 	}
 
 	public Godot.Collections.Dictionary get_stats() => new()

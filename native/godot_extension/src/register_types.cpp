@@ -8,6 +8,7 @@
 #include "cohors_native.hpp"
 #include "cohors_spatial_hash.hpp"
 #include "cohors_steering.hpp"
+#include "cohors_vision.hpp"
 
 using namespace godot;
 
@@ -22,6 +23,7 @@ void initialize_cohors_native(ModuleInitializationLevel level) {
     GDREGISTER_CLASS(cohors::CohorsGridPathfinder);
     GDREGISTER_CLASS(cohors::CohorsSpatialHash);
     GDREGISTER_CLASS(cohors::CohorsSteering);
+    GDREGISTER_CLASS(cohors::CohorsVision);
 }
 
 void uninitialize_cohors_native(ModuleInitializationLevel level) {

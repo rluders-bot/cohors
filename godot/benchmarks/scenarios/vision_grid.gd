@@ -2,10 +2,12 @@ extends RefCounted
 ## Grid vision benchmark (M5-01, C-15): the C# GridVisionBackend at 100, 500, and 1,000 viewers on a
 ## 256 x 256 grid with scattered walls and two teams. Each tick, per viewer count, every viewer
 ## wanders a little and one batch update plus one Compute runs (step_nNNNN, usec). The manifest
-## reports viewer counts, grid size, and the cells changed in the last tick. Local only.
+## reports viewer counts, grid size, and the cells changed in the last tick. Local only. M5-02 adds
+## vision_grid_backends for the managed-versus-native comparison.
 
 const BENCHMARK := "res://addons/cohors/dotnet/Vision/VisionBenchmark.cs"
 const VIEWER_COUNTS: Array[int] = [100, 500, 1000]
+const MANAGED := 1
 const GRID_SIZE := 256
 const RADIUS := 8.0
 
@@ -31,7 +33,7 @@ func setup(_root: Node, seed: int) -> String:
 	_manifest = {}
 	for count in VIEWER_COUNTS:
 		var run: RefCounted = load(BENCHMARK).new()
-		if run.populate(count, GRID_SIZE, RADIUS, seed) != count:
+		if run.populate(count, GRID_SIZE, RADIUS, seed, MANAGED) != count:
 			return "vision backend rejected the %d-viewer workload" % count
 		_runs[count] = run
 	return ""
