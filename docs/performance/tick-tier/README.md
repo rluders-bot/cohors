@@ -81,11 +81,59 @@ includes a presentation cost, and the MultiMesh rows never include a simulation 
    their budgets. C# is fast enough for all of them, with room to spare even in a Debug build.
 2. The miss is two stages, **both already on the ADR-026 required-C++ kernel list**: steering/avoidance
    neighbour search and path planning. Both kernels exist and are tested
-   (spatial hash M3-04, steering M3-05, A* M2-09) but `SimulationWorld` does not call them: it runs the C# interim
-   brute-force loop and the C# A*. That is a wiring gap, not a language-tier question.
+   (spatial hash M3-04, steering M3-05, A* M2-09) but `SimulationWorld` did not call them when this was measured: it ran the C# interim
+   brute-force loop and the C# A*. That is a wiring gap, not a language-tier question. It is closed by the
+   [follow-up](#after-the-follow-up-neighbours-from-the-index-native-steering-and-a-191) below.
 3. Navigation intent alone also misses its share at every scale (78.7 / 129.6 / 232.2 ms against
    2.8 / 5.8 / 11.7 ms). The native A* has not been measured inside the world; its standalone result is in
    `grid_pathfinding_backends`, and whether it is enough is for the follow-up to measure.
+
+## After the follow-up: neighbours from the index, native steering and A* (#191)
+
+`SimulationWorld` no longer has an all-pairs neighbour loop. `Steer` asks the world's own spatial index for every
+unit's neighbours in one `QueryNeighbors` batch (cap lifted for the call, so a dense crowd is never truncated).
+Desired velocities then come from an injected `ISteeringKernel` and move orders from an injected `IPathKernel`.
+`NativeSimulationKernels.Apply` fills both with the C++ kernels (M3-05 steering, M2-09 A*) when the extension is
+loaded; without it the world runs the C# `SteeringPipeline` and `GridPathfinder`. The world stays Godot-free.
+`SimulationDriver` and the benchmark call `Apply`; `COHORS_TICK_BACKEND=managed` forces the C# code.
+
+Same machine, same scenario and parameters as above (2 runs × 120 frames, 10 warm-up, seed 1, headless, Debug C#,
+shared 6-vCPU VM, **not** the reference hardware). Runs: [`before`](runs/simulation_tick/report.md) (the table above,
+`a66beb0`), [`managed + index`](runs/simulation_tick_managed_index/report.md) and
+[`native`](runs/simulation_tick_native/report.md) (both at the follow-up change). The native extension is built with CMake Release.
+
+Total simulation tick p95 (ms):
+
+| Units | Before | Managed, index neighbours | Native kernels | Budget | Native vs budget |
+|---|---|---|---|---|---|
+| 1,000 | 120.36 | 85.92 | **10.80** | 8 | **miss, 1.35×** |
+| 2,000 | 291.13 | 141.27 | **17.77** | 16.6 | **miss, 1.07×** |
+| 5,000 | 1286.98 | 266.47 | **35.26** | 33.3 | **miss, 1.06×** |
+
+By stage, p95 (ms), before → managed + index → native:
+
+| Stage | 1,000 | 2,000 | 5,000 | Share (1k / 2k / 5k) |
+|---|---|---|---|---|
+| Navigation intent (A*) | 78.65 → 83.22 → **8.31** | 129.63 → 135.72 → **13.27** | 232.16 → 252.31 → **22.82** | 2.80 / 5.81 / 11.66: **miss** |
+| Steering | 42.45 → 2.47 → **1.76** | 171.16 → 4.72 → **3.36** | 1067.46 → 13.17 → **9.27** | 1.60 / 3.32 / 6.66: **miss** at every scale (native 1.10× / 1.01× / 1.39×) |
+| Movement, post-step, snapshot, commands | unchanged, each under 1 ms at 1k and under 3.2 ms at 5k | | | pass |
+
+What this says:
+
+1. The O(n²) is gone. Steering grew 25× for 5× units before; it grows 5.3× now, in both the managed and the native case, so linearly.
+   The index alone takes steering from 1,067 ms to 13 ms at 5k, with the C# pipeline.
+2. Navigation intent is the remaining cost. The C# A* did not change; the native A* is 10× faster
+   (232 → 23 ms at 5k), and it is now the largest stage. It still misses its own share at every scale.
+3. **Remaining miss.** With both kernels the tick p95 is 10.8 / 17.8 / 35.3 ms against 8 / 16.6 / 33.3 ms: 1.35×, 1.07× and
+   1.06× over. These are Debug-C# numbers on a shared VM; the C# part (neighbour query, array copies across the
+   boundary, integration) is the part a Release build speeds up. They are not a budget verdict. The reference-hardware
+   run below decides whether any stage needs more work. Candidates, if it still misses: the native index for
+   neighbours (this change queries the C# `SpatialHash`), buffer reuse across the boundary, and fewer path queries per tick.
+4. p95/p50 of the native tick is 1.7 / 1.3 / 1.2, so the 1k tail is again the order burst in navigation (p50 4.0 ms, p95 8.3 ms).
+
+Equivalence: `SimulationKernelsTest` checks that the neighbour rows equal a brute-force reference (also past the index
+cap), that a kernel plumbed through the interface reproduces the built-in run hash for hash, that native and C# paths
+cost the same on grid queries, and that a 120-unit run with native kernels ends within 0.5 units of the C# run.
 
 ## What the owner has to run
 

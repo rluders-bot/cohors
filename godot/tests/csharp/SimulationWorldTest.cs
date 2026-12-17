@@ -286,7 +286,7 @@ public class SimulationWorldTest
 	public void TheWorldTypesReferenceNoGodotTypes()
 	{
 		var types = typeof(SimulationWorld).Assembly.GetTypes()
-			.Where(t => t.Namespace == "RTSFramework.Simulation" && !IsGodot(t.BaseType!) && t.Name != "GodotInternal" && !t.Name.StartsWith("<", StringComparison.Ordinal)) // Godot-derived hosts and generated glue are allowed
+			.Where(t => t.Namespace == "RTSFramework.Simulation" && (t.BaseType == null || !IsGodot(t.BaseType)) && t.Name != "GodotInternal" && !t.Name.StartsWith("<", StringComparison.Ordinal)) // Godot-derived hosts and generated glue are allowed
 			.ToArray();
 		AssertThat(types.Length > 0).IsTrue();
 		const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -296,7 +296,7 @@ public class SimulationWorldTest
 				.Concat(type.GetProperties(all).Select(p => p.PropertyType))
 				.Concat(type.GetMethods(all).SelectMany(m => m.GetParameters().Select(p => p.ParameterType).Append(m.ReturnType)))
 				.Concat(type.GetConstructors(all).SelectMany(c => c.GetParameters().Select(p => p.ParameterType)))
-				.Append(type.BaseType!);
+				.Concat(type.BaseType == null ? Array.Empty<Type>() : new[] { type.BaseType }); // interfaces have no base type
 			foreach (var used1 in used)
 			{
 				AssertThat(IsGodot(used1)).OverrideFailureMessage($"{type.Name} references {used1}").IsFalse();

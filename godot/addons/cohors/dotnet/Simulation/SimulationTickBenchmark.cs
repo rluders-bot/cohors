@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using Godot;
 using RTSFramework.Core;
+using RTSFramework.Simulation.Hosting;
 using RTSFramework.Movement;
 using RTSFramework.Navigation.Grid;
 
@@ -26,6 +27,12 @@ public partial class SimulationTickBenchmark : RefCounted
 	private int _round;
 	private long _snapshotTicks;
 
+	/// <summary>Use the C++ steering and pathfinder kernels when the extension is loaded (default). False runs the C# code, the "before" case.</summary>
+	public bool use_native { get; set; } = true;
+
+	/// <summary>"native" when the world runs both kernels in C++, "mixed", or "managed".</summary>
+	public string backend => _world.UsesSteeringKernel && _world.UsesPathKernel ? "native" : _world.UsesSteeringKernel || _world.UsesPathKernel ? "mixed" : "managed";
+
 	public long last_snapshot_ticks => _snapshotTicks;
 	public long last_total_ticks => _world.LastTimings.Total + _snapshotTicks;
 
@@ -41,7 +48,8 @@ public partial class SimulationTickBenchmark : RefCounted
 				nav.SetBlocked(new CellCoord(WallX + 1, y), true);
 			}
 		}
-		_world = new SimulationWorld(new SimulationConfig { Navigation = nav });
+		var config = new SimulationConfig { Navigation = nav };
+		_world = new SimulationWorld(use_native ? NativeSimulationKernels.Apply(config) : config);
 		var positions = new Vec2[count];
 		for (var n = 0; n < count; n++)
 		{

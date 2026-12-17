@@ -19,15 +19,17 @@ using RTSFramework.Spatial;
 /// <list type="number">
 /// <item>Commands: the batches submitted since the previous step are applied, in submission order.</item>
 /// <item>Navigation intent: each new move order becomes a path (C-07 grid pathfinder when navigation
-/// is injected, a straight line otherwise).</item>
-/// <item>Steering: path cursor and desired velocity per unit (C-09 <see cref="SteeringPipeline"/>).</item>
+/// is injected, a straight line otherwise). Orders of one step are searched as one batch by the injected path kernel
+/// (the C++ pathfinder of M2-09) when there is one, else one by one by the C# <see cref="GridPathfinder"/>.</item>
+/// <item>Steering: path cursor per unit, neighbours from the spatial index (one batch query, no all-pairs
+/// loop), then desired velocity per unit by the C++ kernels (M3-05) when loaded, else the C#
+/// <see cref="SteeringPipeline"/> (C-09).</item>
 /// <item>Movement: integration of velocity and position (<see cref="MovementIntegrator"/>).</item>
 /// <item>Post-step: arrival clean-up and the tick counter.</item>
 /// </list>
 /// Commands submitted during a step (or between steps) wait for the next step, so a batch is visible
 /// at the start of the next step and never mid-step: at most one tick of latency. Units are processed in
-/// creation order, which keeps results stable. Storage is the simplest that fits (arrays, brute-force
-/// neighbours); M4-02 replaces it with SoA storage. Combat and vision stages plug in later.
+/// creation order, which keeps results stable. Storage is the simplest that fits (arrays); M4-02 replaces it with SoA storage. Combat and vision stages plug in later.
 /// </summary>
 public sealed class SimulationWorld
 {
@@ -59,6 +61,14 @@ public sealed class SimulationWorld
 	private Vec2[] _velocities = new Vec2[16];
 	private Vec2[] _desired = new Vec2[16];
 	private SteeringNeighbor[] _neighbors = new SteeringNeighbor[64];
+	private readonly ISteeringKernel? _steeringKernel;
+	private readonly IPathKernel? _pathKernel;
+	private long[] _steerIds = new long[16];
+	private Vec2[] _steerPositions = new Vec2[16];
+	private Vec2[] _steerVelocities = new Vec2[16];
+	private Vec2[] _steerTargets = new Vec2[16];
+	private byte[] _steerModes = new byte[16];
+	private int[] _steerIndices = new int[16];
 	private readonly StageTimings _lastTimings = new();
 	private readonly StageTimings _totalTimings = new();
 	private bool _stepping;
@@ -89,7 +99,15 @@ public sealed class SimulationWorld
 		_spatial = new SpatialHash(_config.SpatialCellSize, _config.MaxQueryResults);
 		_queryBuffer = new long[_config.MaxQueryResults];
 		_firstIndex = _config.FirstIndex;
+		_steeringKernel = _config.SteeringKernel;
+		_pathKernel = _config.Navigation == null ? null : _config.PathKernel;
 	}
+
+	/// <summary>True when desired velocities come from an injected kernel (the C++ steering of M3-05) instead of the C# pipeline.</summary>
+	public bool UsesSteeringKernel => _steeringKernel != null;
+
+	/// <summary>True when move orders are searched by an injected kernel (the C++ pathfinder of M2-09) instead of the C# one.</summary>
+	public bool UsesPathKernel => _pathKernel != null;
 
 	/// <summary>
 	/// Optional command log (M4-07). When set, every <see cref="SubmitCommands"/> batch is recorded with
@@ -409,6 +427,12 @@ public sealed class SimulationWorld
 
 	private void PlanPaths()
 	{
+		var nav = _config.Navigation;
+		if (nav != null && _pathKernel != null)
+		{
+			PlanPathsBatched(nav, _pathKernel);
+			return;
+		}
 		for (var i = 0; i < UnitCount; i++)
 		{
 			ref var unit = ref _units[i];
@@ -417,13 +441,45 @@ public sealed class SimulationWorld
 				continue;
 			}
 			unit.HasIntent = false;
-			unit.Path = FindPath(unit.Position, unit.IntentTarget);
-			if (unit.Path == null)
-			{
-				UnroutableCommands++;
-			}
-			unit.Cursor = 0;
+			SetPath(ref unit, FindPath(unit.Position, unit.IntentTarget));
 		}
+	}
+
+	/// <summary>All of the step's move orders as one kernel batch; results are applied in unit order.</summary>
+	private void PlanPathsBatched(NavigationWorld nav, IPathKernel kernel)
+	{
+		var queries = new List<(CellCoord Start, CellCoord Goal)>();
+		var slots = new List<int>();
+		for (var i = 0; i < UnitCount; i++)
+		{
+			if (_units[i].HasIntent)
+			{
+				queries.Add((nav.WorldToCell(_units[i].Position.X, _units[i].Position.Y),
+					nav.WorldToCell(_units[i].IntentTarget.X, _units[i].IntentTarget.Y)));
+				slots.Add(i);
+			}
+		}
+		if (queries.Count == 0)
+		{
+			return;
+		}
+		var results = kernel.FindMany(nav, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queries), _config.PathBudget);
+		for (var k = 0; k < slots.Count; k++)
+		{
+			ref var unit = ref _units[slots[k]];
+			unit.HasIntent = false;
+			SetPath(ref unit, results[k].Found ? ToWorldPath(nav, results[k], unit.IntentTarget) : null);
+		}
+	}
+
+	private void SetPath(ref Unit unit, Vec2[]? path)
+	{
+		unit.Path = path;
+		if (path == null)
+		{
+			UnroutableCommands++;
+		}
+		unit.Cursor = 0;
 	}
 
 	private Vec2[]? FindPath(Vec2 from, Vec2 to)
@@ -435,10 +491,11 @@ public sealed class SimulationWorld
 		}
 		var result = _pathfinder.Find(nav, nav.WorldToCell(from.X, from.Y), nav.WorldToCell(to.X, to.Y),
 			GridSearchAlgorithm.AStar, DiagonalPolicy.NoCornerCutting, _config.PathBudget);
-		if (!result.Found)
-		{
-			return null;
-		}
+		return result.Found ? ToWorldPath(nav, result, to) : null;
+	}
+
+	private static Vec2[] ToWorldPath(NavigationWorld nav, GridPathResult result, Vec2 to)
+	{
 		var cells = result.Cells;
 		var skip = cells.Length > 1 ? 1 : 0;
 		var path = new Vec2[cells.Length - skip];
@@ -454,9 +511,9 @@ public sealed class SimulationWorld
 	private void Steer()
 	{
 		var config = _config.Steering;
-		var radiusSquared = config.SeparationRadius * config.SeparationRadius;
-		var useNeighbors = config.SeparationWeight > 0f;
-		for (var i = 0; i < UnitCount; i++)
+		var count = UnitCount;
+		EnsureSteerBuffers(count);
+		for (var i = 0; i < count; i++)
 		{
 			ref var unit = ref _units[i];
 			var target = Vec2.Zero;
@@ -467,24 +524,97 @@ public sealed class SimulationWorld
 				mode = PathCursor.ModeAt(path.Length, unit.Cursor);
 				target = path[unit.Cursor];
 			}
-			var count = 0;
-			if (useNeighbors)
+			_steerTargets[i] = target;
+			_steerModes[i] = (byte)mode;
+		}
+		var rows = config.SeparationWeight > 0f && count > 1 ? QueryNeighborRows(config.SeparationRadius) : null;
+		if (_steeringKernel != null)
+		{
+			SteerWithKernel(_steeringKernel, rows);
+			return;
+		}
+		for (var i = 0; i < count; i++)
+		{
+			ref var unit = ref _units[i];
+			var found = 0;
+			if (rows != null)
 			{
-				for (var j = 0; j < UnitCount; j++)
+				var row = rows.For(i);
+				if (_neighbors.Length < row.Length)
 				{
-					if (j != i && (_units[j].Position - unit.Position).LengthSquared <= radiusSquared)
-					{
-						if (count == _neighbors.Length)
-						{
-							Array.Resize(ref _neighbors, count * 2);
-						}
-						_neighbors[count++] = new SteeringNeighbor(_units[j].Position, j);
-					}
+					Array.Resize(ref _neighbors, Math.Max(row.Length, _neighbors.Length * 2));
+				}
+				foreach (var id in row)
+				{
+					var j = SlotOf(id);
+					_neighbors[found++] = new SteeringNeighbor(_units[j].Position, j);
 				}
 			}
-			_desired[i] = SteeringPipeline.DesiredVelocity(unit.Position, unit.Velocity, i, target, mode,
-				_neighbors.AsSpan(0, count), ReadOnlySpan<SteeringObstacle>.Empty, config);
+			_desired[i] = SteeringPipeline.DesiredVelocity(unit.Position, unit.Velocity, i,
+				_steerTargets[i], (TargetMode)_steerModes[i],
+				_neighbors.AsSpan(0, found), ReadOnlySpan<SteeringObstacle>.Empty, config);
 		}
+	}
+
+	private int SlotOf(long packedId) => (int)(EntityId.FromGodot(packedId).Index - _firstIndex);
+
+	/// <summary>
+	/// Every unit's neighbours within the separation radius, from the world's spatial index in one batch
+	/// (self excluded, nearest first). The index cap is lifted for the call so a dense crowd is never truncated.
+	/// </summary>
+	private SpatialBatchResult QueryNeighborRows(float radius)
+	{
+		var count = UnitCount;
+		for (var i = 0; i < count; i++)
+		{
+			_steerIds[i] = _ids[i].ToGodot();
+		}
+		var indexCap = _spatial.MaxResults;
+		_spatial.MaxResults = Math.Max(count, indexCap);
+		try
+		{
+			return _spatial.QueryNeighbors(_steerIds.AsSpan(0, count), radius);
+		}
+		finally
+		{
+			_spatial.MaxResults = indexCap;
+		}
+	}
+
+	private void SteerWithKernel(ISteeringKernel kernel, SpatialBatchResult? rows)
+	{
+		var count = UnitCount;
+		for (var i = 0; i < count; i++)
+		{
+			_steerPositions[i] = _units[i].Position;
+			_steerVelocities[i] = _units[i].Velocity;
+		}
+		var offsets = rows?.Offsets ?? new int[count + 1];
+		var total = rows?.Ids.Length ?? 0;
+		if (_steerIndices.Length < total)
+		{
+			_steerIndices = new int[Math.Max(total, _steerIndices.Length * 2)];
+		}
+		for (var k = 0; k < total; k++)
+		{
+			_steerIndices[k] = SlotOf(rows!.Ids[k]);
+		}
+		kernel.Compute(_steerPositions.AsSpan(0, count), _steerVelocities.AsSpan(0, count), _steerTargets.AsSpan(0, count),
+			_steerModes.AsSpan(0, count), offsets, _steerIndices.AsSpan(0, total), _desired.AsSpan(0, count));
+	}
+
+	private void EnsureSteerBuffers(int count)
+	{
+		if (_steerIds.Length >= count)
+		{
+			return;
+		}
+		var size = Math.Max(count, _steerIds.Length * 2);
+		_steerIds = new long[size];
+		_steerPositions = new Vec2[size];
+		_steerVelocities = new Vec2[size];
+		_steerTargets = new Vec2[size];
+		_steerModes = new byte[size];
 	}
 
 	private void Integrate(float dt)

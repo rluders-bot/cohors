@@ -2,6 +2,7 @@
 using System;
 using Godot;
 using RTSFramework.Core;
+using RTSFramework.Simulation.Hosting;
 using RTSFramework.Movement;
 using RTSFramework.Simulation;
 
@@ -297,7 +298,7 @@ public partial class SimulationDriver : Node
 	}
 
 	private SimulationWorld CreateWorld(SimulationConfig? config) =>
-		new(config ?? new SimulationConfig { TickRate = TickRate, FirstIndex = (uint)FirstIndex });
+		new(NativeSimulationKernels.Apply(config ?? new SimulationConfig { TickRate = TickRate, FirstIndex = (uint)FirstIndex }));
 }
 
 /// <summary>The GDScript read handle of one snapshot (temporary until M4-03): packed copies, one entry per unit in creation order.</summary>
