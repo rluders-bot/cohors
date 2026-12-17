@@ -55,6 +55,7 @@ Use the constants; never write the names as raw strings.
 | E-02 | `ENTITY_SELECTED`, `ENTITY_DESELECTED` | valid `subject` |
 | E-02 | `SELECTION_CHANGED` | `payload.selected`: `Array` of `EntityId` (may be empty) |
 | E-03 | `ORDER_ISSUED`, `ORDER_COMPLETED` | valid `subject` (the recipient) |
+| E-06 | `PRODUCTION_QUEUED`, `PRODUCTION_STARTED`, `PRODUCTION_PROGRESS`, `PRODUCTION_COMPLETED` | valid `subject` (the producer); `payload.kind`; QUEUED `index`, PROGRESS `progress` (0..1), COMPLETED `scene` |
 | E-03 | `ORDER_FAILED` | `payload.reason`: `String`; `subject` is the first recipient when there is one |
 | E-04 | `DAMAGE_APPLIED` | valid `subject` (the target); `payload.amount`: `int` health removed, plus `payload.overkill` and `payload.remaining`; `other` is the attacker |
 | E-04 | `ENTITY_DESTROYED` | valid `subject`; `other` is the killer; sent once, after the `DAMAGE_APPLIED` that killed it (see [combat.md](combat.md)) |

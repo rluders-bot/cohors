@@ -8,8 +8,11 @@ func _ready() -> void:
 	super()
 	add_to_group("buildings")
 
-# Adds an item to the building's queue; QueueComponent does not run production.
-func start_production(scene: PackedScene) -> void:
-	var queue = get_component(QueueComponent) as QueueComponent
-	if queue:
-		queue.add_to_queue(scene)
+## Queues `scene` on this building's ProductionComponent. Returns false when the building has none,
+## or the queue is full. `duration` < 0 uses the component's default_production_time.
+func start_production(scene: PackedScene, duration: float = -1.0) -> bool:
+	var production := get_component(ProductionComponent) as ProductionComponent
+	if production == null:
+		push_warning("BuildingEntity: no ProductionComponent.")
+		return false
+	return production.request(scene, duration if duration >= 0.0 else production_time)

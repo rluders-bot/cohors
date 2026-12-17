@@ -12,6 +12,10 @@ extends RefCounted
 ## E-04 combat             DAMAGE_APPLIED                                    subject (target) required;
 ##                                                                            payload.amount: int; other = source
 ##                          ENTITY_DESTROYED                                  subject required; other = killer
+## E-06 production         PRODUCTION_QUEUED, PRODUCTION_STARTED,             subject (the producer) required;
+##                          PRODUCTION_PROGRESS, PRODUCTION_COMPLETED         payload.kind: String; QUEUED adds
+##                                                                            index, PROGRESS adds progress
+##                                                                            (0..1), COMPLETED adds scene
 ## E-10 framework           MODULE_REGISTERED                                 payload.module: String
 ##                          MODULE_WARNING                                    payload.module, payload.message
 ## Custom events: any other non-empty name is accepted; subclass GameEvent and override validate()
@@ -27,6 +31,10 @@ const ORDER_COMPLETED := &"order_completed"
 const ORDER_FAILED := &"order_failed"
 const DAMAGE_APPLIED := &"damage_applied"
 const ENTITY_DESTROYED := &"entity_destroyed"
+const PRODUCTION_QUEUED := &"production_queued"
+const PRODUCTION_STARTED := &"production_started"
+const PRODUCTION_PROGRESS := &"production_progress"
+const PRODUCTION_COMPLETED := &"production_completed"
 const MODULE_REGISTERED := &"module_registered"
 const MODULE_WARNING := &"module_warning"
 
@@ -35,12 +43,14 @@ const DOMAINS := {
 	&"selection": [ENTITY_SELECTED, ENTITY_DESELECTED, SELECTION_CHANGED],
 	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED],
 	&"combat": [DAMAGE_APPLIED, ENTITY_DESTROYED],
+	&"production": [PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED],
 	&"framework": [MODULE_REGISTERED, MODULE_WARNING],
 }
 
 const _NEEDS_SUBJECT: Array[StringName] = [
 	ENTITY_SPAWNED, ENTITY_DESPAWNED, ENTITY_SELECTED, ENTITY_DESELECTED,
 	ORDER_ISSUED, ORDER_COMPLETED, DAMAGE_APPLIED, ENTITY_DESTROYED,
+	PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,
 ]
 
 

@@ -17,7 +17,7 @@ and they live in <Tier tone="csharp" />, with thin GDScript nodes for the editor
     <Box title="Economy" tone="csharp" tech="C-17" planned milestone="M6-04">
       Resource types, amounts, capacity, collection, deposit, depletion.
     </Box>
-    <Box title="Production" tone="csharp" tech="C-18" planned milestone="M6-05">
+    <Box title="Production" tone="csharp" tech="C-18" milestone="M6-05">
       Per-building queues, durations, progress on the tick, cancellation.
     </Box>
     <Box title="Squads and abilities" tone="csharp" tech="C-19" planned milestone="M6-06">
@@ -54,14 +54,16 @@ flowchart LR
     { label: 'Resource node', note: 'entity with an amount', tone: 'data', planned: true },
     { label: 'Collect', note: 'ResourceCollected', tone: 'csharp', planned: true },
     { label: 'Deposit / wallet', tone: 'csharp', planned: true },
-    { label: 'Queue item', note: 'ProductionQueued', tone: 'csharp', planned: true },
-    { label: 'Progress per tick', note: 'ProductionProgress', tone: 'csharp', planned: true },
-    { label: 'Completed', note: 'your game spawns the result', tone: 'game', planned: true },
+    { label: 'Queue item', note: 'ProductionQueued', tone: 'csharp' },
+    { label: 'Progress per tick', note: 'ProductionProgress', tone: 'csharp' },
+    { label: 'Completed', note: 'your game spawns the result', tone: 'game' },
   ]}
 />
 
 - A **resource node** (a gold mine, a tree) is different from a **stockpile or wallet** (what a player owns).
-- Production advances on the simulation tick, not in a node's `_process`.
+- Production advances on the simulation tick, not in a node's `_process`. Each item carries its own duration;
+  a full queue rejects with a warning; cancelling refunds nothing unless the policy sets a refund fraction.
+  See `docs/production.md` in the repository for the contract.
 - The module reports completion; **your game decides what to spawn** — it never instantiates scenes by
   itself.
 
@@ -84,5 +86,5 @@ Both use a debug overlay, not game UI, and run headless smoke tests in 2D and 3D
 ## What this replaces
 
 The prototype `DamageableComponent`, `AttackComponent` family, `CollectableComponent`, `QueueComponent`,
-and `ConstructionManager` are deleted by the tasks above. Their known bugs — a broken range check, a
+and `ConstructionManager` are deleted (`QueueComponent` and `ConstructionManager` by `ProductionComponent`, M6-05) by the tasks above. Their known bugs — a broken range check, a
 typo that stops projectiles from dealing damage — are closed against those tasks, not patched.
