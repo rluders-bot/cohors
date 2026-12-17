@@ -56,7 +56,7 @@ attacker may hit a target and then apply damage through the damage model above. 
 | Entity | Entry point | Events |
 |---|---|---|
 | Simulation entity | `AttackSystem.TryAttack(attackerId, state, model, target)` | `AttackStarted`, `AttackCompleted`, `AttackFailed` buffers, plus the damage model's `DamageApplied`/`EntityDestroyed` (E-04) |
-| Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`, `ProjectileAttackComponent.generate_projectile`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
+| Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`, `ProjectileAttackComponent.launch`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
 
-`attack_failed(reason)` and `applied_damage(damage)` / `generated_projectile(proj)` signals remain for
+`attack_failed(reason)` and `applied_damage(damage)` / `projectile_launched(id)` signals remain for
 one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.
