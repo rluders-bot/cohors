@@ -1,47 +1,123 @@
 extends BaseComponent
 class_name CollectableComponent
+## A resource node on an entity (C-17, M6-04). The amounts live in the C# ResourceEconomy
+## (dotnet/Economy); this node registers its owner there, forwards collection, keeps the pre-M6
+## signals for one milestone, and emits E-05 on `channel` when one is assigned.
+##
+## A resource node is world state that gives resources up and runs out. A stockpile or player wallet
+## (ResourceStock) holds what an owner already has and has a capacity; use collect_into() to move
+## from one to the other. See docs/architecture/economy.md.
 
-## Emitted when resources are collected.
+const ECONOMY_SCRIPT := "res://addons/cohors/dotnet/Economy/EconomyModule.cs"
+
+## Emitted when resources are collected; `amount` is what was actually taken (> 0).
 signal on_collected(amount: int)
-## Emitted when resources run out.
+## Emitted once, when the node reaches zero.
 signal on_depleted()
 
 ## Type of resource this component manages (gold or wood)
-@export_enum("gold", "wood") var resource_type
-## AAA
-@export_range(0, 1000, 1, "or_greater") var resource_amount : int :
-	get: 
-		return _internal_amount
-	set(value):
-		_internal_amount = value
-		if _internal_amount <= 0:
-			_internal_amount = 0
-			on_depleted.emit()
-
-var _internal_amount : int = 1000
-
-## Whether the resource has been completely depleted (read-only)
-var  is_depleted : bool : 
-	set(value):
-		return # Can't set
+@export_enum("gold", "wood") var resource_type: String = "gold"
+## Amount at start. After the component is ready this is the amount remaining; change it only
+## through collect() and deplete().
+@export_range(0, 1000, 1, "or_greater") var resource_amount: int = 1000:
 	get:
-		return (resource_amount <= 0)
-	
+		return _economy.remaining(_node_id) if _registered else _initial_amount
+	set(value):
+		if _registered:
+			push_warning("CollectableComponent.resource_amount is read-only once ready; use collect()")
+			return
+		_initial_amount = maxi(value, 0)
+## Optional channel that receives RESOURCE_COLLECTED and RESOURCE_DEPLETED.
+@export var channel: EventChannel
+
+## Whether the node is empty (read-only).
+var is_depleted: bool:
+	get:
+		return resource_amount <= 0
+
+var _initial_amount: int = 1000
+var _economy: RefCounted
+var _node_id: int = EntityId.INVALID
+var _registered := false
+
+static var _local_ids := 0
+
 
 func _ready() -> void:
-	assert(get_owner() is BaseEntity, "Scene's owner isn't of type BaseEntity. Scene's owner name: " + get_owner().name)
+	super()
+	if Engine.is_editor_hint():
+		return
+	if _economy == null:
+		use_economy(load(ECONOMY_SCRIPT).new())
 
-# Reduces resource amount and returns the actual collected amount.
-func collect(amount: int) -> int:
-	if amount <= 0:
+
+## Binds a shared EconomyModule instead of this component's own; call before the node is ready or
+## at any time before the first collect. Re-registers the node in the new economy.
+func use_economy(economy: RefCounted) -> void:
+	var amount := resource_amount
+	if _registered:
+		_economy.remove_node(_node_id)
+		_economy.resource_collected.disconnect(_on_economy_collected)
+		_economy.resource_depleted.disconnect(_on_economy_depleted)
+	_economy = economy
+	_node_id = _resolve_id()
+	_registered = _economy.add_node(_node_id, resource_type, amount)
+	if _registered:
+		_economy.resource_collected.connect(_on_economy_collected)
+		_economy.resource_depleted.connect(_on_economy_depleted)
+
+
+## The EntityId of the entity this node belongs to (EntityId.INVALID before it is ready).
+func get_node_id() -> int:
+	return _node_id
+
+
+## Removes up to `amount` and returns what was actually taken: the request when enough remains,
+## the rest otherwise, 0 for zero, negative, or depleted. `collector` is the collecting entity's ID.
+func collect(amount: int, collector: int = EntityId.INVALID) -> int:
+	if not _registered:
 		return 0
-	var real_amount : int = amount
-	if amount > self.resource_amount:
-		real_amount = resource_amount
-	self.resource_amount = self.resource_amount - real_amount
-	on_collected.emit(real_amount)
-	return real_amount
+	return _economy.collect(_node_id, amount, collector)
 
-# Completely depletes the resource.
-func deplete(amount: int) -> void:
-	self.resource_amount = 0
+
+## Moves up to `amount` into a stock (handle from EconomyModule.create_stock), limited by the stock's
+## room. The node only loses what the stock accepted.
+func collect_into(stock: int, amount: int, collector: int = EntityId.INVALID) -> int:
+	if not _registered:
+		return 0
+	return _economy.collect_into(_node_id, stock, amount, collector)
+
+
+## Empties the node; emits on_collected for what it held, then on_depleted.
+func deplete() -> void:
+	if _registered:
+		_economy.deplete(_node_id, EntityId.INVALID)
+
+
+func _resolve_id() -> int:
+	var entity := owner if owner != null else get_parent()
+	while entity != null and not (entity is BaseEntity):
+		entity = entity.get_parent()
+	if entity is BaseEntity and entity.has_entity_id():
+		return entity.entity_id
+	# Standalone node (no entity or no registry): a local ID that never collides within this process.
+	_local_ids += 1
+	return EntityId.pack(_local_ids, EntityId.FIRST_GENERATION)
+
+
+func _on_economy_collected(node: int, type: String, amount: int, remaining: int, collector: int) -> void:
+	if node != _node_id:
+		return
+	on_collected.emit(amount)
+	if channel != null:
+		channel.emit(GameEvent.create(GameEvents.RESOURCE_COLLECTED, node, collector, null,
+				{"resource_type": type, "amount": amount, "remaining": remaining}))
+
+
+func _on_economy_depleted(node: int, type: String) -> void:
+	if node != _node_id:
+		return
+	on_depleted.emit()
+	if channel != null:
+		channel.emit(GameEvent.create(GameEvents.RESOURCE_DEPLETED, node, EntityId.INVALID, null,
+				{"resource_type": type}))

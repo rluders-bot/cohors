@@ -22,7 +22,7 @@ connecting it. Debug overlays and gizmos are part of the product, not an afterth
     <Box title="Signals" tone="gdscript" tech="Node dock">
       Every module documents its signals as output ports and exposes callable inputs.
     </Box>
-    <Box title="Module registry and inspectors" tone="gdscript" planned milestone="M7-01">
+    <Box title="Module registry and inspectors" tone="gdscript" milestone="M7-01">
       Enable modules, pick backends, and see configuration warnings in one place.
     </Box>
     <Box title="Debug dock and overlays" tone="gdscript" planned milestone="M5-05, M7-02">
@@ -90,3 +90,18 @@ consoles.
 
 A visual graph editor (behaviour or ability graphs) is optional and later; Godot no longer ships
 VisualScript, so it would be a custom `GraphEdit` tool, built only on real demand.
+
+## Editor modules and validation
+
+<Status state="done" milestone="M7-01" /> Editor features register through `EditorModule`
+(`addons/cohors/editor/`), listed in one table and entered by the plugin; reloading the plugin never
+registers one twice, and the project setting `cohors/editor/<id>` set to `false` turns one off.
+
+- **Inspector warnings** above `ModuleSpec`, `NavigationProfile`, `FormationLayout`, and `MovementProfile`.
+- **Cohors Modules panel** (read-only): each module's inputs, outputs, dependencies, and backends, with
+  missing dependencies, cycles, and disabled or unselected backends listed as problems.
+- **Headless validation** prints the same messages and exits `1` on an error, for CI:
+
+```sh
+godot --headless --path godot --script res://addons/cohors/editor/validate_project.gd
+```
