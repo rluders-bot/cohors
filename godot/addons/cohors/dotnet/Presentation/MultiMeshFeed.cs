@@ -3,6 +3,7 @@ using System;
 using Godot;
 using RTSFramework.Core;
 using RTSFramework.Simulation;
+using RTSFramework.Simulation.Hosting;
 
 namespace RTSFramework.Presentation;
 
@@ -45,6 +46,39 @@ public partial class MultiMeshFeed : RefCounted
 				positions[i].X, positions[i].Y, facing[i], (ushort)teams[i], radii[i], (byte)states[i]));
 		}
 		return true;
+	}
+
+	/// <summary>
+	/// Writes the driver's whole world into the snapshot in one call (M4-09): position, facing from the
+	/// velocity (kept when the unit is nearly still), team by creation order modulo <paramref name="teams"/>,
+	/// a constant radius. <paramref name="facing_sign"/> is 1 for 2D and -1 for 3D (yaw turns the other way).
+	/// Brackets the write with begin_tick and commit. Returns the unit count. The snapshot is indexed by the
+	/// slot of the ID, so the driver's <c>FirstIndex</c> must be small (0 for a scene with no Node entities).
+	/// </summary>
+	public int publish_world(SimulationDriver driver, float radius, int teams, float facing_sign)
+	{
+		var world = driver.World.GetSnapshot();
+		var previous = _snapshots.Current;
+		_snapshots.BeginTick();
+		teams = Math.Max(1, teams);
+		for (var i = 0; i < world.Count; i++)
+		{
+			var id = world.Ids[i];
+			var v = world.Velocities[i];
+			float facing;
+			if (v.X * v.X + v.Y * v.Y > 0.0001f)
+			{
+				facing = MathF.Atan2(v.Y, v.X) * facing_sign;
+			}
+			else
+			{
+				facing = previous.TryGet(id, out var old) ? old.Facing : 0f;
+			}
+			var p = world.Positions[i];
+			_snapshots.Set(id, new SnapshotEntity(p.X, p.Y, facing, (ushort)(i % teams), radius, 0));
+		}
+		_snapshots.Commit();
+		return world.Count;
 	}
 
 	public int remove_units(long[] ids)

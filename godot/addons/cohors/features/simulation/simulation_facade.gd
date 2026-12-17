@@ -106,3 +106,30 @@ func filter_live(ids: PackedInt64Array) -> PackedInt64Array:
 ## Positions of `ids` in order (Vector2.INF for a stale or unknown ID); one call for a whole group.
 func get_positions(ids: PackedInt64Array) -> PackedVector2Array:
 	return driver.get_positions(ids)
+
+
+## Gives the world a grid for path queries (M4-09): one byte per cell, row by row, non-zero is a wall.
+## Call after prepare() and before create_units().
+func prepare_navigation(width_cells: int, height_cells: int, cell_size: float, blocked: PackedByteArray) -> bool:
+	return driver.prepare_navigation(width_cells, height_cells, cell_size, blocked)
+
+
+## The last step's time in milliseconds per stage, in pipeline order (SimulationWorld stages).
+func get_stage_milliseconds() -> PackedFloat64Array:
+	return driver.get_stage_milliseconds()
+
+
+## Interpolation alpha (0..1) of the fixed-step accumulator, for presentation.
+func get_alpha() -> float:
+	return driver.get_alpha()
+
+
+func get_unit_count() -> int:
+	return driver.get_unit_count()
+
+
+## "native", "mixed" or "managed": where the world runs steering and path queries.
+func get_kernel_backend() -> String:
+	var steering: bool = driver.get_native_steering()
+	var paths: bool = driver.get_native_paths()
+	return "native" if steering and paths else "mixed" if steering or paths else "managed"
