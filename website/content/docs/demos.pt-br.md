@@ -16,8 +16,9 @@ lançadora lista todas.
 | Multidão | 1.000 unidades por um gargalo | M3 |
 | Simulação | 5.000 unidades desenhadas a partir de snapshots | M4 |
 | Visão | névoa de guerra em grade, revelação, minimapa | M5 |
-| Economia | coleta, esgotamento, filas de produção | M6 |
+| Construtor de base | posicionar um edifício, coletar, enfileirar e produzir uma unidade | M6 |
 | Combate | esquadrões, ataques, projéteis, habilidades | M6 |
+| Escaramuça de esquadrão | formação, ataque, dano, destruir um alvo (M6-07) | M6 |
 
 A primeira parte do Sandbox já existe: `godot/demo/sandbox/sandbox_2d.tscn` mostra uma unidade sobre
 uma grade, posicionada pelo adaptador espacial 2D, com um `CameraController2D` que se move (setas,

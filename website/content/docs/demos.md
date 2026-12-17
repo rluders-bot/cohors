@@ -16,8 +16,9 @@ controls. A launcher scene lists them.
 | Crowd | 1,000 units through a choke point | M3 |
 | Simulation | 5,000 units drawn from snapshots | M4 |
 | Vision | grid fog of war, reveal, minimap | M5 |
-| Economy | collection, depletion, production queues | M6 |
+| Base builder | place a building, harvest, queue and produce a unit | M6 |
 | Combat | squads, attacks, projectiles, abilities | M6 |
+| Squad skirmish | formation, attack, damage, destroy a target (M6-07) | M6 |
 
 The first piece of the Sandbox is in: `godot/demo/sandbox/sandbox_2d.tscn` shows one unit on a grid,
 placed through the 2D spatial adapter, with a `CameraController2D` that pans (arrow keys, screen edges)
