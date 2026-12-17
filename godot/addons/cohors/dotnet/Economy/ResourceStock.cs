@@ -1,0 +1,63 @@
+using System;
+using System.Collections.Generic;
+
+namespace RTSFramework.Economy;
+
+/// <summary>
+/// A stockpile or player wallet (C-17, M6-04): amounts per resource type behind an optional capacity.
+/// It is not a resource node: a node is a world entity that gives resources up and runs out; a stock
+/// holds what an owner already has and refuses what does not fit. Amounts are integers.
+/// </summary>
+public sealed class ResourceStock
+{
+	private readonly Dictionary<string, int> _amounts = new();
+
+	/// <summary>Per-type capacity; <see cref="Unlimited"/> (the default) never refuses a deposit.</summary>
+	public int Capacity { get; }
+
+	public const int Unlimited = int.MaxValue;
+
+	public ResourceStock(int capacity = Unlimited)
+	{
+		if (capacity < 0)
+		{
+			throw new ArgumentOutOfRangeException(nameof(capacity), "capacity cannot be negative");
+		}
+		Capacity = capacity;
+	}
+
+	public int Amount(string type) => _amounts.TryGetValue(type, out var amount) ? amount : 0;
+
+	/// <summary>How much more of <paramref name="type"/> fits.</summary>
+	public int Room(string type) => Capacity - Amount(type);
+
+	/// <summary>Adds up to <paramref name="amount"/>; returns what was accepted (0 for amount &lt;= 0 or a full stock).</summary>
+	public int Deposit(string type, int amount)
+	{
+		if (amount <= 0 || string.IsNullOrEmpty(type))
+		{
+			return 0;
+		}
+		var accepted = Math.Min(amount, Room(type));
+		if (accepted > 0)
+		{
+			_amounts[type] = Amount(type) + accepted;
+		}
+		return accepted;
+	}
+
+	/// <summary>Removes up to <paramref name="amount"/>; returns what was actually taken.</summary>
+	public int Withdraw(string type, int amount)
+	{
+		if (amount <= 0)
+		{
+			return 0;
+		}
+		var taken = Math.Min(amount, Amount(type));
+		if (taken > 0)
+		{
+			_amounts[type] = Amount(type) - taken;
+		}
+		return taken;
+	}
+}
