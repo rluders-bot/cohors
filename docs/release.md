@@ -23,13 +23,15 @@ install guide.
 SemVer with `0.x` until `1.0.0` (ADR-023, [CHANGELOG.md](../CHANGELOG.md)): breaking changes are
 allowed in minor versions and listed in the changelog. The version lives in
 `godot/addons/cohors/plugin.cfg`; `godot/project.godot` (`config/version`),
-`godot/RTSFramework.csproj` (`<Version>`), `native/CMakeLists.txt` (`project(... VERSION)`) and the
-`## [version]` heading in `CHANGELOG.md` must equal it. The tag is `v<version>`. A suffix such as
+`godot/RTSFramework.csproj` (`<Version>`), the macOS `application/short_version` and
+`application/version` in `godot/export_presets.cfg`, and the `## [version]` heading in `CHANGELOG.md`
+must equal it. `native/CMakeLists.txt` (`project(... VERSION)`) takes only numeric components, so it
+carries the numeric core (`0.1.0` for `0.1.0-rc.1`). The tag is `v<version>`. A suffix such as
 `-rc.1` makes the GitHub release a pre-release.
 
 ## Release steps
 
-1. In one PR: set the version in the five places above, change `## [x.y.z] - Unreleased` to the
+1. In one PR: set the version in the places above, change `## [x.y.z] - Unreleased` to the
    date, and make sure the changelog lists every user-visible change. Run
    `tools/release/check-version.sh` locally.
 2. Merge it; make sure `Godot CI` is green on `main`.
@@ -37,7 +39,7 @@ allowed in minor versions and listed in the changelog. The version lives in
    job to pass, in particular the Windows and macOS native builds and the macOS export, which `Godot
    CI` does not cover (the first release must not be their first run). Download the `release-assets`
    artifact and spot-check it. Fix any failure in a PR and rehearse again.
-4. Tag and push: `git tag -s v0.1.0 -m "Cohors 0.1.0" && git push origin v0.1.0`.
+4. Tag and push: `V=0.1.0; git tag -s "v$V" -m "Cohors $V" && git push origin "v$V"`.
 5. The `Release` workflow checks that tag and files agree, builds and tests the native extension on
    Linux, Windows, and macOS, runs the GDScript and C# tests with the extension, packages the addon,
    runs the clean-install check, exports the three desktop builds, and creates the draft release.
@@ -73,8 +75,8 @@ release job runs it before exporting.
 universal): `template_debug` for the editor and debug exports, `template_release` for release
 exports. Godot selects the entry from the running platform and build type; nothing is configured by
 hand. Exports keep the matching library next to the game (the export presets no longer exclude
-`addons/cohors/native`). If the extension fails to load, the C# kernels run instead (ADR-026,
-ADR-028). Native binaries are never committed: `godot/addons/cohors/native/` is git-ignored and the
+`addons/cohors/native`). If the extension fails to load, the C# kernels run instead in `Auto` mode; a backend set to `Native`
+fails when the extension is missing (ADR-026, ADR-028). Native binaries are never committed: `godot/addons/cohors/native/` is git-ignored and the
 package script refuses to build when any listed library is missing.
 
 ## Asset Library notes
@@ -88,7 +90,9 @@ does not automate it.
 ## Rollback
 
 - **Before publishing:** delete the draft release and the tag
-  (`git push --delete origin v0.1.0 && git tag -d v0.1.0`), fix, and tag again.
+  (`V=0.1.0; git push --delete origin "v$V" && git tag -d "v$V"`, with `V` the version of the failed
+  draft), fix, and tag again. Cancel any run of that tag still in progress first; the draft step also
+  refuses a tag that no longer points at the commit the run built.
 - **After publishing, a bad release:** mark it as a pre-release or delete it on GitHub so the
   "latest" link moves back, then release a patch (`0.1.1`) with the fix and a changelog entry under
   **Fixed**. Do not move or reuse a published tag: users and the Asset Library cache by tag.

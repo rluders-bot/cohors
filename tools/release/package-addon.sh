@@ -16,14 +16,17 @@ max_bytes=$((100 * 1024 * 1024))
 
 # Every platform and target the .gdextension lists must have its library, or a user on that platform
 # gets an extension that fails to load.
+manifest="$native_dir/cohors_native.gdextension"
+[[ -r "$manifest" ]] || { echo "::error::$manifest is missing or unreadable" >&2; exit 1; }
+libs="$(sed -n 's/^[a-z0-9_]\+\.[a-z0-9_.]\+ = "res:\/\/addons\/cohors\/native\/\([^"]*\)"$/\1/p' "$manifest")"
+[[ -n "$libs" ]] || { echo "::error::$manifest lists no libraries" >&2; exit 1; }
 missing=0
-while IFS= read -r lib; do
-	rel="${lib#res://addons/cohors/native/}"
+while IFS= read -r rel; do
 	if [[ ! -f "$native_dir/$rel" ]]; then
 		echo "::error::missing native library $rel in $native_dir" >&2
 		missing=1
 	fi
-done < <(sed -n 's/^[a-z]*\.[a-z]*\(\.[a-z0-9_]*\)\? = "\(res:[^"]*\)"$/\2/p' "$native_dir/cohors_native.gdextension")
+done <<<"$libs"
 [[ $missing -eq 0 ]] || exit 1
 
 stage="$(mktemp -d)"

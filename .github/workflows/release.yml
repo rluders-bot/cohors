@@ -36,7 +36,8 @@ jobs:
         run: |
           tag=""
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then tag="$GITHUB_REF_NAME"; fi
-          echo "version=$(tools/release/check-version.sh "$tag")" >> "$GITHUB_OUTPUT"
+          version="$(tools/release/check-version.sh "$tag")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   native:
     name: Native extension (${{ matrix.name }})
@@ -75,6 +76,16 @@ jobs:
         run: |
           cmake -S native -B native/build-release -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=template_release -DCOHORS_BUILD_TESTS=OFF "${{ matrix.args }}"
           cmake --build native/build-release --config Release --parallel 3
+
+      # godot-cpp adds ".universal" to a macOS library built for several architectures; the
+      # .gdextension manifest names the plain file, so normalize (a no-op when no suffix is added).
+      - name: Normalize macOS library names
+        if: matrix.name == 'macos'
+        run: |
+          shopt -s nullglob
+          for f in godot/addons/cohors/native/bin/*.universal.dylib; do
+            mv -v "$f" "${f%.universal.dylib}.dylib"
+          done
 
       - name: List libraries
         run: ls -la godot/addons/cohors/native godot/addons/cohors/native/bin
@@ -174,10 +185,17 @@ jobs:
           if-no-files-found: error
 
       - name: Create the draft release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The tag must still point at the commit this run built (it may have been deleted and
+          # recreated while the run was in flight, see Rollback in docs/release.md).
+          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)"
+          if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME now points at $tag_sha, this run built $GITHUB_SHA" >&2
+            exit 1
+          fi
           prerelease=()
           [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${prerelease[@]}" \

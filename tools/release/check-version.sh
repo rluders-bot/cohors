@@ -22,8 +22,18 @@ expect "godot/project.godot config/version" \
 	"$(sed -n 's/^config\/version="\([^"]*\)"$/\1/p' "$root/godot/project.godot")"
 expect "godot/RTSFramework.csproj <Version>" \
 	"$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' "$root/godot/RTSFramework.csproj")"
-expect "native/CMakeLists.txt project VERSION" \
-	"$(sed -n 's/^project(cohors_native VERSION \([0-9][^ ]*\) .*/\1/p' "$root/native/CMakeLists.txt")"
+# CMake's project(VERSION) accepts only numeric components, so it carries the version core
+# (0.1.0 for 0.1.0-rc.1); the other files carry the full version.
+core="${version%%-*}"
+cmake_version="$(sed -n 's/^project(cohors_native VERSION \([0-9][^ ]*\) .*/\1/p' "$root/native/CMakeLists.txt")"
+if [[ "$cmake_version" != "$core" ]]; then
+	echo "::error::native/CMakeLists.txt project VERSION is '$cmake_version', expected '$core' (the numeric core of '$version')" >&2
+	fail=1
+fi
+for key in application/short_version application/version; do
+	expect "godot/export_presets.cfg macOS $key" \
+		"$(sed -n "s|^$key=\"\([^\"]*\)\"\$|\1|p" "$root/godot/export_presets.cfg" | tail -1)"
+done
 grep -Eq "^## \[$version\]" "$root/CHANGELOG.md" || {
 	echo "::error::CHANGELOG.md has no '## [$version]' section" >&2
 	fail=1

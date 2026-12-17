@@ -24,7 +24,7 @@ expect_fail "release notes fail for an unknown version" "$here/release-notes.sh"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 native="$work/native"; mkdir -p "$native/bin"
 cp "$root/native/godot_extension/cohors_native.gdextension" "$native/"
-sed -n 's/^[a-z]*\.[a-z]*\(\.[a-z0-9_]*\)\? = "res:\/\/addons\/cohors\/native\/\(.*\)"$/\2/p' "$native/cohors_native.gdextension" |
+sed -n 's/^[a-z0-9_]\+\.[a-z0-9_.]\+ = "res:\/\/addons\/cohors\/native\/\(.*\)"$/\1/p' "$native/cohors_native.gdextension" |
 	while read -r lib; do echo fake > "$native/$lib"; done
 if git -C "$root" ls-files --error-unmatch godot/addons/cohors/README.md >/dev/null 2>&1; then
 	"$here/package-addon.sh" "$version" "$native" "$work/out" >/dev/null 2>&1 && ok "package builds" || fail "package builds"
@@ -39,8 +39,16 @@ if git -C "$root" ls-files --error-unmatch godot/addons/cohors/README.md >/dev/n
 	grep -qv '^addons/cohors/' <<<"$listing" && fail "everything is under addons/cohors/" || ok "everything is under addons/cohors/"
 	"$here/package-addon.sh" "$version" "$native" "$work/out2" >/dev/null 2>&1
 	cmp -s "$zip" "$work/out2/cohors-$version.zip" && ok "package is reproducible" || fail "package is reproducible"
-	rm "$native/bin/"*macos*release*
-	expect_fail "package fails when a platform library is missing" "$here/package-addon.sh" "$version" "$native" "$work/out3"
+	for platform in macos linux windows; do
+		mkdir -p "$work/hold"
+		mv "$native/bin/"*"$platform"*release* "$work/hold/"
+		expect_fail "package fails when the $platform release library is missing" \
+			"$here/package-addon.sh" "$version" "$native" "$work/out3"
+		mv "$work/hold/"* "$native/bin/"
+	done
+	mv "$native/cohors_native.gdextension" "$work/manifest.bak"
+	expect_fail "package fails without the native manifest" "$here/package-addon.sh" "$version" "$native" "$work/out4"
+	mv "$work/manifest.bak" "$native/cohors_native.gdextension"
 else
 	echo "skip - package tests need the addon README committed"
 fi

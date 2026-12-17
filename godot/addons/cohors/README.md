@@ -22,8 +22,8 @@ platform and target, listed in `native/cohors_native.gdextension`:
 | macOS (universal) | `libcohors_native.macos.template_debug.dylib` | `...template_release.dylib` |
 
 Godot picks the entry that matches the running platform and build type. If the library cannot load
-(for example another CPU architecture), the C# implementations run instead; they are the reference
-behaviour. macOS libraries are not signed or notarized: see the project's `docs/release.md`.
+(for example another CPU architecture), the C# implementations run instead in `Auto` mode (they are the reference
+behaviour); a backend explicitly set to `Native` fails without the extension. macOS libraries are not signed or notarized: see the project's `docs/release.md`.
 
 Version, policy and changes: `0.x` releases may break the API in a minor version and always list it
 in the changelog (`CHANGELOG.md` in the repository).
