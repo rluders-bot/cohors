@@ -19,7 +19,7 @@
 </div>
 
 > [!CAUTION]
-> **Pre-release.** Cohors has no release yet. The code on `main` is a GDScript prototype that is being
+> **Pre-release.** The first tagged release (`0.1.0`, [changelog](CHANGELOG.md), [release guide](docs/release.md)) is not published yet. The code on `main` is a GDScript prototype that is being
 > replaced module by module, **without backward compatibility**, until the first release (`0.1.0`).
 > Do not build on it yet.
 

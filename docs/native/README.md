@@ -47,8 +47,8 @@ ones listed in `godot/.godot/extension_list.cfg`.
   crash on exit when a headless import discovers a new extension next to an existing `.godot` cache.
 - If you delete the build, remove the line from `extension_list.cfg` too (or delete `.godot/`). A
   listed extension that is missing is an import error.
-- Exports exclude `addons/cohors/native/*` until the release packaging work (M7-04) ships prebuilt
-  libraries.
+- Exports include `addons/cohors/native/`: the release workflow (M7-04) builds the libraries per
+  platform and the desktop exports bundle them (see `docs/release.md`).
 
 ## What the core has
 
