@@ -21,6 +21,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How does a module declare its inputs, outputs, and dependencies? | [modules.md](modules.md) |
 | Contributors | How does framework code read positions in 2D and 3D? | [spatial.md](spatial.md) |
 | Contributors | How do neighbour queries work (spatial hash, result cap, cell size)? | [spatial-index.md](spatial-index.md) |
+| Contributors | How does grid visibility work (line of sight, cone, explored vs visible, events)? | [vision.md](vision.md) |
 | Contributors | How are simulation entities stored (SoA arrays, ID allocator, component mask, memory)? | [entity-storage.md](entity-storage.md) |
 | Contributors | How does the fixed-tick `SimulationWorld` step, and what caps catch-up? | [simulation.md](simulation.md) |
 | Contributors | What does the simulation guarantee for replay (seed, command log, state hash, limits)? | [determinism.md](determinism.md) |
