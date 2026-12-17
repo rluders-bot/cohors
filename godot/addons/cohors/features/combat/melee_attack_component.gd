@@ -1,17 +1,15 @@
 @tool
 extends AttackComponent
 class_name MeleeAttackComponent
+## Melee facade (M6-02): attacks a target in `attack_range` through the shared C# rules.
 
-## Emitted when applying damage.
+## Emitted with the health actually removed when an attack lands (kept for one milestone).
 signal applied_damage(damage: int)
 
-func apply_damage(target: UnitEntity, damage: int) -> int:
-	if target == null:
-		return 0
-	if self.target_in_range(target):
-		var damageComponent := target.get_component(DamageableComponent) as DamageableComponent
-		if damageComponent != null:
-			var real_damage : int = damageComponent.apply_damage(damage)
-			applied_damage.emit(real_damage)
-			return real_damage
-	return 0
+
+## Attacks `target` once; returns the health removed, or 0 when the attack was refused.
+func attack(target: Node) -> int:
+	var real_damage := try_attack(target)
+	if real_damage > 0:
+		applied_damage.emit(real_damage)
+	return real_damage

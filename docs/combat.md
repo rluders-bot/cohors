@@ -26,3 +26,37 @@ native port can mirror it.
 `DamageableComponent` keeps the `on_damage(amount)` and `on_destroyed()` signals for one milestone.
 It holds no health arithmetic. Tests: `tests/csharp/DamageModelTest.cs`,
 `tests/gdscript/test_damageable_component.gd`.
+
+# Attack, targeting, and range (C-16, M6-02)
+
+`AttackRules`, `AttackModel`, and `AttackSystem` (`addons/cohors/dotnet/Combat/`) decide whether an
+attacker may hit a target and then apply damage through the damage model above. No Godot types, no clocks.
+
+## Rules
+
+- Check order: target dead, target friendly (same team, including the attacker itself), out of range,
+  height, cooldown. A cooldown never hides an invalid target.
+- **Range** is a ground-plane distance in world units (2D: x,y; 3D: x,z), compared as
+  `dx² + dy² <= Range²`: a target exactly at `Range` is in range. Entity radii are not added.
+- **3D height rule:** height does not change range. `AttackProfile.MaxHeightDifference` is infinite by
+  default (ignored); when finite, `|Δheight|` above it fails with `height_out_of_range`.
+- **Cooldown:** `AttackModel.Start()` after a landed attack, `Tick(delta)` with caller-supplied seconds.
+  Refused attacks never start it.
+- Failure reasons (the E-03 `ORDER_FAILED` `payload.reason`): `no_target`, `target_missing`,
+  `target_dead`, `target_friendly`, `out_of_range`, `height_out_of_range`, `on_cooldown`.
+  `on_cooldown` is reported to the attacker but not published as an order failure.
+- `AttackTarget` is a shared handle: it holds an `EntityId` (or a fixed point), never a copied position
+  or health. Every attacker or projectile holding the same instance resolves it through an
+  `ITargetSource` on each check, so they all see the target move or die; `Retarget` switches all holders.
+  A point target is range-checked only and cannot be damaged (projectile resolution is M6-03).
+- Target acquisition is not part of this module.
+
+## Entry points
+
+| Entity | Entry point | Events |
+|---|---|---|
+| Simulation entity | `AttackSystem.TryAttack(attackerId, state, model, target)` | `AttackStarted`, `AttackCompleted`, `AttackFailed` buffers, plus the damage model's `DamageApplied`/`EntityDestroyed` (E-04) |
+| Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`, `ProjectileAttackComponent.generate_projectile`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
+
+`attack_failed(reason)` and `applied_damage(damage)` / `generated_projectile(proj)` signals remain for
+one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.

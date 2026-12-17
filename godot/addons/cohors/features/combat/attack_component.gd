@@ -1,35 +1,138 @@
 @tool
 extends BaseComponent
 class_name AttackComponent
+## Node-entity facade over the C# attack rules (C-16, M6-02). Target validation, the range check and the
+## cooldown live in AttackBridge/AttackRules; this node reads positions and teams, forwards them, and
+## publishes the outcome as signals and E-03 events. Damage goes through the target's
+## DamageableComponent (M6-01), which emits E-04.
+##
+## Range is measured on the ground plane: (x, z) for Node3D entities, (x, y) for Node2D entities, and
+## a target exactly at `attack_range` is in range. The 3D height rule: height is ignored unless
+## `max_height_difference` is set (>= 0), then the vertical gap must not exceed it.
 
-@export_range(0,1,100,"or_greater") var attack_range : int :
+## Emitted when `try_attack` is refused. `reason` is an E-03 reason such as "out_of_range".
+signal attack_failed(reason: String)
+
+## Maximum ground-plane distance, in world units, at which a target can be attacked.
+@export_range(0, 100, 0.1, "or_greater") var attack_range: float = 10.0:
 	set(value):
-		_attack_range = value
-		_attack_range_squared = value**2
-	get:
-		return _attack_range
-# Storing both the original attack range and its squared value to avoid performance-costly square root calculations
-# We pre-calculate attack_range² and use it directly for distance comparisons in the in_range() method
-# This is more efficient than calculating square roots for distance checks
-var _attack_range : int = 10
-var _attack_range_squared : int = 100
+		attack_range = value
+		_configure()
+## Health removed per attack.
+@export_range(0, 100, 1, "or_greater") var damage: int = 10:
+	set(value):
+		damage = value
+		_configure()
+## Seconds between attacks.
+@export_range(0, 10, 0.05, "or_greater") var cooldown: float = 1.0:
+	set(value):
+		cooldown = value
+		_configure()
+## Largest vertical gap an attack can bridge (3D); negative ignores height.
+@export var max_height_difference: float = -1.0:
+	set(value):
+		max_height_difference = value
+		_configure()
+## Optional channel that receives ORDER_FAILED for refused attacks (E-03).
+@export var event_channel: EventChannel
 
-# Called when the node enters the scene tree for the first time.
+var _bridge := AttackBridge.new()
+
+
 func _ready() -> void:
-	pass # Replace with function body.
+	super()
+	_configure()
 
 
-# Called every frame. 'delta' is the elapsed time since the previous frame.
 func _process(delta: float) -> void:
-	pass
+	if not Engine.is_editor_hint():
+		tick(delta)
 
 
-func target_in_range(target: UnitEntity) -> bool:
-	return in_range(Vector2(target.position.x, target.position.z))
-	
+## Advances the attack cooldown by `delta` seconds.
+func tick(delta: float) -> void:
+	_bridge.Tick(delta)
+
+
+func get_cooldown_remaining() -> float:
+	return _bridge.GetCooldownRemaining()
+
+
+func target_in_range(target: Node) -> bool:
+	return in_range(_ground_of(target))
+
+
 func surface_in_range(point: Vector3) -> bool:
 	return in_range(Vector2(point.x, point.z))
 
-func in_range(targetPosition2D: Vector2) -> bool:
-	var ownerPosition2D: Vector2 = Vector2(owner.position.x, owner.position.z)
-	return (owner.distance_squared_to(targetPosition2D) <= _attack_range_squared)
+
+func in_range(target_ground: Vector2) -> bool:
+	return _bridge.InRange(_ground_of(owner), target_ground)
+
+
+## "" when `target` (an entity node) can be attacked now, otherwise the reason: no_target,
+## target_missing, target_dead, target_friendly, out_of_range, height_out_of_range or on_cooldown.
+func check_target(target: Node) -> String:
+	if target == null or not is_instance_valid(target):
+		return "no_target"
+	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
+	if damageable == null:
+		return "target_missing"
+	return _bridge.Check(_ground_of(owner), _height_of(owner), _team_of(owner),
+		_ground_of(target), _height_of(target), _team_of(target), damageable.is_alive(), true)
+
+
+## Like check_target, for a shared AttackTarget (entity or point).
+func check_attack_target(target: AttackTarget) -> String:
+	if target == null or not target.has_target():
+		return "no_target"
+	if target.get_target_unit() != null:
+		return check_target(target.get_target_unit())
+	var point := target.get_target_position()
+	return _bridge.Check(_ground_of(owner), _height_of(owner), _team_of(owner),
+		Vector2(point.x, point.z), point.y, -1, true, false)
+
+
+## Attacks `target` once if it is valid, in range and off cooldown. Returns the damage applied, or 0
+## after emitting `attack_failed` (and ORDER_FAILED, except for cooldown, which is not an order error).
+func try_attack(target: Node) -> int:
+	var reason := check_target(target)
+	if not reason.is_empty():
+		_fail(reason, target)
+		return 0
+	_bridge.Start()
+	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
+	return damageable.apply_damage(_bridge.GetDamage(), _entity_id_of(owner))
+
+
+func _configure() -> void:
+	_bridge.Configure(attack_range, damage, cooldown, max_height_difference)
+
+
+func _fail(reason: String, target: Node) -> void:
+	attack_failed.emit(reason)
+	if event_channel == null or reason == "on_cooldown":
+		return
+	var other := _entity_id_of(target) if target != null and is_instance_valid(target) else EntityId.INVALID
+	event_channel.emit(GameEvent.create(GameEvents.ORDER_FAILED, _entity_id_of(owner), other, null,
+		{"reason": reason}))
+
+
+static func _ground_of(node: Node) -> Vector2:
+	if node is Node3D:
+		return Vector2(node.global_position.x, node.global_position.z)
+	if node is Node2D:
+		return node.global_position
+	return Vector2.ZERO
+
+
+static func _height_of(node: Node) -> float:
+	return node.global_position.y if node is Node3D else 0.0
+
+
+static func _team_of(node: Node) -> int:
+	return node.team if node != null and "team" in node else -1
+
+
+static func _entity_id_of(node: Node) -> int:
+	return node.entity_id if node != null and "entity_id" in node else EntityId.INVALID
