@@ -29,7 +29,7 @@ sed -n 's/^[a-z]*\.[a-z]*\(\.[a-z0-9_]*\)\? = "res:\/\/addons\/cohors\/native\/\
 if git -C "$root" ls-files --error-unmatch godot/addons/cohors/README.md >/dev/null 2>&1; then
 	"$here/package-addon.sh" "$version" "$native" "$work/out" >/dev/null 2>&1 && ok "package builds" || fail "package builds"
 	zip="$work/out/cohors-$version.zip"
-	listing="$(unzip -Z1 "$zip" 2>/dev/null)"
+	listing="$(python3 -I -c "import sys,zipfile;print(*zipfile.ZipFile(sys.argv[1]).namelist(),sep=chr(10))" "$zip" 2>/dev/null)"
 	for f in addons/cohors/plugin.cfg addons/cohors/LICENSE addons/cohors/README.md \
 		addons/cohors/native/cohors_native.gdextension; do
 		grep -qx "$f" <<<"$listing" && ok "package has $f" || fail "package has $f"

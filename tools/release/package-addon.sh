@@ -48,9 +48,19 @@ fi
 mkdir -p "$out_dir"
 zip_path="$(cd "$out_dir" && pwd)/cohors-$version.zip"
 rm -f "$zip_path"
-# Fixed timestamps and sorted entries make the archive reproducible from the same inputs.
-(cd "$stage" && find addons -type f -print0 | sort -z | xargs -0 touch -d '2000-01-01 00:00:00 UTC' \
-	&& find addons -type f | LC_ALL=C sort | zip -X -q "$zip_path" -@)
+# Sorted entries, fixed timestamps and permissions make the archive reproducible from the same inputs.
+python3 -I - "$stage" "$zip_path" <<'PY'
+import os, sys, zipfile
+stage, out = sys.argv[1:3]
+names = sorted(os.path.join(d, f)[len(stage) + 1:] for d, _, fs in os.walk(stage) for f in fs)
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for n in names:
+        info = zipfile.ZipInfo(n, (2000, 1, 1, 0, 0, 0))
+        info.external_attr = 0o644 << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        with open(os.path.join(stage, n), "rb") as f:
+            z.writestr(info, f.read())
+PY
 
 size=$(stat -c %s "$zip_path")
 (( size <= max_bytes )) || { echo "::error::package is $size bytes, over the $max_bytes limit" >&2; exit 1; }

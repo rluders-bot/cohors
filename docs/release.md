@@ -4,6 +4,9 @@ A tagged commit produces a **draft** GitHub release with the addon package and t
 builds (M7-04). The workflow is [`release.yml`](../.github/workflows/release.yml); the helper
 scripts are in [`tools/release/`](../tools/release).
 
+`tools/release/test-release-scripts.sh` tests the helpers (version agreement, release notes, package layout
+and reproducibility); `Godot CI` runs it on every pull request.
+
 ## What a release contains
 
 | Asset | Content |

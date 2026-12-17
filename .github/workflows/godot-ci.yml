@@ -54,6 +54,9 @@ jobs:
       - name: Reject legacy global wiring
         run: tools/ci/check-legacy-patterns.sh godot
 
+      - name: Test the release scripts
+        run: tools/release/test-release-scripts.sh
+
       - name: Import project headless
         run: tools/ci/godot-import.sh godot
 
