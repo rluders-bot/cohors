@@ -1,0 +1,248 @@
+{
+  "schema": "cohors.benchmark_report",
+  "schema_version": 1,
+  "status": "ok",
+  "error": "",
+  "created_utc": "2026-12-17T00:03:30Z",
+  "engine": {
+    "version": "4.8-stable (official).mono",
+    "build": "6b1d9928daae3867beddb1110a99468b4b09cf34"
+  },
+  "git_commit": "a66beb0f1400e52f46b18a4e2d221b0f51a4eabd",
+  "scenario": {
+    "id": "simulation_tick",
+    "dimension": "none",
+    "unit_count": 5000
+  },
+  "seed": 1,
+  "warmup_frames": 10,
+  "measured_frames": 120,
+  "runs": 2,
+  "frame_ms": {
+    "p50": 1477.122,
+    "p95": 1649.302,
+    "p99": 1704.416,
+    "max": 1738.811,
+    "samples": 240
+  },
+  "tick_ms": {
+    "p50": 1476.955,
+    "p95": 1649.124,
+    "p99": 1704.213,
+    "max": 1737.951,
+    "samples": 240
+  },
+  "systems": {
+    "commands_n01000": {
+      "p50": 0.00336,
+      "p95": 0.004055,
+      "p99": 0.006116,
+      "max": 0.00631,
+      "samples": 240
+    },
+    "navigation_intent_n01000": {
+      "p50": 39.724643,
+      "p95": 78.647847,
+      "p99": 92.274526,
+      "max": 96.202083,
+      "samples": 240
+    },
+    "steering_n01000": {
+      "p50": 38.395408,
+      "p95": 42.446112,
+      "p99": 44.28832,
+      "max": 44.569506,
+      "samples": 240
+    },
+    "movement_n01000": {
+      "p50": 0.540823,
+      "p95": 0.609795,
+      "p99": 0.648914,
+      "max": 0.798727,
+      "samples": 240
+    },
+    "post_step_n01000": {
+      "p50": 0.168574,
+      "p95": 0.202751,
+      "p99": 0.221972,
+      "max": 0.62352,
+      "samples": 240
+    },
+    "snapshot_n01000": {
+      "p50": 0.153493,
+      "p95": 0.172019,
+      "p99": 0.17722,
+      "max": 0.249774,
+      "samples": 240
+    },
+    "total_n01000": {
+      "p50": 79.490542,
+      "p95": 120.358585,
+      "p99": 135.391482,
+      "max": 140.112009,
+      "samples": 240
+    },
+    "commands_n02000": {
+      "p50": 0.004397,
+      "p95": 0.00531,
+      "p99": 0.006757,
+      "max": 0.01079,
+      "samples": 240
+    },
+    "navigation_intent_n02000": {
+      "p50": 83.912203,
+      "p95": 129.628322,
+      "p99": 144.712784,
+      "max": 157.624121,
+      "samples": 240
+    },
+    "steering_n02000": {
+      "p50": 154.026397,
+      "p95": 171.163643,
+      "p99": 179.228693,
+      "max": 191.422489,
+      "samples": 240
+    },
+    "movement_n02000": {
+      "p50": 1.081761,
+      "p95": 1.240989,
+      "p99": 1.281152,
+      "max": 1.373571,
+      "samples": 240
+    },
+    "post_step_n02000": {
+      "p50": 0.364574,
+      "p95": 0.422235,
+      "p99": 0.710173,
+      "max": 1.005055,
+      "samples": 240
+    },
+    "snapshot_n02000": {
+      "p50": 0.303691,
+      "p95": 0.341341,
+      "p99": 0.392092,
+      "max": 0.562181,
+      "samples": 240
+    },
+    "total_n02000": {
+      "p50": 241.338341,
+      "p95": 291.125568,
+      "p99": 313.829949,
+      "max": 319.364422,
+      "samples": 240
+    },
+    "commands_n05000": {
+      "p50": 0.008409,
+      "p95": 0.009574,
+      "p99": 0.013943,
+      "max": 0.020682,
+      "samples": 240
+    },
+    "navigation_intent_n05000": {
+      "p50": 189.390919,
+      "p95": 232.1604,
+      "p99": 242.361389,
+      "max": 250.421229,
+      "samples": 240
+    },
+    "steering_n05000": {
+      "p50": 963.334956,
+      "p95": 1067.463038,
+      "p99": 1092.119333,
+      "max": 1094.267822,
+      "samples": 240
+    },
+    "movement_n05000": {
+      "p50": 2.687806,
+      "p95": 3.117156,
+      "p99": 3.268449,
+      "max": 4.02903,
+      "samples": 240
+    },
+    "post_step_n05000": {
+      "p50": 0.976756,
+      "p95": 1.113963,
+      "p99": 1.503506,
+      "max": 1.939132,
+      "samples": 240
+    },
+    "snapshot_n05000": {
+      "p50": 0.750397,
+      "p95": 0.8284,
+      "p99": 0.929965,
+      "max": 0.975849,
+      "samples": 240
+    },
+    "total_n05000": {
+      "p50": 1160.139848,
+      "p95": 1286.97783,
+      "p99": 1323.755218,
+      "max": 1335.2361,
+      "samples": 240
+    }
+  },
+  "memory": {
+    "static_bytes": 80651767,
+    "static_peak_bytes": 82587341,
+    "video_bytes": 0.0,
+    "node_count": 2.0,
+    "object_count": 1548.0,
+    "rss_peak_bytes": 228200448,
+    "rss_bytes": 228200448
+  },
+  "environment": {
+    "cpu": "Intel Core Processor (Skylake, IBRS)",
+    "cpu_threads": 6,
+    "ram_bytes": 12524113920,
+    "os": "Fedora Linux 45 (Container Image)",
+    "gpu": "",
+    "gpu_vendor": "",
+    "graphics_api": "vulkan ",
+    "driver": "",
+    "display_server": "headless",
+    "headless": true,
+    "window": [
+      0,
+      0
+    ],
+    "window_mode": -1,
+    "vsync_mode": -1,
+    "screen_refresh_hz": -1.0,
+    "physics_ticks_per_second": 60,
+    "max_fps": 0
+  },
+  "notes": [],
+  "manifest": {
+    "unit_counts": [
+      1000,
+      2000,
+      5000
+    ],
+    "stats": {
+      "n01000": {
+        "units": 1000,
+        "tick": 130,
+        "rejected_commands": 0,
+        "unroutable_commands": 0
+      },
+      "n02000": {
+        "units": 2000,
+        "tick": 130,
+        "rejected_commands": 0,
+        "unroutable_commands": 0
+      },
+      "n05000": {
+        "units": 5000,
+        "tick": 130,
+        "rejected_commands": 0,
+        "unroutable_commands": 0
+      }
+    },
+    "note": "simulation only (grid A* navigation, C# steering, snapshot write); no presentation"
+  },
+  "monitors_max_ms": {
+    "process": 1738.484,
+    "physics_process": 0.191,
+    "navigation_process": 0.042
+  }
+}
