@@ -171,8 +171,11 @@ func test_rebinding_a_changed_map_gives_a_new_revision() -> void:
 	# A change to the bound map (a region removed) also changes the revision.
 	revision = backend.get_revision()
 	NavigationServer3D.region_set_map(regions[1], RID())
-	for i in 3:
+	# The server applies the change on a later physics step; wait for it (bounded) rather than a fixed count.
+	for i in 120:
 		await get_tree().physics_frame
+		if backend.get_revision() != revision:
+			break
 	assert_bool(backend.get_revision() == revision).is_false()
 
 
