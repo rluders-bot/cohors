@@ -39,7 +39,8 @@ carries the numeric core (`0.1.0` for `0.1.0-rc.1`). The tag is `v<version>`. A 
    job to pass, in particular the Windows and macOS native builds and the macOS export, which `Godot
    CI` does not cover (the first release must not be their first run). Download the `release-assets`
    artifact and spot-check it. Fix any failure in a PR and rehearse again.
-4. Tag and push: `V=0.1.0; git tag -s "v$V" -m "Cohors $V" && git push origin "v$V"`.
+4. Tag and push, with `V` set to the version being released (the commands stop if `V` is empty):
+   `git tag -s "v${V:?set V}" -m "Cohors $V" && git push origin "v$V"`.
 5. The `Release` workflow checks that tag and files agree, builds and tests the native extension on
    Linux, Windows, and macOS, runs the GDScript and C# tests with the extension, packages the addon,
    runs the clean-install check, exports the three desktop builds, and creates the draft release.
@@ -90,7 +91,7 @@ does not automate it.
 ## Rollback
 
 - **Before publishing:** delete the draft release and the tag
-  (`V=0.1.0; git push --delete origin "v$V" && git tag -d "v$V"`, with `V` the version of the failed
+  (`git push --delete origin "v${V:?set V}" && git tag -d "v$V"`, with `V` set to the version of the failed
   draft), fix, and tag again. Cancel any run of that tag still in progress first; the draft step also
   refuses a tag that no longer points at the commit the run built.
 - **After publishing, a bad release:** mark it as a pre-release or delete it on GitHub so the
