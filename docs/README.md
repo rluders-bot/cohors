@@ -8,6 +8,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Users | Which prototype parts exist and what replaces them? | `website/content/docs/prototype-status.md` |
 | Contributors | How is the repository laid out? | [STRUCTURE.md](STRUCTURE.md) |
 | Contributors | How does CI work and how do I reproduce it? | [ci.md](ci.md) |
+| Maintainers | How do I cut a release, install the package, or roll back? | [release.md](release.md) |
 | Contributors | How do I run and write tests? | [testing.md](testing.md) |
 | Contributors | How is an entity identified (`EntityId`)? | [identity.md](identity.md) |
 | Contributors | How does selection work, and how do I listen to it? | [selection.md](selection.md) |

@@ -5,6 +5,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>RTSFramework</RootNamespace>
     <Nullable>enable</Nullable>
+    <!-- Kept equal to plugin.cfg by tools/release/check-version.sh (M7-04). -->
+    <Version>0.1.0</Version>
   </PropertyGroup>
 
   <!--

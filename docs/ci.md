@@ -50,7 +50,7 @@ import should leave them unchanged; if one changes, check why before committing 
 
 ## Not covered yet
 
-macOS, consoles, code signing, and release tagging.
+Consoles and code signing. Release tagging, the macOS export, and the package are in [release.md](release.md); they run in the separate `Release` workflow, not on pull requests.
 
 CI runs **no benchmarks** (owner decision, 2026-12-14). Shared runners are noisy, headless runs have
 no renderer, and neither compares to the reference hardware. The harness and the reference scenarios
