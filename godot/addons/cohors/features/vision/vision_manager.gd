@@ -353,6 +353,7 @@ func _configure_grid() -> bool:
 	_viewer_ids.clear()
 	_target_ids.clear()
 	_visible_ids.clear()
+	_own_ids.clear()
 	var pixels := Vector2(size) * grid_cell_size * texture_units_per_world_unit
 	for layer in [_explored_layer, _visible_layer]:
 		layer.position = Vector2.ZERO
