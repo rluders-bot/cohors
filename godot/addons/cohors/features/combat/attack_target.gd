@@ -3,15 +3,18 @@ class_name AttackTarget
 
 ## Manages a target for combat operations, supporting both unit entities and spatial points.
 ## Use has_target() to verify target validity before accessing position or other properties.
+## One AttackTarget is meant to be shared by reference (many projectiles or attackers, one target):
+## it stores the entity, never a copy of its position, so every holder sees the target move, and
+## has_target() turns false for all of them when the target is freed. Mirrors the C# AttackTarget (C-16).
 
 enum TARGET_TYPE {NONE, POINT, ENTITY}
 var target_type : TARGET_TYPE :
 	set(value): # Prevent setting value
 		return
 	get:
-		if self.target is UnitEntity:
+		if is_instance_valid(_target_unit):
 			return TARGET_TYPE.ENTITY
-		elif self.target is Vector3:
+		elif _target_point != Vector3.INF:
 			return TARGET_TYPE.POINT
 		else:
 			return TARGET_TYPE.NONE
@@ -29,7 +32,7 @@ var target :
 		elif value is Vector3:
 			_target_point = value
 	get:
-		if _target_unit == null:
+		if not is_instance_valid(_target_unit):
 			return _target_point
 		return _target_unit
 var _target_unit : UnitEntity = null
@@ -48,4 +51,4 @@ func has_target() -> bool:
 	return self.target_type != TARGET_TYPE.NONE
 
 func get_target_unit() -> UnitEntity:
-	return _target_unit
+	return _target_unit if is_instance_valid(_target_unit) else null

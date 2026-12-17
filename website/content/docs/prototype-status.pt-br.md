@@ -15,7 +15,7 @@ O addon em `main` é um protótipo inicial em GDScript. Ele é **substituído, n
 | Seleção | `features/selection/` | substituída pela seleção por ID (M1-08); consultas espaciais ainda por entidade | M4-06 |
 | Comandos | `features/command/` | substituídos pela fila de comandos e pelo validador (M1-09); execução ainda por Node | M4-01, M4-06 |
 | Movimento | `entities/unit_entity.gd`, `MoveState` da demo | substituído: um único `MovementSystem` move todas as unidades, sem `NavigationAgent` (M3-02); o `MoveState` da demo apenas inicia, para e observa ordens (M3-08) | — |
-| Combate | `features/combat/` | verificação de alcance inválida, erro de digitação `damageable_comonent` faz projéteis não causarem dano | M6-01, M6-02, M6-03 |
+| Combate | `features/combat/` | erro de digitação `damageable_comonent` faz projéteis não causarem dano | M6-01, M6-02, M6-03 |
 | Recursos | `features/resource/` | — | M6-04 |
 | Fila de construção | `features/construction/` | sem duração por item | M6-05 |
 | Visão e minimapa | `features/vision/` | dois nós 2D e uma forma 3D por unidade reveladora; um círculo no minimapa por unidade | M5-03, M5-04 |

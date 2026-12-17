@@ -1,0 +1,111 @@
+namespace RTSFramework.Combat;
+
+using System.Collections.Generic;
+using RTSFramework.Core;
+
+/// <summary>An attack passed validation and started. Melee resolves in the same call, so a completion follows.</summary>
+public readonly record struct AttackStarted(EntityId Attacker, EntityId Target);
+
+/// <summary>An attack finished and its damage went through the damage model (which emits E-04 itself).</summary>
+public readonly record struct AttackCompleted(EntityId Attacker, EntityId Target, int Damage, bool Destroyed);
+
+/// <summary>E-03 <c>OrderFailed</c> for an attack: <see cref="Reason"/> is <see cref="AttackRules.Reason"/>.</summary>
+public readonly record struct AttackFailed(EntityId Attacker, EntityId Target, AttackFailure Failure, string Reason);
+
+/// <summary>The cooldown of one attacker. Time is a caller-supplied delta, never a clock, so replays match.</summary>
+public sealed class AttackModel
+{
+	public AttackModel(AttackProfile profile)
+	{
+		Profile = profile;
+	}
+
+	public AttackProfile Profile { get; set; }
+
+	/// <summary>Seconds until the next attack is allowed; 0 means ready.</summary>
+	public float CooldownRemaining { get; private set; }
+
+	public void Tick(float deltaSeconds)
+	{
+		if (CooldownRemaining > 0f)
+		{
+			CooldownRemaining = deltaSeconds >= CooldownRemaining ? 0f : CooldownRemaining - deltaSeconds;
+		}
+	}
+
+	/// <summary>Starts the cooldown after an attack.</summary>
+	public void Start() => CooldownRemaining = Profile.CooldownSeconds > 0f ? Profile.CooldownSeconds : 0f;
+}
+
+/// <summary>
+/// The attack path for simulation entities (C-16, M6-02): validate the shared <see cref="AttackTarget"/>,
+/// apply the profile's damage through <see cref="DamageSystem"/> (M6-01, which emits E-04
+/// <c>DamageApplied</c> and <c>EntityDestroyed</c>), start the cooldown, and buffer attack events in
+/// call order for the host to drain. A refused attack changes nothing and buffers one
+/// <see cref="AttackFailed"/>. Node entities use <see cref="AttackBridge"/> with the same rules.
+/// </summary>
+public sealed class AttackSystem
+{
+	private readonly DamageSystem _damage;
+	private readonly ITargetSource _targets;
+	private readonly List<AttackStarted> _started = new();
+	private readonly List<AttackCompleted> _completed = new();
+	private readonly List<AttackFailed> _failed = new();
+
+	public AttackSystem(DamageSystem damage, ITargetSource targets)
+	{
+		_damage = damage;
+		_targets = targets;
+	}
+
+	public IReadOnlyList<AttackStarted> StartedEvents => _started;
+	public IReadOnlyList<AttackCompleted> CompletedEvents => _completed;
+	public IReadOnlyList<AttackFailed> FailedEvents => _failed;
+
+	/// <summary>Attempts one attack. Returns <see cref="AttackFailure.None"/> when damage was applied.</summary>
+	public AttackFailure TryAttack(EntityId attackerId, in AttackerState attacker, AttackModel model, AttackTarget target)
+	{
+		var failure = target.Resolve(_targets, out var state);
+		if (failure == AttackFailure.None && !target.Entity.IsValid)
+		{
+			failure = AttackFailure.TargetMissing; // a point has nothing to damage
+		}
+		if (failure == AttackFailure.None)
+		{
+			failure = ResolveLiveness(target.Entity, ref state);
+		}
+		if (failure == AttackFailure.None)
+		{
+			failure = AttackRules.Check(attacker, model.Profile, state, model.CooldownRemaining);
+		}
+		if (failure != AttackFailure.None)
+		{
+			_failed.Add(new AttackFailed(attackerId, target.Entity, failure, AttackRules.Reason(failure)));
+			return failure;
+		}
+		_started.Add(new AttackStarted(attackerId, target.Entity));
+		var result = _damage.Apply(target.Entity, model.Profile.Damage, attackerId);
+		model.Start();
+		_completed.Add(new AttackCompleted(attackerId, target.Entity, result.Applied, result.Destroyed));
+		return AttackFailure.None;
+	}
+
+	// The damage model is the authority on death: an entity without a model cannot be attacked.
+	private AttackFailure ResolveLiveness(EntityId id, ref TargetState state)
+	{
+		if (!_damage.TryGetModel(id, out var model))
+		{
+			return AttackFailure.TargetMissing;
+		}
+		state = state with { Alive = state.Alive && model.IsAlive };
+		return AttackFailure.None;
+	}
+
+	/// <summary>Clears the buffers once the host has delivered the events.</summary>
+	public void ClearEvents()
+	{
+		_started.Clear();
+		_completed.Clear();
+		_failed.Clear();
+	}
+}
