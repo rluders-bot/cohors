@@ -56,7 +56,8 @@ attacker may hit a target and then apply damage through the damage model above. 
 | Entity | Entry point | Events |
 |---|---|---|
 | Simulation entity | `AttackSystem.TryAttack(attackerId, state, model, target)` | `AttackStarted`, `AttackCompleted`, `AttackFailed` buffers, plus the damage model's `DamageApplied`/`EntityDestroyed` (E-04) |
-| Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`, `ProjectileAttackComponent.launch`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
+| Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
+| Node entity, ranged | `ProjectileAttackComponent.launch(simulation, target_id, target)` spawns through `ProjectileSimulationBridge`; an optional `AttackTarget` is validated by the same `AttackBridge` rules | `projectile_launched(id)`; hits, timeouts and the damage sink are in [projectiles.md](projectiles.md). The host must provide targets (`SetTargets`) and call `SetDamageSink`; without a sink a hit applies zero damage |
 
 `attack_failed(reason)` and `applied_damage(damage)` / `projectile_launched(id)` signals remain for
 one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.

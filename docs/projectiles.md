@@ -24,7 +24,9 @@ Hits use the ground plane (`X`, `Z`) only. Height (`Y`) is presentation, so a 2D
 identically. Spawning never applies damage; only a hit does, and only through the sink.
 
 Targets are read through `IProjectileTargetView` by `EntityId` (a snapshot or a table, never a Node), so any
-number of projectiles share one target reference and all see it move or die. Damage leaves through
+number of projectiles share one target reference and all see it move or die. The view is only as fresh as the host makes it: a target killed during a `Step`
+stays visible to later projectiles in that step, and they report `Hit`, until the host updates the snapshot
+or table (for example from the damage sink). Damage leaves through
 `IProjectileDamageSink.Apply(target, amount, source)`, which the host wires to the damage model (M6-01
 `DamageSystem.Apply`, or a Node entity's `DamageableComponent`).
 

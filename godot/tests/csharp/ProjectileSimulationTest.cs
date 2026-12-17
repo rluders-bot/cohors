@@ -153,6 +153,35 @@ public class ProjectileSimulationTest
 		AssertThat(sim.Count).IsEqual(0);
 	}
 
+	private sealed class CancellingSink : IProjectileDamageSink
+	{
+		public ProjectileSimulation? Sim;
+		public EntityId Cancel;
+
+		public int Apply(EntityId target, int amount, EntityId source)
+		{
+			Sim!.Cancel(Cancel);
+			return amount;
+		}
+	}
+
+	[TestCase]
+	public void SinkCancellingDuringAHitDoesNotCorruptTheStep()
+	{
+		var targets = new Targets();
+		targets.Live[Victim] = new Vector3(1, 0, 0);
+		var sink = new CancellingSink();
+		var sim = new ProjectileSimulation(targets, sink);
+		sink.Sim = sim;
+		var first = sim.Spawn(Bolt, Vector3.Zero, Victim, Attacker);
+		var second = sim.Spawn(Bolt, new Vector3(0, 0, 50), Victim, Attacker);
+		sink.Cancel = first;
+		sim.Step(0.1f);
+		AssertThat(sim.Events.Count).IsEqual(1);
+		AssertThat(sim.Count).IsEqual(1);
+		AssertThat(sim.States[0].Id == second).IsTrue();
+	}
+
 	[TestCase]
 	public void CancelRemovesAProjectileSilently()
 	{

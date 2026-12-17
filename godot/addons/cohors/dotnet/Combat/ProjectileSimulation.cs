@@ -117,7 +117,7 @@ public sealed class ProjectileSimulation
 			Start = start,
 		};
 		_live.Add(live);
-		RebuildStates();
+		_states.Add(new ProjectileState(live.Id, live.Position, live.Previous, live.Facing, live.Source, live.Target));
 		return live.Id;
 	}
 
@@ -146,8 +146,18 @@ public sealed class ProjectileSimulation
 			if (Advance(p, dt, out var outcome, out int applied))
 			{
 				_events.Add(new ProjectileEvent(outcome, p.Id, p.Source, p.Target, p.Position, applied));
-				_live.RemoveAt(i);
-				_ids.Free(p.Id);
+				// The damage sink may have cancelled this projectile (or others) during Advance, so
+				// locate it again instead of trusting the index; Cancel already freed a cancelled ID.
+				int at = _live.IndexOf(p);
+				if (at >= 0)
+				{
+					_live.RemoveAt(at);
+					_ids.Free(p.Id);
+					if (at < i)
+					{
+						i--;
+					}
+				}
 			}
 			else
 			{
