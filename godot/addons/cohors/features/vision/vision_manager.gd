@@ -110,6 +110,7 @@ var _grid : RefCounted
 var _registry : EntityRegistry
 var _tick : int = 0
 var _fog_dirty : bool = true
+var _own_ids : Dictionary = {}      # id -> true, tracked entities of observing_team last tick
 var _blocked : Dictionary = {}      # Vector2i -> true, wall cells kept across a reconfigure
 var _viewer_ids : Dictionary = {}   # id -> true, viewers pushed last tick
 var _target_ids : Dictionary = {}   # id -> true, targets pushed last tick
@@ -398,6 +399,7 @@ func _feed_backend() -> void:
 	var v_radii := PackedFloat32Array()
 	var t_ids := PackedInt64Array()
 	var t_pos := PackedVector2Array()
+	var own_now := {}
 	if _registry != null:
 		for id in _registry.live_ids():
 			var entity := _registry.resolve(id) as Node
@@ -409,6 +411,10 @@ func _feed_backend() -> void:
 			var pos := _plane_position(entity)
 			t_ids.append(id)
 			t_pos.append(pos)
+			if team != null and int(team) == observing_team:
+				own_now[id] = true
+				if not _own_ids.has(id):
+					_set_node_visible(id, true) # became ours (viewer or not): shown without a visibility event
 			var sight = entity.get("sight_range")
 			if sight == null or entity.get("is_active") == false:
 				continue
@@ -429,6 +435,10 @@ func _feed_backend() -> void:
 			v_teams.append(simulation_team)
 			v_pos.append(positions[i])
 			v_radii.append(simulation_sight_range)
+	for id in _own_ids:
+		if not own_now.has(id) and t_ids.has(id):
+			_set_node_visible(id, _visible_ids.has(id)) # no longer ours: back to what the backend says
+	_own_ids = own_now
 	_drop_vanished(_viewer_ids, v_ids, false)
 	_drop_vanished(_target_ids, t_ids, true)
 	_grid.update_viewers(v_ids, v_teams, v_pos, v_radii)
@@ -510,6 +520,7 @@ func _apply_batch(batch : Dictionary) -> void:
 # cells and walls stay in the backend).
 func _resync_observer() -> void:
 	_visible_ids.clear()
+	_own_ids.clear()
 	for id in _target_ids:
 		var seen : bool = _grid.is_entity_visible(observing_team, id)
 		if seen:

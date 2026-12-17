@@ -257,3 +257,17 @@ func test_vision_events_require_tick_and_team() -> void:
 	for event_name in [GameEvents.VISION_CHANGED, GameEvents.ENTITY_REVEALED, GameEvents.ENTITY_HIDDEN]:
 		assert_str(GameEvent.create(event_name).validate()).is_not_empty()
 		assert_str(GameEvent.create(event_name, EntityId.INVALID, EntityId.INVALID, null, {"tick": 1, "team": 0}).validate()).is_empty()
+
+
+func test_an_inactive_unit_that_becomes_owned_is_shown() -> void:
+	_unit(0, Vector3(5.5, 0, 5.5), 2)
+	var other := _unit(1, Vector3(30.5, 0, 30.5), 1)
+	other.is_active = false
+	manager.step_backend()
+	assert_bool(other.visible).is_false()
+	other.team = 0
+	manager.step_backend()
+	assert_bool(other.visible).is_true()
+	other.team = 1
+	manager.step_backend()
+	assert_bool(other.visible).is_false()
