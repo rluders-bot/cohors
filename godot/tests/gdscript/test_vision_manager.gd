@@ -48,7 +48,6 @@ func _count(type_name: String) -> int:
 
 
 func test_backend_is_active_by_default_and_creates_no_per_unit_nodes() -> void:
-	assert_bool(manager.legacy_vision).is_false()
 	assert_object(manager.get_vision_grid()).is_not_null()
 	var before := manager.get_child_count() + manager.find_children("*", "", true, false).size()
 	for i in 50:
@@ -58,7 +57,8 @@ func test_backend_is_active_by_default_and_creates_no_per_unit_nodes() -> void:
 	var after := manager.get_child_count() + manager.find_children("*", "", true, false).size()
 	assert_int(after).is_equal(before)
 	assert_int(_count("dynamic_circle_2d.gd")).is_equal(0)
-	assert_dict(manager.get_vision_data()).is_empty()
+	assert_bool(manager.has_method("get_vision_data")).is_false()
+	assert_int(manager.find_children("*", "Area3D", true, false).size()).is_equal(0)
 	assert_int(manager.find_children("*", "CollisionShape3D", true, false).size()).is_equal(0)
 
 
@@ -156,36 +156,20 @@ func test_simulation_units_are_viewers() -> void:
 	sim.free()
 
 
-func test_legacy_flag_keeps_the_old_per_unit_path() -> void:
-	manager.free()
-	manager = load(MANAGER_SCENE).instantiate()
-	manager.legacy_vision = true
-	manager.fog_size = Vector2i(40, 40)
-	add_child(manager)
-	assert_object(manager.get_vision_grid()).is_null()
-	var unit := _unit(0, Vector3(5, 0, 5), 3)
-	unit.add_to_group("revealed_units")
-	manager._physics_process(0.016)
-	assert_int(manager.get_vision_data().size()).is_equal(1)
-
-
-func test_node_count_is_flat_at_1000_units_and_the_legacy_path_grows_with_units() -> void:
-	var legacy: VisionManager = load(MANAGER_SCENE).instantiate()
-	legacy.legacy_vision = true
-	legacy.fog_size = Vector2i(40, 40)
-	add_child(legacy)
+func test_node_count_is_flat_at_1000_units() -> void:
 	var base := manager.find_children("*", "", true, false).size()
-	var legacy_base := legacy.find_children("*", "", true, false).size()
 	for i in 1000:
-		var unit := _unit(i % 2, Vector3(1 + (i % 38), 0, 1 + (i / 38) % 38), 3)
-		unit.add_to_group("revealed_units")
+		_unit(i % 2, Vector3(1 + (i % 38), 0, 1 + (i / 38) % 38), 3)
 	manager.step_backend()
-	legacy._physics_process(0.016)
 	assert_int(manager.find_children("*", "", true, false).size()).is_equal(base)
-	# Legacy adds a fog circle, a shroud circle and a shape per unit.
-	assert_int(legacy.find_children("*", "", true, false).size() - legacy_base).is_greater_equal(1000)
-	assert_int(legacy.get_vision_data().size()).is_greater_equal(1000)
-	legacy.free()
+
+
+func test_no_legacy_vision_path_remains() -> void:
+	assert_bool("legacy_vision" in manager).is_false()
+	for path in ["dynamic_circle_2d.gd", "dynamic_circle_2d.tscn", "visibility_shape_3d.tscn", "unit_vision_data.gd"]:
+		assert_bool(FileAccess.file_exists("res://addons/cohors/features/vision/" + path)).is_false()
+	assert_object(manager.find_child("VisibilityField", true, false)).is_null()
+	assert_object(manager.find_child("EditorOnlyCircle", true, false)).is_null()
 
 
 func test_walls_survive_a_resize() -> void:
@@ -247,7 +231,6 @@ func test_failed_backend_setup_leaves_no_grid() -> void:
 	broken.team_count = 0
 	broken.fog_size = Vector2i(40, 40)
 	add_child(broken)
-	assert_bool(broken.legacy_vision).is_true()
 	assert_object(broken.get_vision_grid()).is_null()
 	broken.step_backend()
 	broken.free()

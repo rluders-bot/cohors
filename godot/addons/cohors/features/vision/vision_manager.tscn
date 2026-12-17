@@ -1,7 +1,6 @@
-[gd_scene load_steps=5 format=3 uid="uid://c58yspxllteqr"]
+[gd_scene load_steps=4 format=3 uid="uid://c58yspxllteqr"]
 
 [ext_resource type="Script" uid="uid://cwlqpivbl7yqa" path="res://addons/cohors/features/vision/vision_manager.gd" id="1_m01pg"]
-[ext_resource type="PackedScene" uid="uid://clbjgy724q2si" path="res://addons/cohors/features/vision/dynamic_circle_2d.tscn" id="2_7q840"]
 
 [sub_resource type="Shader" id="Shader_w8nhr"]
 code = "shader_type canvas_item;
@@ -74,10 +73,6 @@ size = Vector2i(500, 500)
 render_target_clear_mode = 2
 render_target_update_mode = 4
 
-[node name="EditorOnlyCircle" parent="CombinedViewport" instance=ExtResource("2_7q840")]
-position = Vector2(30, 30)
-radius = 25
-
 [node name="Revealer" type="ColorRect" parent="CombinedViewport"]
 visible = false
 anchors_preset = 15
@@ -97,8 +92,3 @@ offset_right = -100.0
 offset_bottom = -100.0
 grow_horizontal = 2
 grow_vertical = 2
-
-[node name="VisibilityField" type="Area3D" parent="."]
-
-[connection signal="body_entered" from="VisibilityField" to="." method="_on_visibility_field_body_entered"]
-[connection signal="body_exited" from="VisibilityField" to="." method="_on_visibility_field_body_exited"]

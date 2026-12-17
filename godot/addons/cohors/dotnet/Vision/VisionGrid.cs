@@ -60,9 +60,17 @@ public partial class VisionGrid : RefCounted
 	}
 
 	/// <summary>Adds or updates viewers from parallel arrays; returns how many were accepted. A size mismatch accepts none.</summary>
-	public int update_viewers(long[] ids, int[] teams, Vector2[] positions, float[] radii)
+	public int update_viewers(long[] ids, int[] teams, Vector2[] positions, float[] radii) =>
+		update_viewers_cone(ids, teams, positions, radii, new Vector2[ids.Length], new float[ids.Length]);
+
+	/// <summary>
+	/// Like <see cref="update_viewers"/> with a facing vector and a full cone angle (radians) per viewer;
+	/// a cone of 0 sees all around (M5-05, so the overlay and the parity tests can use cones).
+	/// </summary>
+	public int update_viewers_cone(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones)
 	{
-		if (_world == null || ids.Length != teams.Length || ids.Length != positions.Length || ids.Length != radii.Length)
+		if (_world == null || ids.Length != teams.Length || ids.Length != positions.Length || ids.Length != radii.Length
+			|| ids.Length != facings.Length || ids.Length != cones.Length)
 		{
 			return 0;
 		}
@@ -71,10 +79,16 @@ public partial class VisionGrid : RefCounted
 		{
 			// A negative team maps to ushort.MaxValue, which the backend rejects.
 			var team = teams[i] < 0 ? ushort.MaxValue : (ushort)Math.Min(teams[i], ushort.MaxValue);
-			viewers[i] = new VisionViewer(EntityId.FromGodot(ids[i]), team, positions[i].X, positions[i].Y, radii[i]);
+			viewers[i] = new VisionViewer(EntityId.FromGodot(ids[i]), team, positions[i].X, positions[i].Y, radii[i],
+				facings[i].X, facings[i].Y, cones[i]);
 		}
 		return _backend.UpdateViewers(viewers);
 	}
+
+	/// <summary>True when the cell is a sight blocker (a wall); false outside the grid.</summary>
+	public bool is_blocked(Vector2I cell) =>
+		_world != null && cell.X >= 0 && cell.Y >= 0 && cell.X < _world.WidthCells && cell.Y < _world.HeightCells
+		&& _world.GetCell(new CellCoord(cell.X, cell.Y)).Blocked;
 
 	public void remove_viewers(long[] ids)
 	{

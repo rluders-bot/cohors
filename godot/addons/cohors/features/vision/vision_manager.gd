@@ -2,10 +2,6 @@
 extends BaseManager
 class_name VisionManager
 
-const DynamicCircle2D : PackedScene = preload("res://addons/cohors/features/vision/dynamic_circle_2d.tscn")
-
-const VisibilityShape3D : PackedScene  = preload("res://addons/cohors/features/vision/visibility_shape_3d.tscn")
-
 const DEFAULT_SIZE : Vector2i = Vector2i(100, 100)
 
 const VISION_GRID_SCRIPT := "res://addons/cohors/dotnet/Vision/VisionGrid.cs"
@@ -53,10 +49,6 @@ var _texture_units_per_world_unit: int = 2
 		return fog_size
 
 @export_category("Vision Backend")
-## Runs the old per-unit path (a circle and a shape node per unit, units found by the `revealed_units`
-## group) so it can be compared with the backend. Off by default; removed in M5-05. Also used when the
-## C# vision backend is not available (no .NET build).
-@export var legacy_vision : bool = false
 ## The team whose sight the fog shows and whose enemies are hidden. Units of this team are always shown.
 @export var observing_team : int = 0:
 	set(value):
@@ -83,29 +75,7 @@ var simulation_sight_range : float = 2.0
 	get:
 		return find_child("Revealer").is_visible()
 
-@export_group("Editor Only Circle")
-## TODO: Add description
-@export var editor_only_circle_color : Color = Color.WHITE :
-	set(value):
-		find_child("EditorOnlyCircle").color = value
-	get:
-		return find_child("EditorOnlyCircle").color
-## TODO: Add description
-@export var editor_only_circle_radius : int = 25 :
-	set(value):
-		find_child("EditorOnlyCircle").radius = value
-	get:
-		return find_child("EditorOnlyCircle").radius
-## TODO: Add description
-@export var editor_only_circle_position : Vector2 = Vector2(30,30) :
-	set(value):
-		find_child("EditorOnlyCircle").position = value
-	get:
-		return find_child("EditorOnlyCircle").position
-
-var _unit_to_vision_data : Dictionary = {}  # Dictionary<BaseEntity : UnitVisionData>; legacy only
-
-# New backend state. No per-unit nodes: two layer textures and one VisionGrid for any unit count.
+# Backend state. No per-unit nodes: two layer textures and one VisionGrid for any unit count.
 var _grid : RefCounted
 var _registry : EntityRegistry
 var _tick : int = 0
@@ -114,6 +84,7 @@ var _own_ids : Dictionary = {}      # id -> true, tracked entities of observing_
 var _blocked : Dictionary = {}      # Vector2i -> true, wall cells kept across a reconfigure
 var _viewer_ids : Dictionary = {}   # id -> true, viewers pushed last tick
 var _target_ids : Dictionary = {}   # id -> true, targets pushed last tick
+var _viewer_info : Array[Dictionary] = []  # viewers pushed last tick, for the overlay
 var _visible_ids : Dictionary = {}  # id -> true, tracked entities visible to observing_team
 var _explored_layer : TextureRect
 var _visible_layer : TextureRect
@@ -124,7 +95,6 @@ var _visible_image : Image
 @onready var _fog_viewport : SubViewport = find_child("FogViewport")
 @onready var _fog_viewport_container : SubViewportContainer = find_child("FogViewportContainer")
 @onready var _combined_viewport : SubViewport = find_child("CombinedViewport")
-@onready var _visibility_field : Area3D = find_child("VisibilityField")
 
 # No set function, to prevent setting from outside
 var combined_viewport  : SubViewport :
@@ -134,31 +104,13 @@ var combined_viewport  : SubViewport :
 func _ready() -> void:
 	if not Engine.is_editor_hint():
 		_revealer.hide()
-		var circle = find_child("EditorOnlyCircle")
-		if circle:
-			# The editor preview circle is a DynamicCircle2D; free it now so none exists at runtime.
-			circle.get_parent().remove_child(circle)
-			circle.free()
-		if not legacy_vision and not _setup_backend():
-			push_warning("VisionManager: the C# vision backend is not available; using legacy_vision")
-			legacy_vision = true
+		if not _setup_backend():
+			push_warning("VisionManager: the C# vision backend is not available (no .NET build); vision is off")
+
 
 func _physics_process(_delta : float) -> void:
-	if not Engine.is_editor_hint() and not legacy_vision:
+	if not Engine.is_editor_hint():
 		_step_backend()
-	elif not Engine.is_editor_hint(): # Code to execute when in game (legacy path).
-		var units_synced : Dictionary = {}
-		var units_to_sync = get_tree().get_nodes_in_group("revealed_units")
-		for unit in units_to_sync:
-			if not unit.is_revealing():
-				continue
-			units_synced[unit] = 1
-			if not _unit_is_mapped(unit):
-				_map_unit_to_new_circles_body(unit)
-			_sync_vision_to_unit(unit)
-		for mapped_unit in _unit_to_vision_data.keys():
-			if (not mapped_unit in units_synced) or (not mapped_unit.is_revealing()):
-				_cleanup_mapping(mapped_unit)
 	else:
 		update_configuration_warnings()
 		if map_mesh_node: # If there is a map mesh, then update in editor the size
@@ -179,70 +131,17 @@ func resize(map_size: Vector2) -> void:
 		_configure_grid()
 
 
-func _unit_is_mapped(unit : BaseEntity) -> bool:
-	return unit in _unit_to_vision_data
-
-
-# Create a fog of war visibility circles and visibility shape 3d
-func _map_unit_to_new_circles_body(unit : BaseEntity) -> void:
-	var effective_sight_range = unit.sight_range * texture_units_per_world_unit;
-	
-	var shroud_circle = DynamicCircle2D.instantiate() # Make a white circle 2D
-	shroud_circle.color =  shroud_circle_color# Set color
-	shroud_circle.radius = effective_sight_range  # Set circle size to world units and unit sight range
-	_fog_viewport.add_child(shroud_circle) # Add the view circle 2D to fog of war viewport. In the fog of war viewport it create an image for the fog of war.
-	
-	var fow_circle = DynamicCircle2D.instantiate()
-	fow_circle.color = fog_circle_color
-	fow_circle.radius = effective_sight_range
-	_fog_viewport_container.add_sibling(fow_circle)
-	
-	var visibility_shape_3d = VisibilityShape3D.instantiate() # Make a cylinder
-	visibility_shape_3d.shape.radius = effective_sight_range  # Cylinder radius equal to sight range
-	_visibility_field.add_child(visibility_shape_3d) # Add the shape to the VisibilityField(Area3D node type)
-
-	_unit_to_vision_data[unit] = UnitVisionData.create(unit, fow_circle, shroud_circle, visibility_shape_3d)
-
-func _sync_vision_to_unit(unit : BaseEntity) -> void:
-	_unit_to_vision_data[unit].sync_position(texture_units_per_world_unit)
-
-
-func _cleanup_mapping(unit : BaseEntity) -> void:
-	_unit_to_vision_data.erase(unit)
-
-
 func get_visible_units() -> Array[Node3D]:
-	if not legacy_vision and _grid != null:
-		var seen : Array[Node3D] = []
-		for id in _target_ids:
-			if not _visible_ids.has(id) and not _is_own(id):
-				continue
-			var node := _resolve(id) as UnitEntity
-			if node != null:
-				seen.append(node)
+	var seen : Array[Node3D] = []
+	if _grid == null:
 		return seen
-	# Returns an array of visible UnitEntity objects within the fog of war visibility field
-	var overlapping_bodies = _visibility_field.get_overlapping_bodies()
-	return overlapping_bodies.filter(func(node3D):
-		return node3D is UnitEntity
-	)
-
-# When a PhysicsBody3D enters the total field of vision
-func _on_visibility_field_body_entered(body: Node3D) -> void:
-	#print_debug("_on_visibility_field_body_entered")
-	if body is UnitEntity:
-		body.visible = true
-
-# When a PhysicsBody3D exits the total field of vision
-func _on_visibility_field_body_exited(body: Node3D) -> void:
-	#print_debug("_on_visibility_field_body_exited")
-	if body is UnitEntity:
-		body.visible = false
-
-## Legacy path only: entity -> UnitVisionData. Empty with the backend (no per-unit objects exist);
-## the minimap moves to IDs in M5-04.
-func get_vision_data() -> Dictionary:
-	return _unit_to_vision_data
+	for id in _target_ids:
+		if not _visible_ids.has(id) and not _is_own(id):
+			continue
+		var node := _resolve(id) as UnitEntity
+		if node != null:
+			seen.append(node)
+	return seen
 
 
 func get_fog_texture() -> ViewportTexture:
@@ -258,10 +157,10 @@ func _get_configuration_warnings() -> PackedStringArray:
 
 
 # ---------------------------------------------------------------------------------------------
-# Backend path (M5-03)
+# Backend (M5-03)
 # ---------------------------------------------------------------------------------------------
 
-## The VisionGrid behind the fog (C-15), or null on the legacy path.
+## The VisionGrid behind the fog (C-15), or null when the C# backend could not load.
 func get_vision_grid() -> RefCounted:
 	return _grid
 
@@ -293,14 +192,25 @@ func set_blocked_cells(cells : Array[Vector2i], blocked : bool = true) -> int:
 
 
 ## The explored layer of the fog as an image (one pixel per cell): shroud color where the observing
-## team has seen the cell. Null on the legacy path.
+## team has seen the cell. Null without the backend.
 func get_explored_image() -> Image:
 	return _explored_image
 
 
-## The visible layer: fog color where the observing team sees the cell now. Null on the legacy path.
+## The visible layer: fog color where the observing team sees the cell now. Null without the backend.
 func get_visible_image() -> Image:
 	return _visible_image
+
+
+## The viewers pushed on the last update (id, team, plane position, radius in world units, facing,
+## cone_angle), for the vision overlay. Empty without the backend.
+func get_viewers() -> Array[Dictionary]:
+	return _viewer_info
+
+
+## The number of backend updates so far; the overlay redraws when it changes.
+func get_tick() -> int:
+	return _tick
 
 
 ## Runs one backend update now (the manager does this every physics frame). Tests and tools.
@@ -318,7 +228,7 @@ func _setup_backend() -> bool:
 	_fog_viewport_container.add_sibling(_visible_layer)
 	if _configure_grid():
 		return true
-	# Roll back so the caller can fall back to the legacy path with no stale backend state.
+	# Roll back so no stale backend state is left.
 	_explored_layer.free()
 	_visible_layer.free()
 	_explored_layer = null
@@ -390,7 +300,7 @@ func _step_backend() -> void:
 
 # Pushes every live entity to the backend in two batches: viewers (units with a sight range that are
 # revealing) and targets (every entity, so enemies can be hidden and revealed). Entities come from the
-# registry, simulation units from the facade; the `revealed_units` group is not read.
+# registry, simulation units from the facade; 
 func _feed_backend() -> void:
 	if _registry == null or not is_instance_valid(_registry):
 		_registry = EntityRegistry.find_for(self)
@@ -398,6 +308,9 @@ func _feed_backend() -> void:
 	var v_teams := PackedInt32Array()
 	var v_pos := PackedVector2Array()
 	var v_radii := PackedFloat32Array()
+	var v_facings := PackedVector2Array()
+	var v_cones := PackedFloat32Array()
+	_viewer_info.clear()
 	var t_ids := PackedInt64Array()
 	var t_pos := PackedVector2Array()
 	var own_now := {}
@@ -425,6 +338,12 @@ func _feed_backend() -> void:
 			v_teams.append(int(team))
 			v_pos.append(pos)
 			v_radii.append(float(sight))
+			# Optional facing cone: entities may expose `vision_facing` (plane Vector2) and
+			# `vision_cone_angle` (full angle, radians); without them the viewer sees all around.
+			var facing = entity.get("vision_facing")
+			var cone = entity.get("vision_cone_angle")
+			v_facings.append(facing if facing is Vector2 else Vector2.ZERO)
+			v_cones.append(float(cone) if cone != null else 0.0)
 	if simulation != null and simulation_team >= 0 and simulation_team < team_count:
 		var snapshot := simulation.get_snapshot()
 		var ids : PackedInt64Array = snapshot.get_ids()
@@ -436,13 +355,18 @@ func _feed_backend() -> void:
 			v_teams.append(simulation_team)
 			v_pos.append(positions[i])
 			v_radii.append(simulation_sight_range)
+			v_facings.append(Vector2.ZERO)
+			v_cones.append(0.0)
 	for id in _own_ids:
 		if not own_now.has(id) and t_ids.has(id):
 			_set_node_visible(id, _visible_ids.has(id)) # no longer ours: back to what the backend says
 	_own_ids = own_now
 	_drop_vanished(_viewer_ids, v_ids, false)
 	_drop_vanished(_target_ids, t_ids, true)
-	_grid.update_viewers(v_ids, v_teams, v_pos, v_radii)
+	_grid.update_viewers_cone(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones)
+	for i in v_ids.size():
+		_viewer_info.append({"id": v_ids[i], "team": v_teams[i], "position": v_pos[i],
+			"radius": v_radii[i], "facing": v_facings[i], "cone_angle": v_cones[i]})
 	_grid.update_targets(t_ids, t_pos)
 
 

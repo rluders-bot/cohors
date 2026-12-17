@@ -17,6 +17,8 @@ signal passive_movement_finished
 
 @export var team: int = 0
 @export var is_active: bool = true
+## Vision radius in world units, read by the VisionManager (M5).
+@export var sight_range: int = 2
 ## See UnitEntity.movement_profile. Lengths are in pixels for a pixel-scale 2D world.
 @export var movement_profile: MovementProfile
 
