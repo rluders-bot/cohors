@@ -53,3 +53,41 @@ descriptions only and change no behaviour.
 It registers the built-in specs plus any spec paths given, prints each problem, and exits `1` when
 any problem is an error. CI runs it on the built-ins.
 Tests: `tests/gdscript/test_module_registry.gd`.
+
+## Editor modules, inspectors, and project validation (M7-01, C-21)
+
+Editor features are `EditorModule` subclasses (`addons/cohors/editor/editor_module.gd`: `id()`,
+`enter(plugin)`, `exit(plugin)`) listed in `editor/editor_modules.gd`. `plugin.gd` enters them through
+`EditorModuleRegistry`, which skips a module that is already entered, so reloading the plugin never
+duplicates an inspector or dock; `_exit_tree` exits them in reverse. A project turns one off with the
+project setting `cohors/editor/<id>` set to `false`.
+
+| Editor module | Adds |
+|---|---|
+| `inspectors` | A warnings box above `ModuleSpec`, `NavigationProfile`, `FormationLayout`, and `MovementProfile` in the inspector. Nodes keep `_get_configuration_warnings`. |
+| `module_graph` | A read-only *Cohors Modules* bottom panel: inputs, outputs, dependencies (missing ones marked), backends (selected one in brackets), enabled state, and every problem. |
+
+The inspector, the panel, and the headless command all call `CohorsValidation` and read the same
+Resources the runtime uses; none of them instantiates a scene. Problems are the registry's own
+messages (missing dependency, cycle, disabled dependency, unknown backend) plus an enabled module
+that lists backends but selects none. `FormationLayout` is checked through its C# generator and is
+reported as "not checked" on a build without .NET.
+
+```sh
+"$GODOT" --headless --path godot --script res://addons/cohors/editor/validate_project.gd -- [res://a.tres ...]
+```
+
+Without arguments it validates the built-in modules and every supported `.tres`/`.res` under `res://`
+(skipping `addons/` and dot-directories), prints the module graph and each problem in a stable order,
+and exits `1` on any error. `validate_modules.gd` stays as the module-only form and uses the same code.
+Tests: `tests/gdscript/test_editor_validation.gd`.
+
+### Manual inspector check
+
+In the editor with the plugin enabled, for each of `ModuleSpec`, `NavigationProfile`,
+`FormationLayout`, and `MovementProfile`: create a `.tres`, select it, confirm the box above the
+properties says *Cohors: no problems*; then break one value (a dependency on a missing id, `cell_size`
+0, `spacing` 0, a negative separation radius) and confirm a coloured line with the same text the
+headless command prints. Open *Cohors Modules*, add a spec with a missing dependency, press *Refresh*,
+and confirm it is marked `(missing)` and listed under the problems. Disable and re-enable the plugin
+and confirm there is one *Cohors Modules* tab and one warnings box.

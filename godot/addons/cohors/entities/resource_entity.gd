@@ -1,20 +1,40 @@
 extends BaseEntity
 class_name ResourceEntity
+## A resource node entity (C-17, M6-04). The amount lives in a CollectableComponent under
+## Components, created here when the scene has none; this class holds no resource arithmetic.
 
 @export var resource_type: String = "default"
 @export var resource_amount: int = 100
 @export var is_collectable: bool = true
 
+
 func _ready() -> void:
 	super()
 	add_to_group("resources")
+	if get_component(CollectableComponent) == null:
+		var container := get_node_or_null(^"Components")
+		if container == null:
+			container = Node.new()
+			container.name = "Components"
+			add_child(container)
+		var collectable := CollectableComponent.new()
+		collectable.name = "Collectable"
+		collectable.resource_type = resource_type
+		collectable.resource_amount = resource_amount
+		container.add_child(collectable)
+
+
+func get_collectable() -> CollectableComponent:
+	return get_component(CollectableComponent) as CollectableComponent
+
 
 func get_remaining_resources() -> int:
-	return resource_amount
+	var collectable := get_collectable()
+	return collectable.resource_amount if collectable != null else 0
 
-func collect_resources(amount: int) -> int:
-	if !is_collectable:
+
+func collect_resources(amount: int, collector: int = EntityId.INVALID) -> int:
+	var collectable := get_collectable()
+	if not is_collectable or collectable == null:
 		return 0
-	var collected = min(amount, resource_amount)
-	resource_amount -= collected
-	return collected
+	return collectable.collect(amount, collector)

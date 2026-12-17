@@ -15,7 +15,7 @@ only documentation of prototype behaviour; there is no API reference for it.
 | Selection | `features/selection/` | replaced by ID-based selection (M1-08); spatial queries still per entity | M4-06 |
 | Commands | `features/command/` | replaced by the command queue and validator (M1-09); execution still per Node | M4-01, M4-06 |
 | Movement | `entities/unit_entity.gd`, demo `MoveState` | replaced: one `MovementSystem` moves every unit with no `NavigationAgent` (M3-02); the demo `MoveState` only starts, stops, and observes orders (M3-08) | — |
-| Combat | `features/combat/` | `damageable_comonent` typo means projectiles deal no damage | M6-01, M6-02, M6-03 |
+| Combat | `features/combat/` | projectile hits go to a host-provided damage sink (`SetDamageSink`; the demo sink reduces health); nothing wires it to `DamageableComponent` yet, and splash and interception are out of scope | M6-01, M6-02, M6-03 |
 | Resources | `features/resource/` | — | M6-04 |
 | Construction queue | `features/construction/` | no per-item duration | M6-05 |
 | Vision and minimap | `features/vision/` | two 2D nodes and one 3D shape per revealing unit; minimap circle per unit | M5-03, M5-04 |

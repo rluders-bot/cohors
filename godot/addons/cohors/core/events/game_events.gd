@@ -12,6 +12,13 @@ extends RefCounted
 ## E-04 combat             DAMAGE_APPLIED                                    subject (target) required;
 ##                                                                            payload.amount: int; other = source
 ##                          ENTITY_DESTROYED                                  subject required; other = killer
+## E-05 economy            RESOURCE_COLLECTED                                subject (the node) required;
+##                                                                            other (the collector, or
+##                                                                            INVALID); payload.amount: int
+##                                                                            (>0), payload.remaining: int,
+##                                                                            payload.resource_type: String
+##                          RESOURCE_DEPLETED                                 subject required;
+##                                                                            payload.resource_type: String
 ## E-06 production         PRODUCTION_QUEUED, PRODUCTION_STARTED,             subject (the producer) required;
 ##                          PRODUCTION_PROGRESS, PRODUCTION_COMPLETED         payload.kind: String; QUEUED adds
 ##                                                                            index, PROGRESS adds progress
@@ -31,6 +38,8 @@ const ORDER_COMPLETED := &"order_completed"
 const ORDER_FAILED := &"order_failed"
 const DAMAGE_APPLIED := &"damage_applied"
 const ENTITY_DESTROYED := &"entity_destroyed"
+const RESOURCE_COLLECTED := &"resource_collected"
+const RESOURCE_DEPLETED := &"resource_depleted"
 const PRODUCTION_QUEUED := &"production_queued"
 const PRODUCTION_STARTED := &"production_started"
 const PRODUCTION_PROGRESS := &"production_progress"
@@ -43,6 +52,7 @@ const DOMAINS := {
 	&"selection": [ENTITY_SELECTED, ENTITY_DESELECTED, SELECTION_CHANGED],
 	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED],
 	&"combat": [DAMAGE_APPLIED, ENTITY_DESTROYED],
+	&"economy": [RESOURCE_COLLECTED, RESOURCE_DEPLETED],
 	&"production": [PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED],
 	&"framework": [MODULE_REGISTERED, MODULE_WARNING],
 }
@@ -50,6 +60,7 @@ const DOMAINS := {
 const _NEEDS_SUBJECT: Array[StringName] = [
 	ENTITY_SPAWNED, ENTITY_DESPAWNED, ENTITY_SELECTED, ENTITY_DESELECTED,
 	ORDER_ISSUED, ORDER_COMPLETED, DAMAGE_APPLIED, ENTITY_DESTROYED,
+	RESOURCE_COLLECTED, RESOURCE_DEPLETED,
 	PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,
 ]
 
@@ -72,6 +83,10 @@ static func check_requirements(event: GameEvent) -> String:
 		return "%s needs payload.amount (int)" % event.name
 	if event.name == ORDER_FAILED and not event.payload.get("reason") is String:
 		return "%s needs payload.reason (String)" % event.name
+	if event.name in [RESOURCE_COLLECTED, RESOURCE_DEPLETED] and not event.payload.get("resource_type") is String:
+		return "%s needs payload.resource_type (String)" % event.name
+	if event.name == RESOURCE_COLLECTED and not (event.payload.get("amount") is int and event.payload["amount"] > 0):
+		return "%s needs payload.amount (int > 0)" % event.name
 	if event.name in [MODULE_REGISTERED, MODULE_WARNING] and not event.payload.get("module") is String:
 		return "%s needs payload.module (String)" % event.name
 	if event.name == MODULE_WARNING and not event.payload.get("message") is String:
