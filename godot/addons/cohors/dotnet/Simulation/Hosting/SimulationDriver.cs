@@ -5,6 +5,7 @@ using RTSFramework.Core;
 using RTSFramework.Simulation.Hosting;
 using RTSFramework.Movement;
 using RTSFramework.Simulation;
+using RTSFramework.Navigation.Grid;
 
 namespace RTSFramework.Simulation.Hosting;
 
@@ -27,6 +28,7 @@ public partial class SimulationDriver : Node
 	public delegate void SteppedEventHandler(long tick, int stepsRun, int droppedSteps);
 
 	private SimulationWorld? _world;
+	private SimulationConfig? _config;
 	private FixedStepAccumulator? _accumulator;
 
 	[Export(PropertyHint.Range, "1,240,1")] public double TickRate { get; set; } = FixedStepAccumulator.DefaultTickRate;
@@ -48,6 +50,7 @@ public partial class SimulationDriver : Node
 	/// <summary>Replaces the world (before units exist) with one using <paramref name="config"/>; the tick rate comes from the config.</summary>
 	public void Use(SimulationConfig config)
 	{
+		_config = config;
 		_world = CreateWorld(config);
 		_accumulator = new FixedStepAccumulator(config.TickRate, MaxCatchUpSteps);
 	}
@@ -67,6 +70,37 @@ public partial class SimulationDriver : Node
 		Use(new SimulationConfig { TickRate = TickRate, Steering = steering, FirstIndex = (uint)FirstIndex });
 		return true;
 	}
+
+	/// <summary>
+	/// Gives the world a grid for path queries (M4-09): <paramref name="blocked"/> holds one byte per cell, row
+	/// by row (non-zero is a wall). Keeps the steering configuration bound by <see cref="prepare"/>; call it
+	/// before <see cref="create_units"/>. A size that does not match the grid returns false and changes nothing.
+	/// </summary>
+	public bool prepare_navigation(int widthCells, int heightCells, float cellSize, byte[] blocked)
+	{
+		if (widthCells < 1 || heightCells < 1 || cellSize <= 0f || blocked.Length != (long)widthCells * heightCells)
+		{
+			GD.PushError($"SimulationDriver.prepare_navigation: {blocked.Length} cells do not fit a {widthCells} x {heightCells} grid");
+			return false;
+		}
+		var nav = new NavigationWorld(widthCells, heightCells, cellSize, 16);
+		for (var i = 0; i < blocked.Length; i++)
+		{
+			if (blocked[i] != 0)
+			{
+				nav.SetBlocked(new CellCoord(i % widthCells, i / widthCells), true);
+			}
+		}
+		var baseConfig = _config ?? new SimulationConfig { TickRate = TickRate, FirstIndex = (uint)FirstIndex };
+		Use(baseConfig with { Navigation = nav });
+		return true;
+	}
+
+	/// <summary>True when the world runs the C++ steering kernel (the extension is loaded).</summary>
+	public bool get_native_steering() => World.UsesSteeringKernel;
+
+	/// <summary>True when the world runs the C++ pathfinder.</summary>
+	public bool get_native_paths() => World.UsesPathKernel;
 
 	public override void _Process(double delta)
 	{

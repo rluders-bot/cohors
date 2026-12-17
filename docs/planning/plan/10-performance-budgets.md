@@ -70,7 +70,7 @@ budget − measured; a negative margin is a miss. Memory budgets are read as MiB
 | 2k | memory high-water (RSS peak) | 1 GB | 337 MiB | 427 MiB | +597 MiB | — |
 | 2k | tick p95 / p50, p99 / p50 | ≤ 1.5, ≤ 2 | 1.32, 1.40 | 1.49, 1.60 | pass | — |
 | any | frame p95 / p50 | ≤ 1.5 | 1.5–9.3 | 1.4–13.6 | **miss** | M4-01 (fixed tick with interpolated rendering) |
-| 5k, 10k | all | — | not measured | not measured | — | M4-09 (5,000-unit report) |
+| 5k, 10k | all | — | not measured | not measured | — | M4-09 measured 5k, see below; 10k is M7-05 |
 
 Navigation and physics take 85–89 % of the baseline tick (budget share: 45 % for the combined legacy
 series, below), so the tick misses are attributed to navigation and avoidance. Movement scripts stay
@@ -79,6 +79,14 @@ within their 20 % share at every scale (10–16 %).
 ### Simulation tick against the budgets (M4-08)
 
 The first measurement of the full M4 tick is in [tick-tier](../../performance/tick-tier/README.md) (shared build VM, headless, Debug; not the reference hardware). Tick p95 is 120.4 / 291.1 / 1,287.0 ms at 1k / 2k / 5k against 8 / 16.6 / 33.3 ms: a miss at every scale, attributed to steering neighbour search and navigation intent (both required C++ kernels not yet wired into the world). Storage, commands, integration, and snapshots pass their shares. See ADR-028.
+
+### 5,000-unit demo against the budgets (M4-09)
+
+The 5,000-unit demo ([simulation-demo](../../performance/simulation-demo/README.md), shared build VM,
+headless, Debug C#, native kernels; not the reference hardware) measures tick p95 30.5 ms (2D) and 30.0 ms (3D)
+against 33.3 ms, p95/p50 1.29 and p99/p50 1.32, and an RSS peak of 228 MiB against 2 GB. These are two measured runs, not the three this page asks for, so they are preliminary. The frame budget has no
+verdict until a windowed run on the reference hardware. The steering stage is over its share (26 ms against
+6.7 ms), recorded with its next action in that report.
 
 ## Per-system budgets and attribution
 
