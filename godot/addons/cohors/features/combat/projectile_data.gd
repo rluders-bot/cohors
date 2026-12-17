@@ -1,28 +1,23 @@
-extends Resource
 class_name ProjectileData
+extends Resource
+## Data that defines a projectile (C-16, M6-03). Instant, travelling, and arcing projectiles are values
+## of this resource, not classes. It holds no scene: the visual is a presentation concern (see
+## ProjectilePresenter) and never owns damage.
 
-## Resource that defines projectile data and handles projectile instantiation.
-## Used by attack components to create and configure projectiles.
+enum Motion { INSTANT = 0, TRAVELLING = 1, ARCING = 2 }
 
-## The projectile scene which will be instantiated
-@export var projectile_scene : PackedScene
+@export var motion: Motion = Motion.TRAVELLING
+## Ground-plane units per second (ignored by INSTANT).
+@export_range(0.0, 1000.0, 0.1, "or_greater") var speed: float = 12.0
+## The projectile hits when its ground-plane distance to the target is at most this.
+@export_range(0.0, 100.0, 0.05, "or_greater") var hit_radius: float = 0.5
+## Seconds before an unresolved projectile times out; 0 means never.
+@export_range(0.0, 600.0, 0.1, "or_greater") var lifetime: float = 5.0
+@export var damage: int = 10
+## Peak height of an ARCING projectile; presentation only, hits ignore height.
+@export_range(0.0, 100.0, 0.1, "or_greater") var arc_height: float = 0.0
 
-var target : AttackTarget = null
 
-func projectile_instantiate(start_position : Vector3) -> Projectile:
-	if projectile_scene == null:
-		push_error("ProjectileData: projectile_scene is null")
-		return null
-		
-	var projectile = projectile_scene.instantiate()
-	if not projectile is Projectile:
-		push_error("ProjectileData: instantiated scene is not a Projectile")
-		projectile.queue_free()
-		return null
-	
-	projectile.position = start_position
-	projectile.target = self.target
-	return projectile as Projectile
-
-func can_instantiate() -> bool:
-	return projectile_scene != null && projectile_scene.can_instantiate()
+## Spawns this projectile in `simulation`. Returns its ID, or EntityId.INVALID for an invalid target.
+func spawn(simulation: ProjectileSimulationBridge, source: int, target: int, start: Vector3) -> int:
+	return simulation.Spawn(source, target, start, motion, speed, hit_radius, lifetime, damage, arc_height)

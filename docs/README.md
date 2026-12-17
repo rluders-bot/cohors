@@ -11,6 +11,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How do I run and write tests? | [testing.md](testing.md) |
 | Contributors | How is an entity identified (`EntityId`)? | [identity.md](identity.md) |
 | Contributors | How does selection work, and how do I listen to it? | [selection.md](selection.md) |
+| Contributors | How do projectiles resolve hits and stay separate from visuals? | [projectiles.md](projectiles.md) |
 | Contributors | How do the 2D and 3D cameras differ? | [camera.md](camera.md) |
 | Contributors | How are orders built, validated, and dispatched? | [commands.md](commands.md) |
 | Contributors | How do I write or swap a navigation backend? | [navigation.md](navigation.md) |
