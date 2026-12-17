@@ -262,7 +262,7 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 
 | # | Task | Issue | Depends on | Status |
 |---|---|---|---|---|
-| 1 | **M7-01** Add editor module registration, inspectors, and validation | #117 | M0-07, M1-05, M2-01, M3-06 | Blocked |
+| 1 | **M7-01** Add editor module registration, inspectors, and validation | #117 | M0-07, M1-05, M2-01, M3-06 | Done |
 | 2 | **M7-03** Write the API reference, tutorials, and changelog | #119 | M6-07, M6-08 | Blocked |
 | 3 | **M7-04** Add the release pipeline and the `0.x` Asset Library package | #120 | M7-03 | Blocked |
 | 4 | **M7-02** Add the debug dock and profiler overlays | #118 | M2-11, M3-05, M5-05 | Blocked |

@@ -27,6 +27,7 @@ cohors/
 │   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01), native switch (M3-05)
 │   │   ├── plugin.cfg
 │   │   ├── plugin_types.gd       # the only list of registered node types (M0-07, C-21)
+│   │   ├── editor/               # EditorModule table, shared validation, module graph, validate_project.gd (M7-01)
 │   │   └── plugin.gd             # registers/unregisters the table via plugin_type_registrar.gd
 │   ├── demo/
 │   │   ├── launcher.tscn         # main scene: lists the demos from common/launcher/demo_catalog.tres (M0-11)
