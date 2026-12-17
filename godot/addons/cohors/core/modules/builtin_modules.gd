@@ -16,7 +16,7 @@ static func specs() -> Array[ModuleSpec]:
 		_spec(&"vision", "Vision", "Unit sight, fog of war, and the minimap.",
 			[], [GameEvents.ENTITY_SPAWNED, GameEvents.ENTITY_DESPAWNED], [&"vision_changed", &"entity_revealed", &"entity_hidden"]),
 		_spec(&"construction", "Construction", "Building placement and production queues.",
-			[&"command", &"resource"], [GameEvents.ORDER_ISSUED], [&"production_queued", &"production_started", &"production_progress", &"production_completed"]),
+			[&"command", &"resource"], [GameEvents.ORDER_ISSUED], [GameEvents.PRODUCTION_QUEUED, GameEvents.PRODUCTION_STARTED, GameEvents.PRODUCTION_PROGRESS, GameEvents.PRODUCTION_COMPLETED]),
 		_spec(&"combat", "Combat", "Attacks, projectiles, and damage.",
 			[&"command"], [GameEvents.ORDER_ISSUED], [&"damage_applied", &"entity_destroyed"]),
 		_spec(&"resource", "Resources", "Collectable resource nodes and gathering.",

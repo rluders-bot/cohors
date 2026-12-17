@@ -251,7 +251,7 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 |---|---|---|---|---|
 | 1 | **M6-04** Add the resource economy and collectable module | #113 | M1-04, M1-06 | Done |
 | 2 | **M6-01** Add the damage model and damageable component in C# | #110 | M1-04, M1-06, M4-01 | Blocked |
-| 3 | **M6-05** Add construction and production queues as a module | #114 | M6-04, M1-04, M4-01 | Blocked |
+| 3 | **M6-05** Add construction and production queues as a module | #114 | M6-04, M1-04, M4-01 | Done |
 | 4 | **M6-02** Add attack, targeting, and range rules in C# | #111 | M6-01, M3-03 | Done |
 | 5 | **M6-07** Add the economy and production feature demo in 2D and 3D | #116 | M6-04, M6-05 | Blocked |
 | 6 | **M6-06** Add minimal squads and abilities | #115 | M6-02, M6-04, M3-07 | Blocked |
