@@ -24,18 +24,22 @@ between a pair of scenes), and are **examples built on the public API, not frame
 `tests/gdscript/test_genre_demos.gd` runs both loops in 2D and 3D: place, harvest, pay, queue, produce
 (and deplete, cancel with refund); form up, order attack, take damage, destroy the target.
 
-## Missing extension points (follow-up issues)
+## Extension points added by #211
 
-Recorded instead of worked around privately:
+The three gaps found while building the demos are closed; the demos still use their private code until
+a later task moves them over (they predate the new surface).
 
-1. **C-19 squads and abilities have no GDScript surface.** `Squad`, `Ability` and `AbilityLibrary` are
-   plain C# classes; `AbilityDefinition` is the only Godot type. The skirmish keeps its squad as an array of
-   IDs and fans orders out itself. Needed: a Godot-facing squad/ability bridge with signals for the
-   `Squad*`/`Ability*` events.
-2. **`DamageableComponent` and `AttackComponent` need a Node3D `BaseEntity`.** `DamageableComponent` asserts
-   its owner is a `BaseEntity` (a `Node3D`), so a 2D entity cannot use it. The skirmish drives the same C#
-   bridges directly and publishes E-04 itself. Needed: a dimension-neutral entity owner, or a
-   `DamageableComponent` that accepts any entity node.
-3. **`ProductionComponent` and `CollectableComponent` need an entity ID from their owner.** Plain nodes
-   work if they expose `entity_id` and `team`; there is no documented minimal "entity" contract for
-   non-`BaseEntity` hosts.
+1. **Squads and abilities from GDScript.** `SquadBridge`, `AbilityLibraryBridge` and `AbilityBridge`
+   wrap `Squad`, `Ability` and `AbilityLibrary` and turn the `Squad*`/`Ability*` events into signals.
+2. **2D combat.** `DamageableComponent` accepts any owner that meets the minimal entity contract, so a
+   `Node2D` entity works; `AttackComponent` already measured 2D ground distance.
+3. **Entity contract.** `entity_id`, `team` and a `Components` node, documented in
+   `docs/components.md` and checked by `BaseComponent.is_entity()`.
+
+## Scope: M6-07 and M6-08
+
+The issue text of #116 (base builder plus squad skirmish) is wider than the execution plan, which splits
+the work into M6-07 (economy and production demo) and M6-08 (combat and squads demo). Decision: the
+execution plan is authoritative (docs/planning/README.md precedence). PR #210 delivered both demos
+under M6-07; the skirmish counts as the first cut of M6-08, which still needs the squad and ability
+surface above, projectiles and abilities in `demo/combat/`.

@@ -24,3 +24,15 @@ static func find_on(entity: Node, type: Script) -> Node:
 		if is_instance_of(child, type):
 			return child
 	return null
+
+
+## True when `node` meets the minimal entity contract any host (2D or 3D, BaseEntity or not) must satisfy
+## for the feature components: an `entity_id: int` property and a `team: int` property. A `Components`
+## child node is also needed for find_on() lookups (see docs/components.md "Minimal entity contract").
+static func is_entity(node: Node) -> bool:
+	return node != null and "entity_id" in node and "team" in node
+
+
+## `node`'s EntityId, or EntityId.INVALID when it has no `entity_id` property.
+static func entity_id_of(node: Node) -> int:
+	return node.entity_id if node != null and "entity_id" in node else EntityId.INVALID
