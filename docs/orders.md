@@ -1,0 +1,115 @@
+# Queued and interruptible orders (M8-02)
+
+Three responsibilities stay apart:
+
+| Layer | Owns | Lives in |
+|---|---|---|
+| **Command** (request) | one order from a team to recipient IDs, validated at ingress; transient | `Command`, `CommandQueue`, `CommandManager` ([commands.md](commands.md)) |
+| **Order** (intent) | the persistent current and pending orders of one unit | `OrderQueue` in `SimulationWorld` (`dotnet/Simulation/World/SimOrders.cs`) |
+| **Execution** | carrying the active order out | the movement executor of the world; task adapters (#214) later |
+
+There is no second command bus. A `Command` is accepted, then each recipient's order is inserted into that
+unit's queue when the world applies the batch.
+
+## Why the queue is entity state, not a component or the command queue
+
+- **Entity state in the world (chosen).** Orders are simulation state: they change only at tick boundaries,
+  in command order, with the unit slot. No extra lookup, no per-frame sync, replay and the command log cover
+  them. Cost: Node entities do not get a queue (they keep `_on_command_issued`, which receives the policy in
+  `context.policy`).
+- Dedicated component keyed by `EntityId`: a second store to keep in step with despawn and snapshots, and a
+  dictionary lookup per order per tick, for no semantic gain at this size.
+- Persistent `CommandQueue`: it is per team and drains each dispatch; making it persistent would turn the
+  ingress into the executor.
+
+The queue is allocated on a unit's first order, so idle units pay one null reference.
+
+## Policies
+
+`OrderPolicy` on a MOVE (`Command.policy`, `SimCommand.Policy`, one entry per row of `submit_move_orders`):
+
+| Policy | Active order | Pending orders | New order |
+|---|---|---|---|
+| `Replace` (default) | cancelled (`replaced`) | all cancelled (`replaced`) | becomes active |
+| `Append` | unchanged | unchanged | joins the tail; active at once when the unit is idle |
+| `Interrupt` | cancelled (`interrupted`) | kept, behind the new order | becomes active |
+| Stop (`Command.STOP`, `SimCommand.Stop`) | cancelled (`stopped`) | all cancelled (`stopped`) | none; the unit decelerates |
+
+Replace is the default, so every existing immediate MOVE keeps its behaviour. There is no resume stack:
+an interrupted order is gone.
+
+## Lifecycle and queue advance
+
+`Queued` -> `Active` -> `Completed` | `Failed` | `Cancelled`. Only the active order advances.
+
+- **Completed:** the unit arrived (path consumed). The next pending order starts.
+- **Failed** (`unroutable`: no path or over the search budget): by `SimulationConfig.OrderFailure`:
+  `SkipFailed` (default) starts the next pending order; `StopQueue` cancels the rest (`queue_stopped`).
+- **Stale recipient or invalid order:** rejected before insertion (`RejectedCommands`, a `Rejected` event);
+  other recipients of the same command are unaffected.
+- **Queue full:** `SimulationConfig.MaxQueuedOrders` (default 8) pending orders per unit. An `Append` past
+  it is rejected whole (`queue_full`); nothing already queued is dropped.
+- **Despawn:** the world has no unit removal yet; when it does, the queue dies with the slot and no events
+  are owed.
+
+A next order starts in the step that ends the previous one and is planned in the following step. Wander
+draws its point from the world RNG when it starts, so the draw order follows command and queue order.
+
+## Determinism
+
+Commands apply in submission order, recipients in the order given, units advance in slot order. Order IDs
+(from 1) and command sequences (the world-wide index of the submitted command) are assigned in that order.
+`CommandLog` now carries the policy (format version 2). This is replay of one build, not a lockstep claim.
+
+## Handoff to tasks
+
+The queue names no executor and no task type. Starting an order is the hand-off: today the world turns a
+Move or Wander into a path intent. A task adapter (#214, optional) subscribes to `Started` and
+`Cancelled` events, assigns or cancels a task, and the world observes only the outcome it owns. The queue
+never waits on a task.
+
+## Inspection and events
+
+- C#: `SimulationWorld.TryGetOrders(id, list)` (active first, then pending) and
+  `DrainOrderEvents(list)`.
+- GDScript: `SimulationFacade.get_orders(id)`, `drain_order_events()`, and
+  `emit_order_events(channel)`, which publishes E-03 events with `payload.order_id`, `sequence`, `tick`:
+
+| Order event | E-03 name | Notes |
+|---|---|---|
+| Queued | `ORDER_QUEUED` | accepted behind an active order |
+| Started | `ORDER_STARTED` | became active |
+| Completed | `ORDER_COMPLETED` | existing event, now sent for simulated units |
+| Failed | `ORDER_EXECUTION_FAILED` | `payload.reason` (`unroutable`); an accepted order that could not run |
+| Rejected | `ORDER_FAILED` (as at ingress: refused) | `payload.reason` (`queue_full`, `stale_recipient`, `invalid_order`) |
+| Cancelled | `ORDER_CANCELLED` | `payload.reason` (`replaced`, `interrupted`, `stopped`, `queue_stopped`) |
+
+`ORDER_ISSUED` and the ingress `ORDER_FAILED` of `CommandManager` are unchanged. The world keeps at most
+`MaxBufferedOrderEvents` (65,536) undrained events; past it the oldest are dropped (the latest kept) and counted in `DroppedOrderEvents`.
+
+## Limits
+
+Only Move and Wander are orders; ATTACK and FOLLOW keep their feature boundaries (M6). Stop on a Node
+entity is delivered as `_on_command_issued("stop", ...)`; the demo `soldier.gd` maps it to its `idle` transition, which ends the move. Queue overhead is measured below.
+
+## Cost
+
+`tests/csharp/OrderQueueBenchmarkTest.cs` (C# world only, no navigation, no native kernels, no rendering;
+unit grid at 2-unit spacing; all units walk far away for the whole run; 20 warm-up and 120 measured ticks;
+seed 1; one run on the shared 6-vCPU build VM, so timings are indicative, not a baseline). "pending" is the
+number of appended orders per unit; 0 means no queue state beyond the active order.
+
+| Units | Pending | Tick p95 (ms) | Tick mean (ms) | Allocated per tick |
+|---|---|---|---|---|
+| 1,000 | 0 | 0.888 | 0.879 | 72,504 B |
+| 1,000 | 4 | 1.704 | 1.233 | 72,660 B |
+| 5,000 | 0 | 6.677 | 4.782 | 360,504 B |
+| 5,000 | 4 | 7.003 | 6.293 | 361,133 B |
+| 10,000 | 0 | 10.676 | 9.833 | 720,504 B |
+| 10,000 | 4 | 14.761 | 13.173 | 721,690 B |
+
+Queued orders add well under 1% allocation per tick (the ~72 B per unit is the existing step). The time
+difference between 0 and 4 pending is within this VM's run-to-run noise at 5k and visible at 10k; a
+`docs/performance/baseline/` comparison on a quiet machine was not done.
+
+Tests: `tests/csharp/OrderQueueTest.cs`, `tests/gdscript/test_order_queue.gd`.

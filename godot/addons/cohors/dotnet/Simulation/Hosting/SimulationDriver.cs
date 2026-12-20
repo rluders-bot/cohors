@@ -1,4 +1,5 @@
 #pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
+using System;
 using Godot;
 using RTSFramework.Core;
 using RTSFramework.Simulation.Hosting;
@@ -210,21 +211,93 @@ public partial class SimulationDriver : Node
 	/// <paramref name="targets"/>, starts at 0, never decreases, and ends at <c>ids.Length</c>. A malformed
 	/// batch submits nothing and returns false. Returns true when the whole batch was queued; stale IDs are
 	/// dropped by the world per recipient (see <see cref="get_rejected_commands"/>).
+	/// <paramref name="policies"/> holds one <see cref="OrderPolicy"/> value per order (0 Replace, 1 Append,
+	/// 2 Interrupt, M8-02); an undefined value is rejected by the world as an invalid order, never turned into Replace; empty means Replace for all, any other length submits nothing and returns false.
 	/// </summary>
-	public bool submit_move_orders(long[] ids, int[] offsets, Vector2[] targets)
+	public bool submit_move_orders(long[] ids, int[] offsets, Vector2[] targets, int[] policies)
 	{
 		if (!ValidRows(nameof(submit_move_orders), ids.Length, offsets, targets.Length))
 		{
 			return false;
 		}
+		if (policies.Length != 0 && policies.Length != targets.Length)
+		{
+			GD.PushError($"SimulationDriver.submit_move_orders: {policies.Length} policies for {targets.Length} orders");
+			return false;
+		}
 		var commands = new SimCommand[targets.Length];
 		for (var k = 0; k < commands.Length; k++)
 		{
-			commands[k] = SimCommand.Move(Recipients(ids, offsets[k], offsets[k + 1]), new Vec2(targets[k].X, targets[k].Y));
+			var policy = policies.Length == 0 ? OrderPolicy.Replace : (OrderPolicy)(policies[k] is >= 0 and <= 254 ? (byte)policies[k] : (byte)255);
+			commands[k] = SimCommand.Move(Recipients(ids, offsets[k], offsets[k + 1]), new Vec2(targets[k].X, targets[k].Y), policy);
 		}
 		World.SubmitCommands(commands);
 		return true;
 	}
+
+	/// <summary>
+	/// The unit's orders, the active one first and then the pending ones in execution order (M8-02); empty for
+	/// a stale ID or a unit without orders. Each entry: <c>order_id</c>, <c>sequence</c>, <c>kind</c> (a
+	/// <see cref="SimCommandKind"/> value), <c>state</c> (an <see cref="OrderState"/> value) and <c>target</c>.
+	/// </summary>
+	public Godot.Collections.Array<Godot.Collections.Dictionary> get_orders(long id)
+	{
+		var result = new Godot.Collections.Array<Godot.Collections.Dictionary>();
+		_orders.Clear();
+		if (World.TryGetOrders(EntityId.FromGodot(id), _orders))
+		{
+			foreach (var order in _orders)
+			{
+				result.Add(new Godot.Collections.Dictionary
+				{
+					["order_id"] = (long)order.OrderId,
+					["sequence"] = (long)order.Sequence,
+					["kind"] = (int)order.Kind,
+					["state"] = (int)order.State,
+					["target"] = new Vector2(order.Target.X, order.Target.Y),
+				});
+			}
+		}
+		return result;
+	}
+
+	/// <summary>
+	/// Takes the order lifecycle events recorded since the last call, as parallel arrays (one entry per
+	/// event, in order): <c>ticks</c>, <c>kinds</c> (<see cref="OrderEventKind"/>), <c>entities</c>,
+	/// <c>order_ids</c>, <c>sequences</c>, <c>commands</c> (<see cref="SimCommandKind"/>) and <c>reasons</c>.
+	/// </summary>
+	public Godot.Collections.Dictionary drain_order_events()
+	{
+		_events.Clear();
+		World.DrainOrderEvents(_events);
+		var n = _events.Count;
+		var ticks = new long[n];
+		var kinds = new int[n];
+		var entities = new long[n];
+		var orderIds = new long[n];
+		var sequences = new long[n];
+		var commands = new int[n];
+		var reasons = new string[n];
+		for (var i = 0; i < n; i++)
+		{
+			var e = _events[i];
+			ticks[i] = (long)e.Tick;
+			kinds[i] = (int)e.Kind;
+			entities[i] = e.Entity.ToGodot();
+			orderIds[i] = (long)e.OrderId;
+			sequences[i] = (long)e.Sequence;
+			commands[i] = (int)e.Command;
+			reasons[i] = e.Reason;
+		}
+		return new Godot.Collections.Dictionary
+		{
+			["ticks"] = ticks, ["kinds"] = kinds, ["entities"] = entities, ["order_ids"] = orderIds,
+			["sequences"] = sequences, ["commands"] = commands, ["reasons"] = reasons,
+		};
+	}
+
+	private readonly System.Collections.Generic.List<OrderInfo> _orders = new();
+	private readonly System.Collections.Generic.List<OrderEvent> _events = new();
 
 	/// <summary>One stop order per row, shaped like <see cref="submit_move_orders"/> without targets.</summary>
 	public bool submit_stop_orders(long[] ids, int[] offsets)

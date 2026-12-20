@@ -253,6 +253,27 @@ func test_3d_sandbox_moves_a_selected_unit_through_the_queue() -> void:
 	scene.free()
 
 
+func test_stop_returns_a_moving_soldier_to_idle() -> void:
+	var scene: Node = (load("res://demo/sandbox/sandbox_3d.tscn") as PackedScene).instantiate()
+	add_child(scene)
+	for i in 3:
+		await get_tree().physics_frame
+	var command_manager: CommandManager = scene.find_children("*", "CommandManager", true, false)[0]
+	var selection_manager: SelectionManager = scene.find_children("*", "SelectionManager", true, false)[0]
+	var soldier: UnitEntity = scene.find_children("*", "UnitEntity", true, false).filter(
+		func(unit: UnitEntity) -> bool: return unit.team == selection_manager.team)[0]
+	var ids: Array[int] = [soldier.entity_id]
+	command_manager.enqueue(Command.create(Command.MOVE, command_manager.team, ids, EntityId.INVALID, soldier.global_position + Vector3(3, 0, 3)))
+	command_manager.dispatch()
+	assert_str(String(soldier.state_machine.current_state.name).to_lower()).is_equal("move")
+	command_manager.enqueue(Command.create(Command.STOP, command_manager.team, ids))
+	command_manager.dispatch()
+	assert_str(String(soldier.state_machine.current_state.name).to_lower()).is_equal("idle")
+	assert_bool(soldier.is_moving()).is_false()
+	remove_child(scene)
+	scene.free()
+
+
 func test_a_move_order_reaches_exactly_its_recipient_ids() -> void:
 	var a := _unit(Vector3(-2, 0, 0))
 	var b := _unit(Vector3(0, 0, 0))
