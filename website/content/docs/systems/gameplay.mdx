@@ -133,3 +133,19 @@ Both use a debug overlay, not game UI, and run headless smoke tests in 2D and 3D
 The prototype `DamageableComponent`, `AttackComponent` family, `CollectableComponent`, `QueueComponent`,
 and `ConstructionManager` are deleted (`QueueComponent` and `ConstructionManager` by `ProductionComponent`, M6-05) by the tasks above. Their known bugs — a broken range check, a
 typo that stops projectiles from dealing damage — are closed against those tasks, not patched.
+
+## Containment
+
+`ContainmentRegistry` (M9-02) is a generic container-to-occupant relationship over entity IDs, separate
+from squads. The host registers each container with `IContainmentRules`: capacity, an acceptance
+callback (ownership, faction, size), whether occupants stay `Active` or become `Suspended`, and whether
+they are ejected or lost when the container is destroyed. The core never removes an occupant from the
+simulation and never changes its identity or ownership; hosts read `IsSuspended` to skip suspended ones.
+
+- Enter, exit, eject and transfer validate before they mutate; an entity can be in one container only,
+  and cycles are rejected. Same-tick attempts are serialised, so capacity cannot be exceeded.
+- `EnterBatch` returns one result per item, or applies nothing with `allOrNothing`.
+- Occupants keep join order; `Snapshot` returns an immutable copy.
+- `NotifyDestroyed` (or `Sweep` for stale IDs) removes an occupant or container exactly once and emits
+  `OccupantDestroyed`, `ContainerDestroyed`, `Ejected` or `OccupantLost` events for the host to drain.
+- It has no Node or SceneTree dependency; scene parenting belongs to an adapter.
