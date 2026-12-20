@@ -1,0 +1,9 @@
+all_eligible tasks=100 owners=100 eligible=1/1 budget=10000 ticks=30 p50=0.022ms p95=0.096ms p99=0.200ms max_checks_per_tick=100 alloc_per_tick=3912B live_after=0
+mostly_ineligible_budget_10000 tasks=100 owners=100 eligible=1/1000000 budget=10000 ticks=30 p50=0.913ms p95=1.025ms p99=1.032ms max_checks_per_tick=10000 alloc_per_tick=3459B live_after=100
+mostly_ineligible_unbounded tasks=100 owners=100 eligible=1/1000000 budget=0 ticks=30 p50=0.910ms p95=0.984ms p99=1.021ms max_checks_per_tick=10000 alloc_per_tick=3459B live_after=100
+all_eligible tasks=1000 owners=1000 eligible=1/1 budget=10000 ticks=30 p50=0.228ms p95=0.920ms p99=2.299ms max_checks_per_tick=1000 alloc_per_tick=38138B live_after=0
+mostly_ineligible_budget_10000 tasks=1000 owners=1000 eligible=1/1000000 budget=10000 ticks=30 p50=1.775ms p95=1.805ms p99=2.712ms max_checks_per_tick=10000 alloc_per_tick=33355B live_after=1000
+mostly_ineligible_unbounded tasks=1000 owners=1000 eligible=1/1000000 budget=0 ticks=30 p50=73.522ms p95=77.490ms p99=87.477ms max_checks_per_tick=1000000 alloc_per_tick=33355B live_after=1000
+all_eligible tasks=10000 owners=10000 eligible=1/1 budget=10000 ticks=30 p50=0.806ms p95=6.124ms p99=27.245ms max_checks_per_tick=10000 alloc_per_tick=382389B live_after=0
+mostly_ineligible_budget_10000 tasks=10000 owners=10000 eligible=1/1000000 budget=10000 ticks=30 p50=11.775ms p95=14.574ms p99=18.179ms max_checks_per_tick=10000 alloc_per_tick=337135B live_after=10000
+mostly_ineligible_unbounded tasks=10000 owners=10000 eligible=1/1000000 budget=0 ticks=30 p50=8503.008ms p95=9239.894ms p99=9325.698ms max_checks_per_tick=100000000 alloc_per_tick=337153B live_after=10000

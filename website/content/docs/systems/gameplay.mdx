@@ -86,6 +86,16 @@ flowchart LR
 2D or 3D host node, not only a `BaseEntity`, as long as it exposes `entity_id: int` and `team: int` and has a
 `Components` child holding the component nodes. `BaseComponent.is_entity(node)` checks the contract.
 
+## Tasks
+
+A generic task layer sits between commands and game behavior. A game registers a **handler** per task
+kind, publishes work through a **provider** or `Submit`, and the scheduler assigns each task to one eligible
+owner, advances it once per simulation tick, and reports `created`, `assigned`, `started`, `completed`,
+`failed`, `cancelled` (and suspend/resume) events with stable task and entity IDs and a reason. Claims are
+exclusive and ordering is deterministic: priority, provider order, creation order, then `EntityId`.
+Harvesting and building are consumers of this layer, not part of it. See `docs/tasks.md` in the repository
+for the lifecycle, the handler contract and C# and GDScript examples.
+
 ## Feature demos
 
 | Demo | Shows | Task |
