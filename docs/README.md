@@ -23,6 +23,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How do I get a component from an entity? | [components.md](components.md) |
 | Contributors | How do modules exchange gameplay events? | [events.md](events.md) |
 | Contributors | How do health, damage, and death work? | [combat.md](combat.md) |
+| Contributors | How do squads, group membership, and squad orders work? | [squads.md](squads.md) |
 | Contributors | How do resource nodes, stockpiles and collection events work? | [economy.md](economy.md) |
 | Contributors | How does a module declare its inputs, outputs, and dependencies? | [modules.md](modules.md) |
 | Contributors | How does framework code read positions in 2D and 3D? | [spatial.md](spatial.md) |
