@@ -70,9 +70,17 @@ var _texture_units_per_world_unit: int = 2
 			_apply_height_policy()
 ## Height above its ground at which a blocked cell with no explicit occluder top occludes (world units).
 ## Finite on purpose: missing height data is never an infinite wall.
-@export_range(0.0, 1000.0, 0.1, "suffix:m") var default_blocker_height : float = 2.0
+@export_range(0.0, 1000.0, 0.1, "suffix:m") var default_blocker_height : float = 2.0:
+	set(value):
+		default_blocker_height = value
+		if _grid != null and height_aware:
+			_apply_height_policy()
 ## Height above ground at which an ordinary cell is looked at (world units).
-@export_range(-100.0, 100.0, 0.1, "suffix:m") var cell_sample_height : float = 0.0
+@export_range(-100.0, 100.0, 0.1, "suffix:m") var cell_sample_height : float = 0.0:
+	set(value):
+		cell_sample_height = value
+		if _grid != null and height_aware:
+			_apply_height_policy()
 ## Eye height above the ground of every viewer's cell (world units); read only when `height_aware`.
 @export_range(0.0, 100.0, 0.1, "suffix:m") var viewer_eye_height : float = 1.6
 ## Where E-07 events go as GameEvents (vision_changed, entity_revealed, entity_hidden); optional.
@@ -222,7 +230,8 @@ func set_cell_elevations(cells : Array[Vector2i], elevations : PackedFloat32Arra
 	var points := PackedVector2Array()
 	for i in cells.size():
 		points.append(Vector2(cells[i]))
-		_elevations[cells[i]] = elevations[i]
+		if is_finite(elevations[i]): # the grid rejects the rest; keep them out of the retained map too
+			_elevations[cells[i]] = elevations[i]
 	_fog_dirty = true
 	return _grid.set_elevations(points, elevations)
 
@@ -237,14 +246,14 @@ func set_occluder_tops(cells : Array[Vector2i], tops : PackedFloat32Array) -> in
 		points.append(Vector2(cells[i]))
 		if is_nan(tops[i]):
 			_occluder_tops.erase(cells[i])
-		else:
+		elif is_finite(tops[i]): # infinite tops are rejected by the grid; keep the previous cached value
 			_occluder_tops[cells[i]] = tops[i]
 	_fog_dirty = true
 	return _grid.set_occluder_tops(points, tops)
 
 
 ## Debug: why can (or can't) a viewer in `viewer_cell` at `eye_height` see `target_cell`? Returns the
-## VisionGrid.trace_ray() Dictionary (samples, first_blocker). Empty on the legacy path.
+## VisionGrid.trace_ray() Dictionary (samples, first_blocker). Empty without the backend.
 func trace_ray(viewer_cell : Vector2i, eye_height : float, target_cell : Vector2i) -> Dictionary:
 	if _grid == null:
 		return {}

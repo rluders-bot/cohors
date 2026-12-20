@@ -4,9 +4,10 @@ class_name VisionRayDebug3D
 ## Debug overlay (M8-07): draws why one viewer cell does or does not see a target cell under the
 ## height-aware policy. A line runs from the eye to the target point; every sampled cell gets a short
 ## vertical bar from its ground (the ray height) up to its occluder top: red when it occludes, green when
-## the ray clears it. The first blocking cell gets a yellow marker. Call `show_trace` with a
-## VisionManager (or any object with `trace_ray(viewer, eye, target)`); the data is the same
-## VisionGrid.trace_ray() the backend's kernel produces, so the overlay cannot disagree with it.
+## the ray clears it. The first blocking cell gets a yellow marker. Call
+## `show_trace(manager.trace_ray(viewer, eye, target), viewer, target)`: the first argument is the
+## Dictionary VisionManager.trace_ray() returns, the same data the backend's kernel produces, so the
+## overlay cannot disagree with it. The yellow marker is the first cell that actually blocked the ray.
 
 @export var clear_color : Color = Color(0.2, 0.9, 0.3)
 @export var blocked_color : Color = Color(0.95, 0.2, 0.2)

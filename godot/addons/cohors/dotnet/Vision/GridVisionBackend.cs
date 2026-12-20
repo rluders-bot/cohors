@@ -22,19 +22,19 @@ public enum VisionPolicy
 public sealed record HeightAwareOptions(float DefaultBlockerHeight = 2f, float CellSampleHeight = 0f);
 
 /// <summary>One cell a debug trace sampled: ray height at the cell, the cell's occluder top, and whether it occluded.</summary>
-public readonly record struct VisionRaySample(CellCoord Cell, double T, double RayHeight, double OccluderTop, bool Occludes);
+public readonly record struct VisionRaySample(CellCoord Cell, double T, double RayHeight, double OccluderTop, bool Occludes, bool Blocks = false);
 
-/// <summary>Result of <see cref="GridVisionBackend.TraceRay"/>; <c>InBounds</c> is false when an endpoint is outside the grid.</summary>
+/// <summary>Result of <see cref="GridVisionBackend.TraceRay"/>; <c>InBounds</c> is false when an endpoint is outside the grid or the eye height is not finite.</summary>
 public sealed record VisionRayTrace(bool InBounds, bool Visible, double EyeHeight, double TargetHeight, IReadOnlyList<VisionRaySample> Samples)
 {
-	/// <summary>The first sampled cell (in walk order) that occludes, or null.</summary>
+	/// <summary>The first sampled cell (in walk order) whose occlusion actually blocked the ray, or null. A cell that occludes but was ignored by the corner rule is not a blocker.</summary>
 	public VisionRaySample? FirstBlocker
 	{
 		get
 		{
 			foreach (var s in Samples)
 			{
-				if (s.Occludes)
+				if (s.Blocks)
 				{
 					return s;
 				}
@@ -178,7 +178,7 @@ public sealed class GridVisionBackend : IVisionBackend
 	{
 		RequireConfigured();
 		var samples = new List<VisionRaySample>();
-		if (!InBounds(viewerCell.X, viewerCell.Y) || !InBounds(targetCell.X, targetCell.Y))
+		if (!float.IsFinite(eyeHeight) || !InBounds(viewerCell.X, viewerCell.Y) || !InBounds(targetCell.X, targetCell.Y))
 		{
 			return new VisionRayTrace(false, false, 0, 0, samples);
 		}
@@ -239,7 +239,7 @@ public sealed class GridVisionBackend : IVisionBackend
 		{
 			if (!v.Id.IsValid || v.Team >= _teamCount || !float.IsFinite(v.X) || !float.IsFinite(v.Y)
 				|| !float.IsFinite(v.Radius) || v.Radius < 0f || !float.IsFinite(v.FacingX) || !float.IsFinite(v.FacingY)
-				|| !float.IsFinite(v.ConeAngle))
+				|| !float.IsFinite(v.ConeAngle) || !float.IsFinite(v.EyeHeight))
 			{
 				continue;
 			}
@@ -431,19 +431,8 @@ public sealed class GridVisionBackend : IVisionBackend
 
 	// --- Height-aware policy (M8-07) -------------------------------------------------------------
 
-	/// <summary>Absolute world-Y a cell target is seen at: its occluder top when that is above the ground (walls are seen by their top), else ground + sample height.</summary>
-	private double TargetHeight(int x, int y)
-	{
-		var i = y * _width + x;
-		var top = OccluderTop(i);
-		return top > _ground[i] ? top : _ground[i] + (double)_options.CellSampleHeight;
-	}
-
-	/// <summary>
-	/// The height a cell occludes up to (absolute world Y): the terrain itself, raised to an explicit occluder
-	/// top, or for a blocked cell without one to ground + DefaultBlockerHeight (never infinite).
-	/// </summary>
-	private double OccluderTop(int i)
+	/// <summary>A cell's own occluder top (explicit, or ground + DefaultBlockerHeight when blocked), else its ground.</summary>
+	private double ExplicitTop(int i)
 	{
 		double ground = _ground[i];
 		var explicitTop = _tops[i];
@@ -454,13 +443,53 @@ public sealed class GridVisionBackend : IVisionBackend
 		return _blockers[i] != 0 ? ground + _options.DefaultBlockerHeight : ground;
 	}
 
+	/// <summary>Absolute world-Y a cell target is seen at: its occluder top when that is above the ground (walls are seen by their top), else ground + sample height.</summary>
+	private double TargetHeight(int x, int y)
+	{
+		var i = y * _width + x;
+		var top = ExplicitTop(i);
+		return top > _ground[i] ? top : _ground[i] + (double)_options.CellSampleHeight;
+	}
+
+	/// <summary>
+	/// The height cell <paramref name="i"/> occludes up to when the ray crosses it at plane point (<paramref name="px"/>,
+	/// <paramref name="py"/>) (cell-centre units): the terrain there (bilinear between the four nearest cell-centre
+	/// elevations, so a planar ramp is reproduced exactly wherever the ray crosses it), raised to the cell's explicit
+	/// occluder top, or for a blocked cell without one to its ground + DefaultBlockerHeight (never infinite).
+	/// </summary>
+	private double OccluderTop(int i, double px, double py)
+	{
+		var terrain = TerrainAt(px, py);
+		var explicitTop = _tops[i];
+		if (!float.IsNaN(explicitTop))
+		{
+			return Math.Max(terrain, explicitTop);
+		}
+		return _blockers[i] != 0 ? Math.Max(terrain, _ground[i] + (double)_options.DefaultBlockerHeight) : terrain;
+	}
+
+	/// <summary>Terrain height at a plane point: bilinear over cell-centre elevations (clamped to the grid).</summary>
+	private double TerrainAt(double px, double py)
+	{
+		var fx = Math.Floor(px);
+		var fy = Math.Floor(py);
+		var tx = px - fx;
+		var ty = py - fy;
+		int x0 = Math.Clamp((int)fx, 0, _width - 1), x1 = Math.Clamp((int)fx + 1, 0, _width - 1);
+		int y0 = Math.Clamp((int)fy, 0, _height - 1), y1 = Math.Clamp((int)fy + 1, 0, _height - 1);
+		double g00 = _ground[y0 * _width + x0], g10 = _ground[y0 * _width + x1];
+		double g01 = _ground[y1 * _width + x0], g11 = _ground[y1 * _width + x1];
+		return (g00 * (1 - tx) + g10 * tx) * (1 - ty) + (g01 * (1 - tx) + g11 * tx) * ty;
+	}
+
 	/// <summary>
 	/// Deterministic 2.5D line of sight from the viewer cell centre at absolute height <paramref name="eye"/> to the
 	/// target cell centre. A supercover walk (exact integer comparisons) visits every cell the centre-to-centre
 	/// segment crosses; the ray height is linear along the segment and sampled at the projection of each cell
-	/// centre. A cell occludes when the ray is below its top by more than <see cref="HeightEpsilon"/>. The target
-	/// cell is never tested (a wall can be seen). A segment passing exactly through a cell corner is blocked only
-	/// when both cells beside the corner occlude (the same no-leak rule as the Flat corner rule).
+	/// centre onto it, where the cell's terrain is evaluated too. A cell occludes when the ray is below its top by
+	/// more than <see cref="HeightEpsilon"/>. The target cell is never tested (a wall can be seen). A segment passing
+	/// exactly through a cell corner is blocked only when both cells beside the corner occlude (the same no-leak
+	/// rule as the Flat corner rule); a cell ignored by that rule is not reported as a blocker.
 	/// </summary>
 	private bool HeightLineOfSight(int x0, int y0, double eye, int x1, int y1, List<VisionRaySample>? trace)
 	{
@@ -475,14 +504,28 @@ public sealed class GridVisionBackend : IVisionBackend
 		var lengthSq = (double)dxs * dxs + (double)dys * dys;
 		var blocked = false;
 
-		bool Occludes(int cx, int cy)
+		bool Occludes(int cx, int cy, out int sample)
 		{
 			var t = Math.Clamp(((double)(cx - x0) * dxs + (double)(cy - y0) * dys) / lengthSq, 0d, 1d);
 			var rayHeight = eye + (targetHeight - eye) * t;
-			var top = OccluderTop(cy * _width + cx);
+			var top = OccluderTop(cy * _width + cx, x0 + t * dxs, y0 + t * dys);
 			var occludes = rayHeight < top - HeightEpsilon;
-			trace?.Add(new VisionRaySample(new CellCoord(cx, cy), t, rayHeight, top, occludes));
+			sample = -1;
+			if (trace != null)
+			{
+				sample = trace.Count;
+				trace.Add(new VisionRaySample(new CellCoord(cx, cy), t, rayHeight, top, occludes));
+			}
 			return occludes;
+		}
+
+		void Block(int sample)
+		{
+			blocked = true;
+			if (sample >= 0)
+			{
+				trace![sample] = trace[sample] with { Blocks = true };
+			}
 		}
 
 		int x = x0, y = y0, ix = 1, iy = 1;
@@ -503,18 +546,19 @@ public sealed class GridVisionBackend : IVisionBackend
 			else
 			{
 				// Exactly through a corner of the next diagonal cell.
-				if (Occludes(x + sx, y) & Occludes(x, y + sy))
+				if (Occludes(x + sx, y, out var sa) & Occludes(x, y + sy, out var sb))
 				{
-					blocked = true;
+					Block(sa);
+					Block(sb);
 				}
 				x += sx;
 				y += sy;
 				ix++;
 				iy++;
 			}
-			if ((x != x1 || y != y1) && Occludes(x, y))
+			if ((x != x1 || y != y1) && Occludes(x, y, out var sc))
 			{
-				blocked = true;
+				Block(sc);
 			}
 			if (blocked && trace == null)
 			{

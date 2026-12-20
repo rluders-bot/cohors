@@ -227,4 +227,43 @@ public class GridVisionHeightTest
 		AssertThat(vision.TraceRay(C(2, 12), 12f, C(14, 12)).Visible).IsTrue();
 		AssertThat(vision.TraceRay(C(-1, 0), 1f, C(3, 3)).InBounds).IsFalse();
 	}
+
+	[TestCase]
+	public void OffAxisPlanarRampDoesNotOccludeItself()
+	{
+		var world = new NavigationWorld(5, 3, 1f, 8);
+		var vision = new GridVisionBackend();
+		vision.Configure(world, 2);
+		vision.EnableHeightAware();
+		for (var x = 0; x < 5; x++)
+		{
+			for (var y = 0; y < 3; y++)
+			{
+				world.SetElevation(C(x, y), 2f + 0.5f * x - y);
+			}
+		}
+		vision.SyncBlockers(world);
+		// Terrain along the segment (0,0)->(4,2) stays at height 2, the ray starts 1.6 above it.
+		AssertThat(Sees(vision, Viewer(1, 0, 0, 1.6f, 5f), 4, 2)).IsTrue();
+		AssertThat(vision.TraceRay(C(0, 0), 1.6f, C(4, 2)).FirstBlocker.HasValue).IsFalse();
+	}
+
+	[TestCase]
+	public void FirstBlockerIgnoresOccluderTheCornerRuleLetsPass()
+	{
+		var (_, vision) = Setup();
+		vision.SetOccluderTop(C(1, 0), 5f);
+		var trace = vision.TraceRay(C(0, 0), 1.6f, C(1, 1));
+		AssertThat(trace.Visible).IsTrue();
+		AssertThat(trace.Samples.Any(s => s.Occludes)).IsTrue();
+		AssertThat(trace.FirstBlocker.HasValue).IsFalse();
+	}
+
+	[TestCase]
+	public void NonFiniteEyeHeightIsRejected()
+	{
+		var (_, vision) = Setup();
+		AssertThat(vision.UpdateViewers(new[] { Viewer(1, 2, 12, float.NaN) })).IsEqual(0);
+		AssertThat(vision.TraceRay(C(2, 12), float.NaN, C(14, 12)).InBounds).IsFalse();
+	}
 }

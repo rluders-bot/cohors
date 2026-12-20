@@ -74,7 +74,8 @@ infinite one, and a ground cell with no data simply occludes as terrain.
 
 **Rule.** The ray runs from the viewer's eye above its cell centre to the target point above the target
 cell centre; its height is linear in distance. A supercover walk (exact integer comparisons) visits every
-cell the centre-to-centre segment crosses and samples the ray at the projection of that cell's centre. A cell
+cell the centre-to-centre segment crosses and samples the ray at the projection of that cell's centre, where the terrain is evaluated too (bilinear between
+the nearest cell-centre elevations, so a planar ramp never blocks itself, also off-axis). A cell
 occludes when `ray < top - 1e-6` (so a ray exactly at a top, or on a straight ramp, passes: boundary
 inclusive for the viewer). The viewer cell and the target cell are never tested, so same-cell targets are
 visible, walls are visible, and an out-of-grid viewer sees nothing. A segment through an exact cell corner
@@ -89,7 +90,7 @@ revealed when their *cell* is visible, so entity reveal, fog and minimap consume
 
 **Limitations (2.5D).** One ground height and one occluder top per cell: no overhangs, tunnels, bridges
 with a walkable layer below, or several vertical surfaces per cell. A cell is sampled at its centre, so a
-ridge narrower than a cell is only as good as the elevation written to the cell. Targets are looked at as
+ridge narrower than two cells is softened by the terrain interpolation (use an occluder top for a sharp wall). Targets are looked at as
 cells (not at an individual entity height); viewers in the same team do not share eye heights.
 
 **Debug.** `GridVisionBackend.TraceRay` (`VisionGrid.trace_ray`, `VisionManager.trace_ray`) returns every
