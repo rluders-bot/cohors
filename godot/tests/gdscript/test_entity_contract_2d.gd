@@ -78,6 +78,32 @@ func test_attack_out_of_range_on_node2d() -> void:
 	assert_str(attack.check_target(victim)).is_equal("out_of_range")
 
 
+var sources: Array[int] = []
+
+
+func _sink(target: int, amount: int, source: int) -> int:
+	sources.append(source)
+	return amount
+
+
+func test_projectile_attack_publishes_node2d_source() -> void:
+	var host := _host(EntityId.pack(1, 1), 0, Vector2.ZERO)
+	var attack := ProjectileAttackComponent.new()
+	var data := ProjectileData.new()
+	data.motion = ProjectileData.Motion.INSTANT
+	data.damage = 4
+	attack.projectile = data
+	_attach(host, attack)
+	_enter([host])
+	var simulation := ProjectileSimulationBridge.new()
+	var target := EntityId.pack(2, 1)
+	simulation.SetTargets(PackedInt64Array([target]), PackedVector3Array([Vector3(1, 0, 0)]))
+	simulation.SetDamageSink(_sink)
+	assert_bool(attack.launch(simulation, target)).is_true()
+	simulation.Step(0.1)
+	assert_array(sources).contains_exactly([host.entity_id])
+
+
 func test_collectable_uses_node2d_host_id() -> void:
 	var host := _host(EntityId.pack(7, 1), 0, Vector2.ZERO)
 	var collectable := CollectableComponent.new()

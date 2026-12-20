@@ -49,6 +49,17 @@ func test_attack_order_reaches_live_members_only() -> void:
 	assert_array(log).contains(["attack 2"])
 
 
+func test_set_alive_works_without_configure() -> void:
+	var squad := SquadBridge.new()
+	for id in [A, B]:
+		squad.add(id)
+	squad.set_alive(B, false)
+	var received: Array[int] = []
+	squad.attack_requested.connect(func(m: int, t: int) -> void: received.append(m))
+	assert_int(squad.issue_attack(ENEMY)).is_equal(1)
+	assert_array(received).contains_exactly([A])
+
+
 func test_move_order_uses_slots_and_anchor_fallback() -> void:
 	var squad := _squad()
 	var moves := {}

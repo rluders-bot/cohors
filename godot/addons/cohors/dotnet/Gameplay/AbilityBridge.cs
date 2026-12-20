@@ -10,7 +10,7 @@ using RTSFramework.Movement;
 /// <summary>
 /// GDScript-facing handle on one <see cref="Ability"/> bound to a caster slot (C-19, issue #211). The
 /// cooldown, check order and events are the C# <see cref="Ability"/>'s; this class resolves the effect from
-/// an <see cref="AbilityLibraryBridge"/>, reads the target through a Callable and emits
+/// an <see cref="AbilityLibraryBridge"/>, reads the target from a Dictionary and emits
 /// <c>ability_used</c> / <c>ability_failed</c>.
 /// </summary>
 [GlobalClass]

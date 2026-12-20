@@ -23,7 +23,10 @@ public partial class SquadBridge : RefCounted
 	[Signal] public delegate void move_requestedEventHandler(long member, Vector2 destination);
 	[Signal] public delegate void attack_requestedEventHandler(long member, long target);
 
-	private Squad _squad = new(0);
+	private readonly HashSet<EntityId> _down = new();
+	private Squad _squad;
+
+	public SquadBridge() => _squad = NewSquad(0);
 
 	private sealed class SignalSink : ISquadOrderSink
 	{
@@ -37,13 +40,13 @@ public partial class SquadBridge : RefCounted
 			_owner.EmitSignal(SignalName.attack_requested, member.ToGodot(), target.ToGodot());
 	}
 
-	private readonly HashSet<EntityId> _down = new();
+	private Squad NewSquad(int id) => new(id, member => !_down.Contains(member));
 
 	/// <summary>Starts an empty squad; every member counts as alive until <see cref="set_alive"/> says otherwise.</summary>
 	public void configure(int id)
 	{
 		_down.Clear();
-		_squad = new Squad(id, member => !_down.Contains(member));
+		_squad = NewSquad(id);
 	}
 
 	/// <summary>Marks a member alive or not; orders skip members that are not alive (liveness is the host's, for example from a damage model).</summary>
