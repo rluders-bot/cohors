@@ -44,7 +44,7 @@ jobs:
     needs: version
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - { name: linux, os: ubuntu-24.04, args: '' }

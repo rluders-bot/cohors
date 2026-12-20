@@ -17,6 +17,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# godot-cpp links the static MSVC runtime (GODOTCPP_USE_STATIC_CPP, on by default), and MSVC refuses
+# to link objects built with different runtimes (LNK2038). Set it for every target here, before any
+# is created, so rts_core, the tests and the extension agree with godot-cpp.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 include(FetchContent)
 # Pinned dependencies (ADR-015): tarballs checked by SHA-256, no git, cached under build/_deps.
 set(COHORS_GODOT_CPP_VERSION "10.0.1-stable")
