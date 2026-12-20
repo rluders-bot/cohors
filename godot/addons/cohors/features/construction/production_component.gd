@@ -143,9 +143,7 @@ func _ensure_configured() -> void:
 
 
 func _configure() -> void:
-	var producer := EntityId.INVALID
-	if owner != null and "entity_id" in owner:
-		producer = owner.entity_id
+	var producer := BaseComponent.entity_id_of(owner)
 	_configured = true
 	_model = load(MODEL_SCRIPT).new()
 	_model.configure(producer, max_queue_size, cancel_refund_fraction)
@@ -178,7 +176,7 @@ func _on_completed(handle: int) -> void:
 
 
 func _emit_event(event_name: StringName, handle: int, data: Dictionary) -> void:
-	if channel == null or owner == null or not "entity_id" in owner or not EntityId.is_valid(owner.entity_id):
+	if channel == null or not EntityId.is_valid(BaseComponent.entity_id_of(owner)):
 		return
 	var scene: PackedScene = _scenes.get(handle)
 	data["kind"] = scene.resource_path if scene != null else ""

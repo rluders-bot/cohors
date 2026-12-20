@@ -30,7 +30,7 @@ func launch(simulation: ProjectileSimulationBridge, target_id: int, target: Atta
 			_fail("target_missing", null)
 			return false
 		target_id = unit.entity_id
-	var source: int = owner.entity_id if owner is BaseEntity else EntityId.INVALID
+	var source: int = BaseComponent.entity_id_of(owner)
 	var id: int = projectile.spawn(simulation, source, target_id, _start_position())
 	if not EntityId.is_valid(id):
 		return false
