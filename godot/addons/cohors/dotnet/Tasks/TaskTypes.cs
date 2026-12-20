@@ -133,8 +133,20 @@ public sealed record TaskPolicy
 	/// <summary>How many finished tasks stay queryable through <see cref="TaskScheduler.TryGetResult"/>.</summary>
 	public int RetainedResults { get; init; } = DefaultRetainedResults;
 
+	public const int DefaultMaxEligibilityChecksPerStep = 10_000;
+
+	/// <summary>
+	/// Most <see cref="ITaskHandler.IsEligible"/> calls one Step makes (0 = unlimited). Pending tasks no free owner
+	/// accepts would otherwise cost pending x free owners every tick. When the budget runs out the remaining tasks
+	/// wait, and the next Step resumes at the first one it did not reach, so none starves; priority order holds
+	/// within a pass, not across a budget cut.
+	/// </summary>
+	public int MaxEligibilityChecksPerStep { get; init; } = DefaultMaxEligibilityChecksPerStep;
+
 	/// <summary>"" when valid, else the reason.</summary>
-	public string Validate() => RetainedResults < 0 ? "RetainedResults must not be negative" : "";
+	public string Validate() =>
+		RetainedResults < 0 ? "RetainedResults must not be negative"
+		: MaxEligibilityChecksPerStep < 0 ? "MaxEligibilityChecksPerStep must not be negative" : "";
 }
 
 /// <summary>Kinds of lifecycle event. Every kind except <see cref="Rejected"/> is a state transition.</summary>

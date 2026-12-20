@@ -1,4 +1,4 @@
-# Tasks (C-19, M8-01)
+# Tasks (C-23, M8-01)
 
 A generic task lifecycle and scheduler: the layer between commands and game-specific behavior. The
 scheduler owns **task state and who holds which task**. It never owns behavior: a handler registered per
@@ -77,11 +77,21 @@ seconds. There is no `_process`, no SceneTree and no frame delta. The host that 
 - `ITaskHandler.OnInterrupted` is called when work that had started is interrupted; `OnEnded` on every
   terminal state, so a handler can release what it held.
 
+## Cost
+
+Each tick collects and sorts the pending tasks (O(live tasks) plus the sort). A pending task nobody accepts costs one
+`IsEligible` call per free owner, so the scan is O(pending × free owners). `TaskPolicy.MaxEligibilityChecksPerStep`
+(default 10,000; 0 = unlimited) caps the calls per `Step`; when it is hit the rest wait and the next tick resumes at the
+first task not reached, so none starves (priority order holds within a pass, not across the cut). Make `IsEligible` cheap,
+or pin work with `RequiredOwner` (one check). Measurements: [performance/task-scheduler/report.md](performance/task-scheduler/report.md).
+
 ## Providers
 
 `ITaskProvider.Publish(tick, sink)` runs at the start of every `Step`. `sink.Offer(key, request)`: the
 `key` is stable per provider, and an offer is ignored while an unfinished task from that provider and key
-exists, so a provider can re-offer all its available work each tick. Removing a provider cancels its
+exists, so a provider can re-offer all its available work each tick. An offer that fails validation (unknown kind, bad
+priority) fails once; while the provider keeps offering the same key it is ignored, and it is judged again after a tick
+without it. A provider that throws yields a `rejected` event (`provider_exception: …`) and the tick continues. Removing a provider cancels its
 unfinished tasks (`provider_removed`).
 
 ## Events
@@ -150,7 +160,7 @@ The GDScript handler runs per active task per tick, so keep hot task kinds in C#
 
 ## Not here
 
-Worker roles, harvesting and building rules, behavior trees or utility AI, UI. Scheduler cost at 100/1k/10k
-tasks was **not** benchmarked in this change; the pending scan is O(live tasks) per tick.
+Worker roles, harvesting and building rules, behavior trees or utility AI, UI. See
+[performance/task-scheduler/report.md](performance/task-scheduler/report.md) for scheduler cost.
 
 Tests: `tests/csharp/TaskSchedulerTest.cs`, `tests/gdscript/test_task_scheduler.gd`.

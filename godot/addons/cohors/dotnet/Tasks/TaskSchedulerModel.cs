@@ -7,7 +7,7 @@ using RTSFramework.Core;
 namespace RTSFramework.Tasks;
 
 /// <summary>
-/// GDScript-facing handle on one <see cref="TaskScheduler"/> (C-19, M8-01). GDScript supplies task kinds as
+/// GDScript-facing handle on one <see cref="TaskScheduler"/> (C-23, M8-01). GDScript supplies task kinds as
 /// handler objects and work as provider objects; the scheduler state, ordering and lifecycle stay in C#.
 /// Entity and task IDs cross as packed <c>int</c>s. <see cref="step"/> is the only thing that advances state:
 /// call it once per simulation tick (never from <c>_process</c>). See docs/tasks.md for the handler contract.

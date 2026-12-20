@@ -480,6 +480,92 @@ public class TaskSchedulerTest
 		AssertThat(f.Scheduler.ActiveTaskOf(A)).IsNotEqual(held); // owner moved on to the other provider's task
 	}
 
+	private sealed class ThrowingProvider : ITaskProvider
+	{
+		public void Publish(ulong tick, ITaskSink sink) => throw new InvalidOperationException("freed");
+	}
+
+	[TestCase]
+	public void ProviderOfferingAnInvalidKindFailsOnceAndKeepsEarlierResults()
+	{
+		var f = new Fixture();
+		f.Scheduler.AddOwner(A);
+		var real = f.Submit(1);
+		f.Step(2);
+		AssertThat(f.Scheduler.TryGetResult(real, out _)).IsTrue();
+		var p = new OneShotProvider();
+		p.Work.Add((1, new TaskRequest("nope")));
+		f.Scheduler.AddProvider(p);
+		f.Step(10);
+		AssertThat(f.Count(TaskEventKind.Failed)).IsEqual(1);
+		AssertThat(f.Count(TaskEventKind.Created)).IsEqual(2);
+		AssertThat(f.Scheduler.TryGetResult(real, out _)).IsTrue();
+		// Once the provider stops offering it and offers it again, it is judged again.
+		p.Work.Clear();
+		f.Step(2);
+		p.Work.Add((1, new TaskRequest("nope")));
+		f.Step();
+		AssertThat(f.Count(TaskEventKind.Failed)).IsEqual(2);
+	}
+
+	[TestCase]
+	public void ThrowingProviderDoesNotStopTheTick()
+	{
+		var f = new Fixture();
+		f.Scheduler.AddProvider(new ThrowingProvider());
+		f.Scheduler.AddOwner(A);
+		var id = f.Submit(2);
+		f.Step(3);
+		AssertThat(f.Scheduler.StateOf(id)).IsEqual(TaskState.Completed);
+		AssertThat(f.Count(TaskEventKind.Rejected)).IsEqual(3);
+		AssertThat(f.Events[1].Reason.StartsWith("provider_exception")).IsTrue();
+	}
+
+	private sealed class CountingHandler : ITaskHandler
+	{
+		public int Checks;
+		public EntityId Only;
+
+		public bool IsEligible(EntityId owner, in TaskContext task) { Checks++; return owner == Only; }
+
+		public TaskOutcome Update(in TaskContext task) => TaskOutcome.Completed();
+	}
+
+	[TestCase]
+	public void EligibilityChecksPerStepAreBoundedAndNoTaskStarves()
+	{
+		var handler = new CountingHandler { Only = new EntityId(9, 1) };
+		var s = new TaskScheduler(null, null, new TaskPolicy { MaxEligibilityChecksPerStep = 20 });
+		s.RegisterHandler("c", handler);
+		for (uint i = 1; i <= 5; i++) { s.AddOwner(new EntityId(i, 1)); }
+		s.AddOwner(handler.Only);
+		for (var i = 0; i < 40; i++) { s.Submit(new TaskRequest("c", 0, 1)); } // each scans five ineligible owners before the sixth takes it
+		s.Step(1, Dt);
+		AssertThat(handler.Checks).IsLessEqual(20);
+		for (ulong t = 2; t < 80 && s.LiveCount > 0; t++)
+		{
+			handler.Checks = 0;
+			s.Step(t, Dt);
+			AssertThat(handler.Checks).IsLessEqual(20);
+		}
+		AssertThat(s.LiveCount).IsEqual(0);
+	}
+
+	[TestCase]
+	public void IneligibleTasksBehindTheBudgetDoNotBlockEligibleOnes()
+	{
+		var handler = new CountingHandler { Only = new EntityId(9, 1) };
+		var s = new TaskScheduler(null, null, new TaskPolicy { MaxEligibilityChecksPerStep = 6 });
+		s.RegisterHandler("c", handler);
+		s.AddOwner(new EntityId(1, 1));
+		s.AddOwner(new EntityId(2, 1));
+		for (var i = 0; i < 10; i++) { s.Submit(new TaskRequest("c", 0, 5)); } // nobody eligible, higher priority
+		s.AddOwner(handler.Only);
+		var ok = s.Submit(new TaskRequest("c", 0, 0, RequiredOwner: handler.Only));
+		for (ulong t = 1; t <= 12; t++) { s.Step(t, Dt); }
+		AssertThat(s.StateOf(ok)).IsNotEqual(TaskState.Pending);
+	}
+
 	// ---- determinism ---------------------------------------------------------------------------------
 
 	private static string RunScenario()

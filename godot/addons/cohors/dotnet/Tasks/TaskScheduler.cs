@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using RTSFramework.Core;
 
 /// <summary>
-/// Task lifecycle and exclusive assignment (C-19, M8-01). The scheduler owns task state and who holds which
+/// Task lifecycle and exclusive assignment (C-23, M8-01). The scheduler owns task state and who holds which
 /// task; it never owns behavior: a registered <see cref="ITaskHandler"/> per task kind does the work through
 /// capabilities the game gave it. Plain C#: no Node, no SceneTree, no frame delta, no global RNG.
 /// <para>
@@ -46,6 +46,7 @@ public sealed class TaskScheduler
 	private readonly Dictionary<string, ITaskHandler> _handlers = new();
 	private readonly Dictionary<TaskId, Record> _live = new();
 	private readonly Dictionary<(int Provider, long Key), TaskId> _keys = new();
+	private readonly Dictionary<(int Provider, long Key), ulong> _rejectedOffers = new();
 	private readonly Dictionary<TaskId, TaskResult> _results = new();
 	private readonly Queue<TaskId> _resultOrder = new();
 	private readonly List<Op> _staged = new();
@@ -57,6 +58,10 @@ public sealed class TaskScheduler
 	private readonly TaskEventSink? _sink;
 	private readonly Sink _offerSink;
 	private readonly List<Record> _scratch = new();
+	private readonly List<(int Provider, long Key)> _scratchKeys = new();
+	private readonly List<EntityId> _free = new();
+	private SortKey? _resume;
+	private int _budget;
 	private ulong _nextTask = 1;
 	private ulong _nextCreate = 1;
 	private int _nextProvider = 1;
@@ -190,8 +195,13 @@ public sealed class TaskScheduler
 		for (var i = 0; i < _providers.Count; i++)
 		{
 			_offerSink.Current = _providers[i].Seq;
-			_providers[i].Provider.Publish(tick, _offerSink);
+			try { _providers[i].Provider.Publish(tick, _offerSink); }
+			catch (Exception e)
+			{
+				EmitRejected(TaskId.Invalid, $"provider_exception: {e.GetType().Name}: {e.Message}");
+			}
 		}
+		SweepRejectedOffers(tick);
 		DropStaleOwners();
 		AssignPending();
 		RunActive();
@@ -241,6 +251,15 @@ public sealed class TaskScheduler
 		if (problem.Length > 0) { Finish(rec, TaskState.Failed, problem); }
 	}
 
+	/// <summary>Forgets rejected offers a provider stopped offering, so the table stays bounded and a later offer is judged again.</summary>
+	private void SweepRejectedOffers(ulong tick)
+	{
+		if (_rejectedOffers.Count == 0) { return; }
+		_scratchKeys.Clear();
+		foreach (var kv in _rejectedOffers) { if (kv.Value != tick) { _scratchKeys.Add(kv.Key); } }
+		foreach (var k in _scratchKeys) { _rejectedOffers.Remove(k); }
+	}
+
 	private string ValidateRequest(in TaskRequest r)
 	{
 		if (string.IsNullOrEmpty(r.Kind) || !_handlers.ContainsKey(r.Kind)) { return "unknown_kind"; }
@@ -259,6 +278,12 @@ public sealed class TaskScheduler
 		public void Offer(long key, in TaskRequest request)
 		{
 			if (_owner._keys.ContainsKey((Current, key))) { return; }
+			if (_owner._rejectedOffers.ContainsKey((Current, key)))
+			{
+				_owner._rejectedOffers[(Current, key)] = _owner.Tick; // still offered: already failed once, stay quiet
+				return;
+			}
+			if (_owner.ValidateRequest(request).Length > 0) { _owner._rejectedOffers[(Current, key)] = _owner.Tick; }
 			var id = new TaskId(_owner._nextTask++);
 			_owner.Create(id, request, Current, key);
 		}
@@ -360,17 +385,29 @@ public sealed class TaskScheduler
 
 	private void AssignPending()
 	{
-		var free = 0;
-		foreach (var held in _active.Values) { if (held == null) { free++; } }
-		if (free == 0) { return; }
+		_free.Clear();
+		foreach (var o in _owners) { if (_active[o] == null) { _free.Add(o); } }
+		if (_free.Count == 0) { return; }
 		_scratch.Clear();
 		foreach (var r in _live.Values) { if (r.State == TaskState.Pending) { _scratch.Add(r); } }
+		if (_scratch.Count == 0) { return; }
 		_scratch.Sort(ByPriority);
-		foreach (var rec in _scratch.ToArray())
+		var pending = _scratch.ToArray();
+		var start = 0;
+		if (_resume.HasValue)
 		{
-			if (free == 0) { break; }
+			while (start < pending.Length && CompareKey(KeyOf(pending[start]), _resume.Value) < 0) { start++; }
+			if (start == pending.Length) { start = 0; }
+			_resume = null;
+		}
+		_budget = _policy.MaxEligibilityChecksPerStep > 0 ? _policy.MaxEligibilityChecksPerStep : int.MaxValue;
+		for (var n = 0; n < pending.Length && _free.Count > 0; n++)
+		{
+			var rec = pending[(start + n) % pending.Length];
 			if (rec.State != TaskState.Pending) { continue; }
-			if (TryAssign(rec)) { free--; }
+			if (_budget <= 0) { _resume = KeyOf(rec); return; } // the rest waits; next tick starts here, so none starves
+			TryAssign(rec);
+			if (_budget <= 0 && rec.State == TaskState.Pending) { _resume = KeyOf(rec); return; } // cut mid-scan: rescan it
 		}
 	}
 
@@ -378,23 +415,39 @@ public sealed class TaskScheduler
 	{
 		if (rec.Request.RequiredOwner.IsValid)
 		{
-			var o = rec.Request.RequiredOwner;
-			if (!_active.TryGetValue(o, out var held) || held != null) { return false; }
-			return TryClaimIfEligible(rec, o);
+			var index = _free.BinarySearch(rec.Request.RequiredOwner, PackedOrder.Instance);
+			return index >= 0 && TryClaimIfEligible(rec, index);
 		}
-		foreach (var o in _owners)
+		for (var i = 0; i < _free.Count; i++)
 		{
-			if (_active[o] != null) { continue; }
-			if (TryClaimIfEligible(rec, o)) { return true; }
-			if (rec.State != TaskState.Pending) { return false; } // eligibility check failed the task
+			if (_budget <= 0) { return false; }
+			if (TryClaimIfEligible(rec, i)) { return true; }
+			if (rec.State != TaskState.Pending) { return false; } // the eligibility check failed the task
 		}
 		return false;
 	}
 
-	private bool TryClaimIfEligible(Record rec, EntityId owner)
+	private readonly record struct SortKey(int Priority, int Provider, ulong Create, ulong Subject);
+
+	private static SortKey KeyOf(Record r) => new(r.Request.Priority, r.ProviderSeq, r.CreateSeq, r.Request.Subject.Packed);
+
+	private static int CompareKey(SortKey a, SortKey b)
 	{
+		var c = b.Priority.CompareTo(a.Priority);
+		if (c != 0) { return c; }
+		c = a.Provider.CompareTo(b.Provider);
+		if (c != 0) { return c; }
+		c = a.Create.CompareTo(b.Create);
+		return c != 0 ? c : a.Subject.CompareTo(b.Subject);
+	}
+
+	private bool TryClaimIfEligible(Record rec, int freeIndex)
+	{
+		var owner = _free[freeIndex];
+		_budget--;
 		var eligible = CheckEligible(rec, owner, out var failed);
 		if (failed || !eligible) { return false; }
+		_free.RemoveAt(freeIndex);
 		Claim(rec, owner);
 		return true;
 	}
@@ -435,15 +488,7 @@ public sealed class TaskScheduler
 
 	// ---- transitions ---------------------------------------------------------------------------------
 
-	private static int ByPriority(Record a, Record b)
-	{
-		var c = b.Request.Priority.CompareTo(a.Request.Priority);
-		if (c != 0) { return c; }
-		c = a.ProviderSeq.CompareTo(b.ProviderSeq);
-		if (c != 0) { return c; }
-		c = a.CreateSeq.CompareTo(b.CreateSeq);
-		return c != 0 ? c : a.Request.Subject.Packed.CompareTo(b.Request.Subject.Packed);
-	}
+	private static int ByPriority(Record a, Record b) => CompareKey(KeyOf(a), KeyOf(b));
 
 	private bool CheckEligible(Record rec, EntityId owner, out bool failed)
 	{
