@@ -3,7 +3,7 @@ title: Vision
 description: Grid-based visibility and fog of war per team, batched reveal events, and a minimap driven by IDs.
 ---
 
-<Status state="planned" milestone="M5" />
+<Status state="done" milestone="M5" />
 
 Vision decides what each team can see. Cohors computes it on a **grid**, in batches, for every team at
 once — instead of attaching a reveal node to every unit as the prototype does.
@@ -58,10 +58,32 @@ stateDiagram-v2
 
 ## Parity and debugging
 
-M5-05 runs the same grid, viewers, and walls in 2D and 3D and compares the result, and adds an overlay
-that shows explored, visible, hidden, and blocked cells, viewer radii, and facing cones.
+The same grid, viewers, and walls run in 2D and 3D and give the same visible and explored cells; the
+parity tests compare them cell by cell. Camera and height never change what a viewer sees: 3D uses the
+(x, z) plane as the grid.
 
-## What this replaces
+The **vision overlay** shows why a cell is visible. Add `VisionOverlay2D` or `VisionOverlay3D`, set
+`manager_path` to the `VisionManager`, and turn it on with `enabled_at_runtime`. It draws:
 
-The prototype creates two 2D nodes and one 3D shape per revealing unit and a minimap circle per unit,
-and depends on a `revealed_units` group. M5-03 and M5-04 delete all of it.
+| Toggle | Key in the demo | Shows |
+|---|---|---|
+| `show_hidden` | `1` | cells the observing team never saw |
+| `show_explored` | `2` | cells seen before but not now |
+| `show_visible` | `3` | cells visible now |
+| `show_blocked` | `4` | walls |
+| `show_radii` | `5` | each viewer's sight radius |
+| `show_cones` | `6` | each viewer's facing cone |
+
+`O` toggles the whole overlay in the demo (`demo/vision/vision_overlay_{2d,3d}.tscn`). It only reads
+the manager and the grid, queries the grid once per redraw, and costs nothing while disabled. Toggling
+it does not leave nodes behind.
+
+## What changed
+
+The legacy `legacy_vision` path is gone: `DynamicCircle2D`, `VisibilityShape3D`, and the per-unit
+vision data are deleted, so `VisionManager` creates no per-unit vision nodes.
+
+## What this replaced
+
+The prototype created two 2D nodes and one 3D shape per revealing unit and a minimap circle per unit,
+and depended on a `revealed_units` group. M5-03, M5-04, and M5-05 deleted all of it.

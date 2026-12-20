@@ -215,6 +215,41 @@ public partial class VisionGrid : RefCounted
 	}
 
 	/// <summary>
+	/// One byte per cell of the rectangle (x, y, width, height), row by row, for the vision overlay:
+	/// 0 hidden, 1 explored, 2 visible now, 3 blocked (a wall wins over the rest). Cells outside the
+	/// grid read as hidden. One call replaces three per cell.
+	/// </summary>
+	public byte[] get_overlay_bytes(int team, int x, int y, int width, int height)
+	{
+		var bytes = new byte[Math.Max(width, 0) * Math.Max(height, 0)];
+		var teamOk = team >= 0 && team < _backend.TeamCount;
+		for (var row = 0; row < height; row++)
+		{
+			for (var col = 0; col < width; col++)
+			{
+				var cx = x + col;
+				var cy = y + row;
+				if (cx < 0 || cy < 0 || cx >= _backend.WidthCells || cy >= _backend.HeightCells)
+				{
+					continue;
+				}
+				var cell = new CellCoord(cx, cy);
+				byte state = 0;
+				if (_world != null && _world.GetCell(cell).Blocked)
+				{
+					state = 3;
+				}
+				else if (teamOk)
+				{
+					state = _backend.IsVisible((ushort)team, cell) ? (byte)2 : _backend.IsExplored((ushort)team, cell) ? (byte)1 : (byte)0;
+				}
+				bytes[row * width + col] = state;
+			}
+		}
+		return bytes;
+	}
+
+	/// <summary>
 	/// RGBA8 pixels (4 bytes per cell, row by row) of one fog layer for a team: <paramref name="color"/>
 	/// where the cell's state (see <see cref="get_state_bytes"/>) is at least <paramref name="min_state"/>
 	/// (1 = explored or visible, 2 = visible now), transparent elsewhere. The VisionManager turns each

@@ -84,7 +84,13 @@ var _own_ids : Dictionary = {}      # id -> true, tracked entities of observing_
 var _blocked : Dictionary = {}      # Vector2i -> true, wall cells kept across a reconfigure
 var _viewer_ids : Dictionary = {}   # id -> true, viewers pushed last tick
 var _target_ids : Dictionary = {}   # id -> true, targets pushed last tick
-var _viewer_info : Array[Dictionary] = []  # viewers pushed last tick, for the overlay
+# Viewers pushed last tick as packed arrays; get_viewers() builds dictionaries only when asked.
+var _info_ids := PackedInt64Array()
+var _info_teams := PackedInt32Array()
+var _info_pos := PackedVector2Array()
+var _info_radii := PackedFloat32Array()
+var _info_facings := PackedVector2Array()
+var _info_cones := PackedFloat32Array()
 var _visible_ids : Dictionary = {}  # id -> true, tracked entities visible to observing_team
 var _explored_layer : TextureRect
 var _visible_layer : TextureRect
@@ -205,7 +211,11 @@ func get_visible_image() -> Image:
 ## The viewers pushed on the last update (id, team, plane position, radius in world units, facing,
 ## cone_angle), for the vision overlay. Empty without the backend.
 func get_viewers() -> Array[Dictionary]:
-	return _viewer_info
+	var out: Array[Dictionary] = []
+	for i in _info_ids.size():
+		out.append({"id": _info_ids[i], "team": _info_teams[i], "position": _info_pos[i],
+			"radius": _info_radii[i], "facing": _info_facings[i], "cone_angle": _info_cones[i]})
+	return out
 
 
 ## The number of backend updates so far; the overlay redraws when it changes.
@@ -300,7 +310,7 @@ func _step_backend() -> void:
 
 # Pushes every live entity to the backend in two batches: viewers (units with a sight range that are
 # revealing) and targets (every entity, so enemies can be hidden and revealed). Entities come from the
-# registry, simulation units from the facade; 
+# registry, simulation units from the facade.
 func _feed_backend() -> void:
 	if _registry == null or not is_instance_valid(_registry):
 		_registry = EntityRegistry.find_for(self)
@@ -310,7 +320,6 @@ func _feed_backend() -> void:
 	var v_radii := PackedFloat32Array()
 	var v_facings := PackedVector2Array()
 	var v_cones := PackedFloat32Array()
-	_viewer_info.clear()
 	var t_ids := PackedInt64Array()
 	var t_pos := PackedVector2Array()
 	var own_now := {}
@@ -364,9 +373,12 @@ func _feed_backend() -> void:
 	_drop_vanished(_viewer_ids, v_ids, false)
 	_drop_vanished(_target_ids, t_ids, true)
 	_grid.update_viewers_cone(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones)
-	for i in v_ids.size():
-		_viewer_info.append({"id": v_ids[i], "team": v_teams[i], "position": v_pos[i],
-			"radius": v_radii[i], "facing": v_facings[i], "cone_angle": v_cones[i]})
+	_info_ids = v_ids
+	_info_teams = v_teams
+	_info_pos = v_pos
+	_info_radii = v_radii
+	_info_facings = v_facings
+	_info_cones = v_cones
 	_grid.update_targets(t_ids, t_pos)
 
 

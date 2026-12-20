@@ -65,16 +65,10 @@ func cell_state(cell: Vector2i) -> int:
 
 ## The state of every cell in `area`, row by row, as a PackedByteArray of CellState values.
 func states(area: Rect2i) -> PackedByteArray:
-	var out := PackedByteArray()
 	if not has_grid():
-		return out
-	out.resize(area.size.x * area.size.y)
-	var i := 0
-	for y in range(area.position.y, area.end.y):
-		for x in range(area.position.x, area.end.x):
-			out[i] = cell_state(Vector2i(x, y))
-			i += 1
-	return out
+		return PackedByteArray()
+	# One batched crossing into the backend for the whole rectangle (see VisionGrid.get_overlay_bytes).
+	return manager.get_vision_grid().get_overlay_bytes(team(), area.position.x, area.position.y, area.size.x, area.size.y)
 
 
 ## Viewers of the observing team: dictionaries with position, radius, facing, cone_angle.

@@ -228,7 +228,7 @@ Add `VisionOverlay2D` or `VisionOverlay3D`, set `manager_path` to the `VisionMan
 | `show_cones` | the facing cone of viewers that have one (off: they show the plain radius circle) |
 | `max_cells`, `height` (3D) | draw budget (a window around the first viewer) and drawing height |
 
-Cells come from the backend itself (`is_visible`, `is_explored`, `is_blocked`), not from the fog
+Cells come from the backend itself (one batched `get_overlay_bytes` call per redraw), not from the fog
 texture, so the overlay shows exactly what the rules decided. It draws immediate-mode in one node (2D)
 or one internal `MeshInstance3D` (3D), never creates a node per cell or viewer, and reads the manager
 without writing to it; both join the group `cohors_vision_overlay`, which the debug dock
