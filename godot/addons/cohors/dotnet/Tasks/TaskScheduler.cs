@@ -61,6 +61,9 @@ public sealed class TaskScheduler
 	private readonly List<(int Provider, long Key)> _scratchKeys = new();
 	private readonly List<EntityId> _free = new();
 	private SortKey? _resume;
+	private ulong? _resumeAfterOwner;
+	private ulong? _cutAfter;
+	private bool _cut;
 	private int _budget;
 	private ulong _nextTask = 1;
 	private ulong _nextCreate = 1;
@@ -394,33 +397,56 @@ public sealed class TaskScheduler
 		_scratch.Sort(ByPriority);
 		var pending = _scratch.ToArray();
 		var start = 0;
-		if (_resume.HasValue)
+		var resumeKey = _resume;
+		var resumeAfter = _resumeAfterOwner;
+		if (resumeKey.HasValue)
 		{
-			while (start < pending.Length && CompareKey(KeyOf(pending[start]), _resume.Value) < 0) { start++; }
+			while (start < pending.Length && CompareKey(KeyOf(pending[start]), resumeKey.Value) < 0) { start++; }
 			if (start == pending.Length) { start = 0; }
 			_resume = null;
+			_resumeAfterOwner = null;
 		}
 		_budget = _policy.MaxEligibilityChecksPerStep > 0 ? _policy.MaxEligibilityChecksPerStep : int.MaxValue;
 		for (var n = 0; n < pending.Length && _free.Count > 0; n++)
 		{
 			var rec = pending[(start + n) % pending.Length];
 			if (rec.State != TaskState.Pending) { continue; }
-			if (_budget <= 0) { _resume = KeyOf(rec); return; } // the rest waits; next tick starts here, so none starves
-			TryAssign(rec);
-			if (_budget <= 0 && rec.State == TaskState.Pending) { _resume = KeyOf(rec); return; } // cut mid-scan: rescan it
+			// Only the task a previous tick cut off continues from the owner it stopped at.
+			var after = n == 0 && resumeKey.HasValue && CompareKey(KeyOf(rec), resumeKey.Value) == 0 ? resumeAfter : null;
+			_cutAfter = null;
+			_cut = false;
+			TryAssign(rec, after);
+			if (_cut) { _resume = KeyOf(rec); _resumeAfterOwner = _cutAfter; return; } // budget spent: continue here next tick
 		}
 	}
 
-	private bool TryAssign(Record rec)
+	/// <summary>
+	/// Offers the task to free owners in order, starting after <paramref name="afterOwner"/>. Sets <see cref="_cut"/>
+	/// (and where it stopped) when the budget ran out with owners left, so the next tick moves forward, not back.
+	/// </summary>
+	private bool TryAssign(Record rec, ulong? afterOwner)
 	{
 		if (rec.Request.RequiredOwner.IsValid)
 		{
 			var index = _free.BinarySearch(rec.Request.RequiredOwner, PackedOrder.Instance);
-			return index >= 0 && TryClaimIfEligible(rec, index);
+			if (index < 0) { return false; }
+			if (_budget <= 0) { _cut = true; return false; }
+			return TryClaimIfEligible(rec, index);
 		}
-		for (var i = 0; i < _free.Count; i++)
+		var i = 0;
+		if (afterOwner.HasValue)
 		{
-			if (_budget <= 0) { return false; }
+			var at = _free.BinarySearch(EntityId.FromPacked(afterOwner.Value), PackedOrder.Instance);
+			i = at >= 0 ? at + 1 : ~at;
+		}
+		for (; i < _free.Count; i++)
+		{
+			if (_budget <= 0)
+			{
+				_cut = true;
+				_cutAfter = i > 0 ? _free[i - 1].Packed : null;
+				return false;
+			}
 			if (TryClaimIfEligible(rec, i)) { return true; }
 			if (rec.State != TaskState.Pending) { return false; } // the eligibility check failed the task
 		}

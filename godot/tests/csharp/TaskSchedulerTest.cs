@@ -566,6 +566,51 @@ public class TaskSchedulerTest
 		AssertThat(s.StateOf(ok)).IsNotEqual(TaskState.Pending);
 	}
 
+	private sealed class PickyHandler : ITaskHandler
+	{
+		public readonly HashSet<EntityId> Never = new();
+		public readonly Dictionary<long, EntityId> Only = new();
+
+		public bool IsEligible(EntityId owner, in TaskContext task) =>
+			!Never.Contains(owner) && (!Only.TryGetValue(task.Payload, out var o) || o == owner);
+
+		public TaskOutcome Update(in TaskContext task) => TaskOutcome.Completed();
+	}
+
+	private static TaskScheduler PickyScheduler(PickyHandler h, int budget, int owners)
+	{
+		var s = new TaskScheduler(null, null, new TaskPolicy { MaxEligibilityChecksPerStep = budget });
+		s.RegisterHandler("p", h);
+		for (uint i = 1; i <= owners; i++) { s.AddOwner(new EntityId(i, 1)); }
+		return s;
+	}
+
+	[TestCase]
+	public void UnacceptedTaskWithAsManyFreeOwnersAsTheBudgetDoesNotBlockLaterTasks()
+	{
+		var h = new PickyHandler();
+		var s = PickyScheduler(h, 2, 3);
+		h.Only[1] = new EntityId(99, 1); // nobody accepts payload 1
+		var stuck = s.Submit(new TaskRequest("p", 1, 9));
+		var easy = s.Submit(new TaskRequest("p", 2, 0));
+		for (ulong t = 1; t <= 6; t++) { s.Step(t, Dt); }
+		AssertThat(s.StateOf(easy)).IsEqual(TaskState.Completed);
+		AssertThat(s.StateOf(stuck)).IsEqual(TaskState.Pending);
+	}
+
+	[TestCase]
+	public void TaskOnlyTheLastOwnerAcceptsIsEventuallyAssignedWhenOwnersExceedTheBudget()
+	{
+		var h = new PickyHandler();
+		var s = PickyScheduler(h, 3, 8);
+		h.Only[1] = new EntityId(8, 1);
+		var id = s.Submit(new TaskRequest("p", 1, 5));
+		var pinned = s.Submit(new TaskRequest("p", 3, 0, RequiredOwner: new EntityId(2, 1)));
+		for (ulong t = 1; t <= 8; t++) { s.Step(t, Dt); }
+		AssertThat(s.StateOf(id)).IsEqual(TaskState.Completed);
+		AssertThat(s.StateOf(pinned)).IsEqual(TaskState.Completed);
+	}
+
 	// ---- determinism ---------------------------------------------------------------------------------
 
 	private static string RunScenario()

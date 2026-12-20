@@ -82,7 +82,7 @@ seconds. There is no `_process`, no SceneTree and no frame delta. The host that 
 Each tick collects and sorts the pending tasks (O(live tasks) plus the sort). A pending task nobody accepts costs one
 `IsEligible` call per free owner, so the scan is O(pending × free owners). `TaskPolicy.MaxEligibilityChecksPerStep`
 (default 10,000; 0 = unlimited) caps the calls per `Step`; when it is hit the rest wait and the next tick resumes at the
-first task not reached, so none starves (priority order holds within a pass, not across the cut). Make `IsEligible` cheap,
+task it stopped on, after the last owner it checked for that task, so every task and owner is reached and none starves (priority order holds within a pass, not across the cut). Make `IsEligible` cheap,
 or pin work with `RequiredOwner` (one check). Measurements: [performance/task-scheduler/report.md](performance/task-scheduler/report.md).
 
 ## Providers
