@@ -44,7 +44,11 @@ public partial class EnvironmentGeometryResource : Resource
 			var states = new byte[occlusion.Length];
 			for (var i = 0; i < occlusion.Length; i++)
 			{
-				states[i] = (byte)Math.Clamp(occlusion[i], 0, byte.MaxValue);
+				if (occlusion[i] < 0 || occlusion[i] > (int)OcclusionState.Occluder)
+				{
+					return $"occlusion code {occlusion[i]} at index {i} is not 0 (unknown), 1 (open) or 2 (occluder)";
+				}
+				states[i] = (byte)occlusion[i];
 			}
 			var tags = new ushort[terrainTag.Length];
 			for (var i = 0; i < terrainTag.Length; i++)

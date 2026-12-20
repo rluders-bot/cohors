@@ -340,6 +340,27 @@ chunk revisions), and an optional `backend_path` (flow arrows and the path, foll
 - **Demo:** `demo/navigation/navigation_overlay_2d.tscn` and `_3d.tscn` (launcher entry "Navigation
   overlay"): left click sets the flow goal and path end, right click toggles a wall cell.
 
+## Environment geometry snapshot
+
+`EnvironmentGeometryRuntime` publishes an immutable, revisioned snapshot of per-cell occlusion (an
+occluder flag and its top height in world units) and terrain tag ids next to the grid. It reads the
+`NavigationGridRuntime` and never writes it, and the CNWG v1 format is unchanged. Vision, direct-fire
+and cover queries are the intended readers; none of them reads it yet.
+
+1. Optionally author an `EnvironmentGeometryResource` with `set_cells(width, height, chunk_size, occlusion, top_height, terrain_tag)`.
+   Occlusion codes are 0 unknown, 1 open, 2 occluder. A top height of `NAN` means unknown, which is
+   different from a real height of `0`. Tags are opaque ids (0 = none) and are independent of movement costs.
+2. Add an `EnvironmentGeometryRuntime` node, set `Navigation` (and `Geometry`), and call `commit()` once
+   per simulation tick. Obstacle changes and staged edits (`stage_occlusion`, `stage_terrain_tag`) become
+   visible together at the commit; a commit with nothing changed keeps the generation.
+3. `get_generation()`, `occlusion_at(cell)`, `top_height_at(cell)`, `terrain_tag_at(cell)` and
+   `ground_elevation_at(cell)` are for configuration and debugging. C# queries read the snapshot in batches.
+
+Navigation-blocked cells without authored data count as occluders of unknown height. Cells outside the
+grid read as unknown. If the navigation grid is replaced, the next `commit()` rebinds from the resource
+and drops runtime edits; a failed rebind returns 0 and `has_snapshot()` turns false. See
+`docs/environment-geometry.md` in the repository for the format and the 2D/3D mapping.
+
 ## Delivery
 
 | Task | Delivers | Tier | Status |
@@ -353,3 +374,4 @@ chunk revisions), and an optional `backend_path` (flow arrows and the path, foll
 | M2-08 | Native scaffold: CMake, godot-cpp, GDExtension, Catch2 | <Tier tone="cpp" /> | <Status state="done" /> |
 | M2-09 / M2-10 | Native A*/Dijkstra and flow fields with equivalence tests | <Tier tone="cpp" /> | <Status state="done" /> |
 | M2-11 | Debug overlays | <Tier tone="gdscript" /> | <Status state="done" /> |
+| M8-10 | Shared environment geometry snapshot | <Tier tone="csharp" /> | <Status state="done" /> |

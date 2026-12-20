@@ -1,4 +1,5 @@
 #pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
+using System;
 using Godot;
 using RTSFramework.Navigation;
 using RTSFramework.Navigation.Grid;
@@ -12,7 +13,10 @@ namespace RTSFramework.Environment;
 /// the host calls once per simulation tick boundary; runtime obstacle changes and staged edits become
 /// visible together then. C# consumers read <see cref="Snapshot"/> once per batch; the scalar getters
 /// below are for GDScript configuration, tests and debug, not for per-entity queries.
-/// The node never writes the navigation grid.
+/// The node never writes the navigation grid. When the navigation grid is replaced, the geometry is
+/// rebound on the next commit from the companion resource: edits staged and committed on the old
+/// binding are not carried over (the host replays them), and a failed rebind withdraws the old
+/// geometry so reads report no snapshot and staging is refused until a commit succeeds.
 /// </summary>
 [GlobalClass]
 public partial class EnvironmentGeometryRuntime : Node
@@ -61,11 +65,15 @@ public partial class EnvironmentGeometryRuntime : Node
 	{
 		if (_navigation?.World is not { } world)
 		{
+			Drop();
 			GD.PushError("EnvironmentGeometryRuntime has no navigation grid");
 			return 0;
 		}
 		if (_publisher == null || !ReferenceEquals(_publisher.World, world))
 		{
+			// The predecessor is withdrawn (reads and staging stop) even when the rebind fails; a
+			// reader that already holds its snapshot keeps it.
+			Drop();
 			try
 			{
 				_publisher = new EnvironmentGeometryPublisher(world, _geometry?.Decoded, _lastGeneration);
@@ -118,8 +126,13 @@ public partial class EnvironmentGeometryRuntime : Node
 	private EnvironmentCell Read(Vector2I cell) =>
 		_publisher?.Current.GetCell(new CellCoord(cell.X, cell.Y)) ?? EnvironmentCell.OutOfBounds;
 
+	/// <summary>Withdraws the publisher, remembering its generation so a successor never reuses one.</summary>
 	private void Drop()
 	{
+		if (_publisher != null)
+		{
+			_lastGeneration = Math.Max(_lastGeneration, _publisher.Current.Generation);
+		}
 		_publisher = null;
 	}
 }

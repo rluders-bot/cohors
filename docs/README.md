@@ -38,7 +38,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How are prerequisites and unlock requirements expressed and evaluated? | [requirements.md](requirements.md) |
 | Contributors | How do neighbour queries work (spatial hash, result cap, cell size)? | [spatial-index.md](spatial-index.md) |
 | Contributors | How does grid visibility work (line of sight, cone, explored vs visible, events)? | [vision.md](vision.md) |
-| Contributors | What shared geometry (occlusion height, terrain tags) do vision, fire and cover queries read? | [environment-geometry.md](environment-geometry.md) |
+| Contributors | What shared geometry (occlusion height, terrain tags) is published for the planned vision, fire and cover queries to read? | [environment-geometry.md](environment-geometry.md) |
 | Contributors | How are simulation entities stored (SoA arrays, ID allocator, component mask, memory)? | [entity-storage.md](entity-storage.md) |
 | Contributors | How does the fixed-tick `SimulationWorld` step, and what caps catch-up? | [simulation.md](simulation.md) |
 | Contributors | What does the simulation guarantee for replay (seed, command log, state hash, limits)? | [determinism.md](determinism.md) |

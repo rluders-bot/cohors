@@ -20,6 +20,19 @@ public sealed class EnvironmentGeometryData
 	public const ushort FormatVersion = 1;
 	private const int HeaderBytes = 4 + 2 + 4 * 3;
 
+	/// <summary>Upper bound on cells including edge-chunk padding, so every size computation fits in an int/long.</summary>
+	public const long MaxPaddedCells = 1L << 24;
+
+	/// <summary>Cells stored for a layout, padding included, in 64-bit arithmetic (inputs must be >= 1).</summary>
+	private static long PaddedCells(int width, int height, int chunkSize)
+	{
+		var chunksX = ((long)width + chunkSize - 1) / chunkSize;
+		var chunksY = ((long)height + chunkSize - 1) / chunkSize;
+		// chunkSize <= int.MaxValue, so chunkSize^2 < 2^62; guard the final product against overflow.
+		var perChunk = (long)chunkSize * chunkSize;
+		return perChunk > MaxPaddedCells || chunksX * chunksY > MaxPaddedCells ? long.MaxValue : chunksX * chunksY * perChunk;
+	}
+
 	private readonly AuthoredChunk[] _chunks;
 
 	public EnvironmentGeometryData(int widthCells, int heightCells, int chunkSize)
@@ -31,6 +44,10 @@ public sealed class EnvironmentGeometryData
 		if (chunkSize < 1)
 		{
 			throw new ArgumentOutOfRangeException(nameof(chunkSize), "chunk size must be at least 1 cell");
+		}
+		if (PaddedCells(widthCells, heightCells, chunkSize) > MaxPaddedCells)
+		{
+			throw new ArgumentOutOfRangeException(nameof(widthCells), $"{widthCells}x{heightCells} cells with chunk size {chunkSize} exceed the supported {MaxPaddedCells} chunk-padded cells");
 		}
 		WidthCells = widthCells;
 		HeightCells = heightCells;
@@ -198,8 +215,12 @@ public sealed class EnvironmentGeometryData
 			{
 				throw new EnvironmentGeometryFormatException($"environment geometry header is invalid: {width}x{height} cells, chunk size {chunkSize}");
 			}
-			var chunks = (long)((width + chunkSize - 1) / chunkSize) * ((height + chunkSize - 1) / chunkSize);
-			var expected = HeaderBytes + chunks * (long)chunkSize * chunkSize * (1 + 4 + 2);
+			var padded = PaddedCells(width, height, chunkSize);
+			if (padded > MaxPaddedCells)
+			{
+				throw new EnvironmentGeometryFormatException($"environment geometry layout {width}x{height} with chunk size {chunkSize} exceeds the supported {MaxPaddedCells} chunk-padded cells");
+			}
+			var expected = HeaderBytes + padded * (1 + 4 + 2);
 			if (expected != data.Length)
 			{
 				throw new EnvironmentGeometryFormatException($"environment geometry data is {data.Length} bytes; its header describes {expected}");

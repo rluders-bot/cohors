@@ -389,4 +389,21 @@ public class EnvironmentGeometryTest
 		AssertThat(Enumerable.Range(0, 20 * 12).Select(i => vision.IsExplored(0, new CellCoord(i % 20, i / 20))).SequenceEqual(explored)).IsTrue();
 		AssertThat(visible.Count(v => v)).IsGreater(0);
 	}
+
+	[TestCase]
+	public void OversizedLayoutsAreRejectedInsteadOfWrapping()
+	{
+		// 65536 x 65536 with chunk 65536: width * height and chunk * chunk both wrap to 0 in 32-bit math.
+		AssertThrown(() => new EnvironmentGeometryData(65536, 65536, 65536)).IsInstanceOf<ArgumentOutOfRangeException>();
+		AssertThrown(() => new EnvironmentGeometryData(int.MaxValue, 1, int.MaxValue)).IsInstanceOf<ArgumentOutOfRangeException>();
+
+		// A header claiming such a layout with no payload is a format error, not an empty object.
+		var header = new byte[18];
+		Encoding.ASCII.GetBytes("CEGM").CopyTo(header, 0);
+		header[4] = 1;
+		BitConverter.GetBytes(int.MaxValue).CopyTo(header, 6);
+		BitConverter.GetBytes(1).CopyTo(header, 10);
+		BitConverter.GetBytes(int.MaxValue).CopyTo(header, 14);
+		AssertThrown(() => EnvironmentGeometryData.Deserialize(header)).IsInstanceOf<EnvironmentGeometryFormatException>();
+	}
 }

@@ -128,3 +128,24 @@ func test_resource_rejects_malformed_arrays_and_round_trips_through_data() -> vo
 	assert_int(copy.occlusion_at(3, 3)).is_equal(2)
 	assert_float(copy.top_height_at(3, 3)).is_equal(2.5)
 	assert_int(copy.terrain_tag_at(0, 0)).is_equal(4)
+
+
+func test_set_cells_rejects_out_of_range_occlusion_codes() -> void:
+	var fresh = load(GEOMETRY_RESOURCE).new()
+	var top := PackedFloat32Array([NAN])
+	var tags := PackedInt32Array([0])
+	assert_str(fresh.set_cells(1, 1, 1, PackedInt32Array([-1]), top, tags)).is_not_empty()
+	assert_str(fresh.set_cells(1, 1, 1, PackedInt32Array([3]), top, tags)).is_not_empty()
+	assert_bool(fresh.has_data()).is_false()
+	assert_str(fresh.set_cells(1, 1, 1, PackedInt32Array([2]), PackedFloat32Array([0.0]), tags)).is_empty()
+
+
+func test_a_failed_rebind_withdraws_the_old_geometry() -> void:
+	assert_int(_geometry_node.commit()).is_greater(0)
+	var first: int = _geometry_node.get_generation()
+	_nav.set("Grid", null)
+	assert_int(_geometry_node.commit()).is_equal(0)
+	assert_bool(_geometry_node.has_snapshot()).is_false()
+	assert_bool(_geometry_node.stage_occlusion(Vector2i(1, 1), 1, NAN)).is_false()
+	assert_int(_geometry_node.get_generation()).is_equal(0)
+	assert_int(first).is_greater(0)
