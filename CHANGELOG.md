@@ -26,7 +26,8 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ## [0.1.0] - Unreleased
 
-First tagged release. Nothing was released before it, so there are no migration notes (ADR-027).
+First tagged release. Nothing was released before it, so there are no compatibility shims (ADR-027). Where the old `components/`, `managers/`, and `states/`
+scripts live now is in the [migration notes](website/content/docs/reference/migration.mdx).
 
 ### Added
 

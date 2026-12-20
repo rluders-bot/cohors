@@ -1,0 +1,31 @@
+---
+title: Migration from the old paths
+description: Where the scripts that used to live under components/, managers/, and states/ are now.
+---
+
+Early prototypes of the addon (`addons/rts_framework/`) kept scripts in `components/`, `managers/`, and
+`states/` folders. The addon is now `addons/cohors/`, organised by module (ADR-027). Nothing was released
+under the old names, so there are no aliases or compatibility shims: update the paths and the scenes that
+reference them.
+
+## Path map
+
+| Old path (`addons/rts_framework/…`) | New path (`addons/cohors/…`) |
+|---|---|
+| `components/selectable_component.gd` | `features/selection/selectable_component.gd` |
+| `components/damageable_component.gd` | `features/combat/damageable_component.gd` |
+| `components/collectable_component.gd` | `features/resource/collectable_component.gd` |
+| `components/queue_component.gd` | `features/construction/production_component.gd` (`ProductionComponent`) |
+| `managers/selection_manager.gd` | `features/selection/selection_manager.gd` |
+| `managers/command_manager.gd` | `features/command/command_manager.gd` |
+| `states/state.gd`, `states/state_machine.gd` | `features/state_machine/` |
+| base classes | `core/base_component.gd`, `core/base_manager.gd` |
+
+## What to change
+
+- Replace `res://addons/rts_framework/…` in scenes and scripts with the new path. Godot rewrites a script
+  path only when you move the file inside the editor, so search your `.tscn` and `.tres` files too.
+- Use the `class_name` types (`SelectableComponent`, `SelectionManager`, …) instead of loading by path.
+- Selection and commands now carry entity IDs, not node references; see
+  [Select and order](../tutorials/select-and-order).
+- The full list of public types is in the [API reference](./api).
