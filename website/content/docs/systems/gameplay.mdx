@@ -223,6 +223,20 @@ modifier leaks. What an effect means (damage, slow, stun) stays in your handler.
 
 Both use a debug overlay, not game UI, and run headless smoke tests in 2D and 3D.
 
+## Cover and terrain queries
+
+Cohors answers "how exposed is this target from that attacker?" and "what is the terrain here?" as
+facts, never as damage numbers. `CoverQuery.Evaluate` takes an attacker and a target (ground position,
+height, footprint radius) and returns an `Exposure` in [0,1] and a `CoverClass` (`None`, `Light`,
+`Heavy`, `Full`). It casts one ray from the attacker to the footprint centre and eight ring points, so
+cover depends on direction, heights, several blockers and the size of the target. Cells without
+occluder data never count as cover. `CoverQuery.GetTerrainFacts` returns elevation, slope, blocked
+state and the opaque terrain tag your map supplies (`null` when unknown); navigation cost is never
+read. Implement `ICombatFactsPolicy<TModifier>` to map the facts to your own modifiers. GDScript uses the
+same contract through `CoverBridge`. 2D passes (x, y) with heights 0; 3D passes (x, z) with y as height.
+Edits to blockers are visible to the next query, and each result carries the geometry revision.
+See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md) for the full semantics.
+
 ## What this replaces
 
 The prototype `DamageableComponent`, `AttackComponent` family, `CollectableComponent`, `QueueComponent`,
