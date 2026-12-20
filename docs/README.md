@@ -27,6 +27,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How does a module declare its inputs, outputs, and dependencies? | [modules.md](modules.md) |
 | Contributors | How does framework code read positions in 2D and 3D? | [spatial.md](spatial.md) |
 | Contributors | How do production queues work and who spawns the result? | [production.md](production.md) |
+| Contributors | How do numeric attributes and modifiers compose, expire and get evaluated? | [attributes.md](attributes.md) |
 | Contributors | How do generic tasks get assigned, interrupted and finished (lifecycle, claims, events)? | [tasks.md](tasks.md) |
 | Contributors | How do building placement and construction sites work? | [construction.md](construction.md) |
 | Contributors | How do neighbour queries work (spatial hash, result cap, cell size)? | [spatial-index.md](spatial-index.md) |
