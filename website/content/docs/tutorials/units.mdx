@@ -1,0 +1,147 @@
+---
+title: Add a unit
+description: Put a UnitEntity or UnitEntity2D in the world and make it walk on a navigation grid.
+---
+
+A unit needs three things: an identity (it gets one from the `EntityRegistry` when it enters the tree), a
+path (from a navigation backend, C-07), and a mover that follows the path (the `MovementSystem`, C-09).
+`UnitEntity2D` (a `Node2D`) and `UnitEntity` (a `Node3D`) own a `UnitMover` each and register with the
+world's `MovementSystem`; the steering code is the same in both dimensions.
+
+The grid below is empty. [Configure navigation](./navigation) adds walls and costs.
+
+Save as `res://tutorial/units.gd`. It extends `world.gd`, so attach **this** script to the scene root
+instead of `world.gd`.
+
+```gdscript title="units.gd"
+extends "res://tutorial/world.gd"
+## World plus a navigation grid, a MovementSystem, and four units.
+
+const GRID_RESOURCE := "res://addons/cohors/dotnet/Navigation/NavigationGridResource.cs"
+const GRID_BACKEND := "res://addons/cohors/dotnet/Navigation/GridNavigationBackend.cs"
+const GRID_RUNTIME := "res://addons/cohors/dotnet/Navigation/NavigationGridRuntime.cs"
+const STARTS: Array[Vector2] = [Vector2(4.5, 24.5), Vector2(5.5, 25.5), Vector2(3.5, 26.5), Vector2(5.5, 23.5)]
+
+## The steering configuration every unit shares (one batch per tick). Lengths are grid units.
+var movement_profile := MovementProfile.new()
+var navigation_profile := NavigationProfile.new()
+var grid_runtime: Node
+var backend: Node
+var movement: MovementSystem
+var units: Array[Node] = []
+
+
+func _ready() -> void:
+	super()
+	movement_profile.max_speed = 4.0
+	movement_profile.separation_radius = 1.2
+	movement_profile.waypoint_tolerance = 0.5
+	navigation_profile.dimension = dimension
+	grid_runtime = _build_grid()
+	backend = load(GRID_BACKEND).new()
+	backend.set("Runtime", grid_runtime)
+	add_child(backend)
+	backend.prepare(navigation_profile, RID())
+	movement = MovementSystem.new()
+	movement.navigation_backend = backend
+	add_child(movement)
+	for start in STARTS:
+		units.append(spawn_unit(start))
+
+
+## Override in a script that extends this one to block cells; `x` and `y` are cell coordinates.
+func is_blocked(_x: int, _y: int) -> bool:
+	return false
+
+
+## Override to make cells cheaper or dearer to cross. 100 is the normal cost of a cell.
+func cell_cost(_x: int, _y: int) -> int:
+	return 100
+
+
+## Creates one unit at a point of the ground plane and adds it to the world.
+func spawn_unit(ground_position: Vector2) -> Node:
+	var unit := _new_unit()
+	unit.movement_profile = movement_profile
+	_decorate(unit)
+	unit.position = to_world(ground_position)
+	add_child(unit)  # registers with the EntityRegistry and the MovementSystem
+	return unit
+
+
+## Moves one unit to a point of the ground plane.
+func move_unit(unit: Node, ground_position: Vector2) -> void:
+	unit.move(to_world(ground_position))
+
+
+## The unit class for the active dimension.
+func _new_unit() -> Node:
+	if dimension == SpatialDimension.DIM_2D:
+		return UnitEntity2D.new()
+	return UnitEntity.new()
+
+
+## Adds the visual. Later tutorials extend it.
+func _decorate(unit: Node) -> void:
+	if dimension == SpatialDimension.DIM_2D:
+		var body := Polygon2D.new()
+		body.name = "Body"
+		body.polygon = PackedVector2Array([Vector2(0.45, 0), Vector2(-0.3, 0.3), Vector2(-0.3, -0.3)])
+		body.color = Color(0.95, 0.55, 0.2)
+		unit.add_child(body)
+	else:
+		var body := MeshInstance3D.new()
+		body.name = "Body"
+		var capsule := CapsuleMesh.new()
+		capsule.radius = 0.3
+		capsule.height = 1.0
+		body.mesh = capsule
+		body.position.y = 0.5
+		unit.add_child(body)
+		var nose := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.15, 0.15, 0.4)
+		nose.mesh = box
+		nose.position = Vector3(0, 0.75, -0.35)
+		unit.add_child(nose)
+
+
+func _build_grid() -> Node:
+	var cost := PackedInt32Array()
+	cost.resize(WIDTH * HEIGHT)
+	var blocked := PackedByteArray()
+	blocked.resize(WIDTH * HEIGHT)
+	var elevation := PackedFloat32Array()
+	elevation.resize(WIDTH * HEIGHT)
+	for y in HEIGHT:
+		for x in WIDTH:
+			cost[y * WIDTH + x] = cell_cost(x, y)
+			if is_blocked(x, y):
+				blocked[y * WIDTH + x] = 1
+	var grid: Resource = load(GRID_RESOURCE).new()
+	var error: String = grid.set_cells(WIDTH, HEIGHT, 1.0, 8, Vector2.ZERO, cost, elevation, blocked)
+	assert(error.is_empty(), error)
+	var runtime: Node = load(GRID_RUNTIME).new()
+	runtime.set("Grid", grid)
+	add_child(runtime)
+	return runtime
+```
+
+The scene now shows four units. To see one walk, add this to the script and run:
+
+```gdscript
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		for unit in units:
+			move_unit(unit, Vector2(30.5, 5.5))
+```
+
+Things to know:
+
+- A unit finishes an order with `movement_finished` or `movement_failed(reason)`; a new order replaces
+  the old one.
+- The grid, backend, and `MovementSystem` are shared by every unit in the world. A unit finds its
+  `MovementSystem` and `EntityRegistry` by walking up the tree.
+- `move()` takes a `Vector2` for `UnitEntity2D` and a `Vector3` for `UnitEntity`; the height is ignored.
+
+Next: [Select and order](./select-and-order).

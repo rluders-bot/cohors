@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Documentation checks (M7-03).
+
+1. Every public GDScript `class_name` and public C# type of godot/addons/cohors appears, in backticks,
+   on a page of website/content/docs/reference/api/.
+2. Relative links in the user docs, the root README, CHANGELOG.md, and docs/ resolve to a file. Links
+   into the website are file-relative, like the existing pages; links to github.com/.../blob/main/...
+   must name a file that exists; the site route `changelog` is known.
+
+Usage: tools/ci/check-docs.py        (from anywhere; exits 1 on any problem)
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ADDON = ROOT / "godot/addons/cohors"
+API = ROOT / "website/content/docs/reference/api"
+ROUTES = {"changelog"}  # site routes that are not content files
+
+problems: list[str] = []
+
+
+def public_types() -> dict[str, str]:
+    found: dict[str, str] = {}
+    for gd in ADDON.rglob("*.gd"):
+        for line in gd.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"class_name (\w+)", line)
+            if m:
+                found[m.group(1)] = str(gd.relative_to(ROOT))
+    pattern = re.compile(
+        r"^[ \t]*public (?:sealed |static |abstract |partial |readonly )*(?:class|interface|struct|enum|record struct|record) (\w+)",
+        re.M,
+    )
+    for cs in ADDON.rglob("*.cs"):
+        for m in pattern.finditer(cs.read_text(encoding="utf-8")):
+            found.setdefault(m.group(1), str(cs.relative_to(ROOT)))
+    return found
+
+
+def check_reference() -> None:
+    text = "\n".join(p.read_text(encoding="utf-8") for p in API.glob("*.mdx"))
+    documented = set(re.findall(r"`(\w+)`", text))
+    for name, source in sorted(public_types().items()):
+        if name not in documented:
+            problems.append(f"reference: `{name}` ({source}) is not in website/content/docs/reference/api/")
+
+
+LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def doc_files() -> list[Path]:
+    files = [ROOT / "README.md", ROOT / "CHANGELOG.md"]
+    for base in ("website/content/docs", "docs"):
+        files += [p for p in (ROOT / base).rglob("*") if p.suffix in (".md", ".mdx") and "planning" not in p.parts]
+    return sorted(set(files))
+
+
+def resolves(source: Path, target: str) -> bool:
+    path = (source.parent / target).resolve()
+    candidates = [path, path.with_suffix(".md"), path.with_suffix(".mdx"), path / "index.mdx", path / "README.md"]
+    if any(c.exists() for c in candidates):
+        return True
+    content_root = (ROOT / "website/content").resolve()
+    try:
+        return path.relative_to(content_root).as_posix() in ROUTES
+    except ValueError:
+        return False
+
+
+def check_links() -> None:
+    for source in doc_files():
+        text = re.sub(r"```.*?```", "", source.read_text(encoding="utf-8"), flags=re.S)
+        for target in LINK.findall(text):
+            target = target.split("#")[0]
+            if not target or target.startswith(("mailto:", "http://")):
+                continue
+            blob = re.match(r"https://github\.com/rluders/cohors/blob/main/(.+)", target)
+            if blob:
+                if not (ROOT / blob.group(1)).exists():
+                    problems.append(f"{source.relative_to(ROOT)}: broken repository link {target}")
+                continue
+            if target.startswith("https://"):
+                continue
+            if target.startswith("/"):
+                continue  # site-absolute routes are checked by the website build
+            if not resolves(source, target):
+                problems.append(f"{source.relative_to(ROOT)}: broken link {target}")
+
+
+check_reference()
+check_links()
+for problem in problems:
+    print("::error::" + problem)
+if problems:
+    print(f"{len(problems)} documentation problem(s)")
+    sys.exit(1)
+print("Documentation checks OK")

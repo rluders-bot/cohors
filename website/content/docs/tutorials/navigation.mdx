@@ -1,0 +1,93 @@
+---
+title: Configure navigation
+description: Describe the map to the navigation backend with a NavigationProfile and a grid, add walls and costs, and see paths with the debug overlay.
+---
+
+Navigation (C-07, C-08) has two parts you configure:
+
+- A **`NavigationProfile`** states the assumptions about the map and the agent: the dimension, the agent
+  radius and height, the cell size, how diagonals work, and how many path points and queries per tick
+  are allowed. It is a Resource, so you can save it as a `.tres` and share it between the backend, the
+  grid, and the bake.
+- A **grid** (`NavigationGridResource`, held by a `NavigationGridRuntime`) stores one cost, elevation, and
+  blocked flag per cell. A blocked cell cannot be crossed; the cost is the weight of crossing a cell
+  (100 is normal).
+
+The grid backend (`GridNavigationBackend`) answers path queries over the grid in 2D and 3D alike. A
+Godot navmesh backend (`NavmeshBackend2D`, `NavmeshBackend3D`) is the alternative when you already bake
+navigation meshes; both implement the same contract.
+
+Save as `res://tutorial/navigation.gd` and attach it to the scene root. It extends `orders.gd`, so
+selection and orders still work: select the units, then right-click the far side of a wall.
+
+```gdscript title="navigation.gd"
+extends "res://tutorial/orders.gd"
+## Orders plus two walls with gaps, a slow patch, and the grid debug overlay.
+
+var overlay: Node
+
+
+func _ready() -> void:
+	navigation_profile.agent_radius = 0.4
+	navigation_profile.cell_size = 1.0
+	super()
+	var problems := navigation_profile.get_warnings()
+	if not problems.is_empty():
+		push_warning("NavigationProfile: " + ", ".join(problems))
+	_add_overlay()
+
+
+## Two walls, each with a gap at one end.
+func is_blocked(x: int, y: int) -> bool:
+	return (x == 14 and y < 22) or (x == 26 and y > 8)
+
+
+## A patch of mud in the middle costs three times as much to cross.
+func cell_cost(x: int, y: int) -> int:
+	return 300 if x >= 18 and x < 22 and y >= 10 and y < 20 else 100
+
+
+func _add_overlay() -> void:
+	if dimension == SpatialDimension.DIM_2D:
+		overlay = NavigationGridOverlay2D.new()
+	else:
+		overlay = NavigationGridOverlay3D.new()
+	add_child(overlay)
+	overlay.runtime_path = overlay.get_path_to(grid_runtime)
+	overlay.backend_path = overlay.get_path_to(backend)
+	overlay.enabled_at_runtime = true
+	overlay.show_costs = true
+	overlay.show_path = true
+	overlay.path_from = STARTS[0]
+	overlay.path_to = Vector2(30.5, 5.5)
+```
+
+Run it and order the units to the top right: they walk through the gaps and around the mud, and the
+overlay draws the blocked cells, the cost shading, and the path from `path_from` to `path_to`. Change
+`path_to` and the overlay recomputes.
+
+## What to configure
+
+| Where | What | Notes |
+|---|---|---|
+| `NavigationProfile.dimension` | 2D or 3D | Must match the world. A 3D profile reads `(x, z)`. |
+| `agent_radius`, `agent_height` | Agent size | Used by the navmesh backends and the bake. |
+| `cell_size`, `chunk_size` | Grid resolution | Lengths are world units. The grid in this tutorial uses 1.0. |
+| `diagonal_policy` | Corner rules | The default forbids cutting corners. |
+| `cost_multipliers` | Cost per terrain kind | Used by the bake. |
+| `max_path_points`, `query_budget`, `cache_ttl_seconds` | Limits | Path length, queries per tick, and flow-field reuse. |
+| `MovementProfile` | Speed and steering | `max_speed`, `separation_radius`, and arrival settings, shared by a batch of units. |
+
+`NavigationProfile.get_warnings()` lists what is wrong with a profile; the editor shows the same warnings
+in the inspector.
+
+## Baking a grid from your level
+
+Writing cells by hand is for tests. For a real level add a `NavigationGridBaker` node: it marks cells
+blocked from collision shapes and sets walkable cells and costs from navigation meshes. It is an editor
+tool: set `profile`, `source_root`, and `collision_mask`, then use its bake action. The result is a
+`NavigationGridResource` you save and assign to the runtime. See
+[Navigation backends](https://github.com/rluders/cohors/blob/main/docs/navigation.md) for the bake
+and for changing obstacles while the game runs.
+
+Next: [Configure vision](./vision).

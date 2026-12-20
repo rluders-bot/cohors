@@ -1,0 +1,114 @@
+---
+title: Entities, components, camera, state machines
+description: BaseEntity and the unit, building, and resource entities; BaseComponent and SelectableComponent; camera controllers; StateMachine.
+---
+
+The node-based entity layer (C-22 typed component access) and the camera controllers. Entities register with the `EntityRegistry` when they enter the tree. Components are found by script type under an entity's `Components` child, never by node name.
+
+## GDScript types
+
+### `BaseEntity`
+
+The 3D entity base class (`Node3D`): `team`, `is_active`, `sight_range`, an `entity_id` assigned by the registry, and typed component lookup under `Components`.
+
+Extends `Node3D`. Contracts and events: C-01, C-22. Source: `addons/cohors/entities/base_entity.gd`.
+
+- **Exports:** `team`, `is_active`, `sight_range`
+
+- **Methods:** `has_entity_id() -> bool`, `get_component(type) -> Node`, `has_component(type) -> bool`, `is_revealing() -> bool`
+
+### `BuildingEntity`
+
+A 3D building entity. It hosts a `ProductionComponent` and queues scenes on it.
+
+Extends `BaseEntity`. Source: `addons/cohors/entities/building_entity.gd`.
+
+- **Exports:** `building_type`, `production_time`
+
+- **Methods:** `start_production(scene, duration) -> bool`
+
+### `CameraController`
+
+The 3D RTS camera rig: pan, edge scroll, zoom, rotate, and bounds, driven by the `zoom_in`, `zoom_out`, and `camera_rotate` input actions.
+
+Extends `Node3D`. Source: `addons/cohors/features/camera/camera_controller.gd`.
+
+- **Exports:** `camera`, `move_speed`, `zoom_speed`, `min_zoom`, `max_zoom`, `rotation_sensitivity`, `edge_scroll_margin`, `tween_duration`, `map_bounds`
+
+- **Methods:** `handle_movement(delta) -> void`, `clamp_to_map_bounds() -> void`, `handle_zoom(delta) -> void`, `zoom_to(target_zoom) -> void`, `handle_mouse_rotation(mouse_delta) -> void`, `move_to_position(target_position) -> void`
+
+### `CameraController2D`
+
+The 2D RTS camera: pans with the arrow keys and screen-edge scrolling, zooms with `zoom_in` and `zoom_out`, and stays inside `map_bounds`.
+
+Extends `Camera2D`. Source: `addons/cohors/features/camera/camera_controller_2d.gd`.
+
+- **Exports:** `pan_speed`, `edge_scroll_margin`, `edge_scroll_enabled`, `zoom_step`, `min_zoom`, `max_zoom`, `map_bounds`
+
+- **Methods:** `key_direction() -> Vector2`, `edge_direction(mouse_position, viewport_size) -> Vector2`, `pan(direction, delta) -> void`, `zoom_by(amount) -> void`, `clamp_to_bounds(point) -> Vector2`
+
+### `ResourceEntity`
+
+A 3D resource node entity. Its amount lives in a `CollectableComponent` created when the scene has none; the entity holds no resource arithmetic.
+
+Extends `BaseEntity`. Contracts and events: C-17. Source: `addons/cohors/entities/resource_entity.gd`.
+
+- **Exports:** `resource_type`, `resource_amount`, `is_collectable`
+
+- **Methods:** `get_collectable() -> CollectableComponent`, `get_remaining_resources() -> int`, `collect_resources(amount, collector) -> int`
+
+### `State`
+
+A state of a `StateMachine`. Override its handlers; it emits `state_transitioned` to ask for a change.
+
+Extends `Node`. Source: `addons/cohors/features/state_machine/state.gd`.
+
+- **Signals:** `state_transitioned`
+
+- **Methods:** `enter(data) -> void`, `exit(data) -> void`, `update(_delta) -> void`, `physics_update(_delta) -> void`, `get_state_machine() -> StateMachine`, `get_root_node()`, `get_state_name() -> String`
+
+### `StateData`
+
+A resource that remembers the states a machine visited, most recent first.
+
+Extends `Resource`. Source: `addons/cohors/features/state_machine/state_data.gd`.
+
+- **Exports:** `previous_states`
+
+- **Methods:** `narrow(data) -> StateData`
+
+### `StateMachine`
+
+A node-local state machine. It emits `state_changed` (E-08) on each transition; it is a signal, not a channel event.
+
+Extends `Node`. Contracts and events: E-08. Source: `addons/cohors/features/state_machine/state_machine.gd`.
+
+- **Exports:** `initial_state`
+
+- **Signals:** `state_changed`
+
+- **Methods:** `transition_to(state_name, data) -> void`, `get_state(state_name) -> State`, `get_root_node()`
+
+### `UnitEntity`
+
+A 3D unit: movement goes through a `UnitMover` on the `(x, z)` plane and is stepped by the world's `MovementSystem`. Emits `movement_finished` or `movement_failed(reason)` per order.
+
+Extends `BaseEntity`. Contracts and events: C-01, C-03, C-07, C-09. Source: `addons/cohors/entities/unit_entity.gd`.
+
+- **Exports:** `movement_profile`
+
+- **Signals:** `movement_finished`, `movement_failed`, `passive_movement_started`, `passive_movement_finished`
+
+- **Methods:** `move(movement_target) -> void`, `stop() -> void`, `is_moving() -> bool`
+
+### `UnitEntity2D`
+
+A 2D unit: the `Node2D` variant of `UnitEntity`, with the same mover, signals, and orders on the `(x, y)` plane.
+
+Extends `Node2D`. Contracts and events: C-01, C-03, C-07, C-09. Source: `addons/cohors/entities/unit_entity_2d.gd`.
+
+- **Exports:** `team`, `is_active`, `movement_profile`
+
+- **Signals:** `movement_finished`, `movement_failed`, `passive_movement_started`, `passive_movement_finished`
+
+- **Methods:** `has_entity_id() -> bool`, `get_component(type) -> Node`, `has_component(type) -> bool`, `move(movement_target) -> void`, `stop() -> void`, `is_moving() -> bool`

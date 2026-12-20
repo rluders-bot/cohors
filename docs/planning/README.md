@@ -29,6 +29,11 @@ documentation map.
 | `templates/issue-refinement.md` | Refinement template, used when an issue becomes Ready |
 | `reports/` | Dated audit evidence; a report is a snapshot and is not updated afterwards |
 
+User-facing outputs of the plan: the [tutorials](../../website/content/docs/tutorials/index.mdx), the
+[API reference](../../website/content/docs/reference/api/index.mdx), the contract and event catalogs
+under [reference/](../../website/content/docs/reference/contracts.mdx), and the
+[changelog](../../CHANGELOG.md) (M7-03).
+
 ## Precedence when pages disagree
 
 ADRs (`plan/08`) → task text in `execution/M*.md` → `execution/SEQUENCE.md` → other `plan/` pages →

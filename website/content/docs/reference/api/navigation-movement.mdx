@@ -1,0 +1,158 @@
+---
+title: Navigation and movement
+description: The navigation backend contract, NavigationProfile, the chunked grid, pathfinding, flow fields, MovementProfile, steering, and MovementSystem.
+---
+
+Navigation (C-07, C-08) answers path queries over a grid or a Godot navmesh in 2D and 3D. Movement (C-09) turns paths into velocities with steering stages, in one batch per tick. See [Navigation](../../systems/navigation), [Movement](../../systems/movement), and the [navigation tutorial](../../tutorials/navigation).
+
+## GDScript types
+
+### `MovementProfile`
+
+A Resource with the steering configuration: speed, acceleration, arrival, separation, and avoidance. Bind it to units; lengths are world units.
+
+Extends `Resource`. Contracts and events: C-09. Source: `addons/cohors/features/movement/movement_profile.gd`.
+
+- **Exports:** `max_speed`, `max_acceleration`, `arrival_radius`, `arrival_tolerance`, `waypoint_tolerance`, `agent_radius`, `separation_radius`, `separation_weight`, `avoidance_lookahead`, `avoidance_weight`, `steering_backend`, `stuck_window_ticks`, `stuck_speed_fraction`, `stuck_side_ticks`, `facing_smoothing_ticks`, `rest_speed`
+
+- **Methods:** `shared_default() -> MovementProfile`, `get_warnings() -> PackedStringArray`, `is_valid() -> bool`
+
+### `MovementSystem`
+
+The single movement owner of a world: units register their `UnitMover`, and once per physics tick the system asks the navigation backend for paths and steers every mover in batches.
+
+Extends `Node`. Contracts and events: C-03, C-07, C-09, C-10. Source: `addons/cohors/features/movement/movement_system.gd`.
+
+- **Exports:** `navigation_backend`, `navigation_profile`, `obstacles`, `auto_step`
+
+- **Methods:** `find_for(node) -> MovementSystem`, `register(mover) -> void`, `unregister(mover) -> void`, `get_mover_count() -> int`, `get_step_timings() -> Dictionary`, `step(delta) -> void`
+
+### `NavigationBackendContract`
+
+The method set every navigation backend implements, in GDScript or C#: prepare with a profile, answer path queries, report failures (C-07).
+
+Extends `RefCounted`. Contracts and events: C-07. Source: `addons/cohors/features/navigation/navigation_backend_contract.gd`.
+
+- **Methods:** `missing_methods(backend) -> PackedStringArray`, `implements(backend) -> bool`
+
+### `NavigationGridBaker`
+
+An editor node that bakes a `NavigationGridResource` from level geometry: collision shapes block cells, navigation meshes mark walkable area and cost.
+
+Extends `Node`. Contracts and events: C-08. Source: `addons/cohors/features/navigation/editor/navigation_grid_baker.gd`.
+
+- **Exports:** `bake_action`, `source_root`, `profile`, `collision_mask`, `cell_size`, `chunk_size`, `agent_radius`, `agent_height`, `ground_level`, `max_step`, `map_bounds`, `block_border`, `block_islands`, `max_cells`, `output_path`
+
+- **Methods:** `bake() -> Dictionary`
+
+### `NavigationProfile`
+
+A Resource with the map assumptions a backend works with: dimension, agent size, cell size, slope, diagonal policy, and path and query limits. `get_warnings()` explains an invalid profile.
+
+Extends `Resource`. Contracts and events: C-07. Source: `addons/cohors/features/navigation/navigation_profile.gd`.
+
+- **Exports:** `dimension`, `agent_radius`, `agent_height`, `max_slope_degrees`, `cell_size`, `chunk_size`, `cost_multipliers`, `diagonal_policy`, `max_path_points`, `query_budget`, `cache_ttl_seconds`
+
+- **Methods:** `get_warnings() -> PackedStringArray`, `is_valid() -> bool`
+
+### `UnitMover`
+
+The movement state of one unit on its spatial adapter's plane. `UnitEntity` and `UnitEntity2D` own one each; it emits `finished`, `failed(reason)`, and the passive-movement signals.
+
+Extends `RefCounted`. Contracts and events: C-03, C-07, C-09. Source: `addons/cohors/features/movement/unit_mover.gd`.
+
+- **Signals:** `finished`, `failed`, `passive_started`, `passive_finished`
+
+- **Methods:** `get_dimension() -> int`, `request(goal) -> void`, `stop() -> void`, `is_moving() -> bool`, `get_query_origin() -> Variant`, `accept_path(result) -> void`, `fail(reason) -> void`, `begin_tick() -> Vector2`, `steering_target(position) -> Array`, `adjust_desired(desired, position) -> Vector2`, `end_tick(position, new_velocity) -> void`, `flush_events() -> void`, `has_events() -> bool`
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+
+#### `GridNavigationBackend`
+
+A navigation backend over the chunked grid: A* or Dijkstra, flow fields, caching, and runtime obstacle updates. Works in 2D and 3D.
+Source: `addons/cohors/dotnet/Navigation/GridNavigationBackend.cs`. Contracts and events: C-07, C-08.
+
+- **Methods:** `get_implementation()`, `get_last_query()`, `get_flow_direction(goal, position)`, `get_flow_directions(goal, positions)`, `get_flow_cache_stats()`, `clear_flow_cache()`
+
+#### `MovementBackend`
+
+The C# movement backend: computes the desired velocities of a whole batch of agents from packed arrays and integrates them in one call each.
+Source: `addons/cohors/dotnet/Movement/MovementBackend.cs`. Contracts and events: C-09.
+
+- **Methods:** `is_prepared()`, `get_steering_backend()`, `get_neighbor_index_backend()`, `prepare(profile)`, `compute_desired_velocities_2d(positions, velocities, targets,
+		modes, neighbor_offsets, neighbor_indices, obstacles)`, `compute_desired_velocities_3d(positions, velocities, targets,
+		modes, neighbor_offsets, neighbor_indices, obstacles)`, `integrate_2d(positions, velocities, desired, facings, delta)`, `integrate_3d(positions, velocities, desired, facings, delta)`, `neighbor_lists_2d(positions, radius)`
+
+#### `NavigationBackend`
+
+The base node for C# navigation backends; it implements the backend contract.
+Source: `addons/cohors/dotnet/Navigation/NavigationBackend.cs`. Contracts and events: C-07.
+
+- **Methods:** `get_dimension()`, `prepare(profile, map)`, `find_path(from, to)`, `find_paths(queries)`, `next_path_position(from, to)`, `is_reachable(from, to)`, `get_revision()`, `clamp_moves(froms, tos)`
+
+#### `NavigationGridResource`
+
+A baked `NavigationWorld` grid saved as a Resource: size, cell size, and per-cell cost, elevation, and blocked flag.
+Source: `addons/cohors/dotnet/Navigation/NavigationGridResource.cs`. Contracts and events: C-08.
+
+- **Methods:** `set_cells(width, height, cellSize, chunkSize, origin,
+		cost, elevation, blocked)`, `has_grid()`, `width_cells()`, `height_cells()`, `cell_size()`, `chunk_size()`, `chunk_of(cell)`, `chunk_revision(chunk)`, `origin()`, `is_blocked(x, y)`, `cost_at(x, y)`, `world_to_cell(point)`, `blocked_count()`, `content_hash()`
+
+#### `NavigationGridRuntime`
+
+The runtime grid: owns a working copy of a baked `NavigationGridResource` and lets gameplay block, unblock, or clear areas, bumping chunk revisions.
+Source: `addons/cohors/dotnet/Navigation/NavigationGridRuntime.cs`. Contracts and events: C-08.
+
+- **Methods:** `has_grid()`, `reset()`, `get_revision()`, `get_chunk_revision(chunk)`, `is_blocked(cell)`, `cost_at(cell)`, `world_to_cell(point)`, `chunk_of(cell)`, `set_area_blocked(area, blocked)`, `clear_area(area)`, `set_circle_blocked(center, radius, blocked)`, `clear_circle(center, radius)`, `set_cells_blocked(cells, blocked)`, `clear_cells(cells)`, `apply_updates(updates)`
+
+#### `NavmeshBackend2D`
+
+A navigation backend over a Godot `NavigationServer2D` map. No per-unit agent node exists.
+Source: `addons/cohors/dotnet/Navigation/NavmeshBackend2D.cs`.
+
+#### `NavmeshBackend3D`
+
+A navigation backend over a Godot `NavigationServer3D` map. No per-unit agent node exists.
+Source: `addons/cohors/dotnet/Navigation/NavmeshBackend3D.cs`.
+
+### C# types
+
+Plain C# types for gameplay code in the `RTSFramework` assembly.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `CellCoord` | record struct | A cell coordinate in a NavigationWorld; (0, 0) is the cell at the origin. |  |
+| `ChunkCoord` | record struct | A chunk coordinate: the cell coordinate divided (floored) by the chunk size. |  |
+| `DiagonalPolicy` | enum | Neighbour rule; values match NavigationProfile.DiagonalPolicy. |  |
+| `FlowField` | class | An integration field and a flow field towards one goal cell (, C# interim tier). |  |
+| `FlowFieldCache` | class | A bounded cache of flow fields (, generic since so managed and native fields share the rules). |  |
+| `GridCell` | record struct | One cell's navigation data: cost (100 is normal), elevation, and a blocked flag. |  |
+| `GridPathResult` | record | A search result: the cells from start to goal (inclusive) and diagnostics. |  |
+| `GridPathStatus` | enum | The outcome of a grid search: found, unreachable, budget exceeded, or invalid endpoint. |  |
+| `GridPathfinder` | class | A* and Dijkstra over a NavigationWorld (, C# interim tier). |  |
+| `GridPathfinderImplementation` | enum | Which grid search implementation GridNavigationBackend uses. |  |
+| `GridSearchAlgorithm` | enum | Which search `GridPathfinder` runs: A* or Dijkstra. |  |
+| `ICachedFlowField` | interface | What FlowFieldCache\{TField\} needs from a field: managed or native. |  |
+| `MovementIntegrator` | class | The integration step: moves velocity toward the desired velocity within the acceleration limit, caps it at max speed, advances the position, and updates the facing. | C-09 |
+| `NativeFlowField` | class | A native flow field: a CohorsFlowField built by the C++ core, with the managed cache rules. |  |
+| `NativeGridPathfinder` | class | Bridges a NavigationWorld to the native CohorsGridPathfinder. |  |
+| `NativeSteering` | class | Bridges MovementBackend to the native CohorsSteering kernels. |  |
+| `NavigationObstacleMap` | class | Runtime obstacle updates over a baked grid. |  |
+| `NavigationWorld` | class | a deterministic, chunked 2D grid of navigation cells. | C-08 |
+| `NavigationWorldFormatException` | class | Raised when serialized grid data is malformed or of an unsupported version. |  |
+| `NavmeshBackend` | class | Navigation backends over Godot's NavigationServer maps. | C-07 |
+| `ObstacleOp` | enum | What an obstacle update does to each overlapped cell. |  |
+| `PathCursor` | class | Path following for C-07 paths: which point to steer toward, and how. | C-07 |
+| `Result` | record struct | The result of one integration step: the new position, velocity, and facing. |  |
+| `SteeringConfig` | record struct | Steering configuration as plain data; MovementProfile is its authorable form. | C-09 |
+| `SteeringImplementation` | enum | Which steering implementation MovementBackend uses. |  |
+| `SteeringNeighbor` | record struct | A neighbour seen by the separation stage. |  |
+| `SteeringObstacle` | record struct | A circular obstacle on the ground plane. |  |
+| `SteeringPipeline` | class | The movement contract: a fixed order of steering stages that turns a target, the agent's current state, and neighbour and obstacle data into a desired velocity. | C-09 |
+| `SteeringStages` | class | The pure steering stages (target, separation, avoidance, sum and cap), each a function of its arguments. | C-09 |
+| `TargetMode` | enum | How the target stage treats an agent's target. |  |
+| `Vec2` | struct | A ground-plane vector for the steering stages. | C-09 |

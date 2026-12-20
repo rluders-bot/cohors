@@ -15,40 +15,39 @@ cohors/
 │   ├── project.godot             # pinned to 4.8 .NET
 │   ├── RTSFramework.csproj/.sln  # C# assembly RTSFramework (net10.0)
 │   ├── export_presets.cfg        # Windows and Linux presets; exports go to godot/build/
-│   ├── addons/cohors/            # framework addon (GDScript prototype, being replaced) — ships
+│   ├── addons/cohors/            # the framework addon, the only part that ships
 │   │   ├── core/                 # identity, events, modules, base component/manager, RTSController
-│   │   │   └── spatial/          # spatial adapters (M0-08) and picking seam (M0-10), C-03
-│   │   ├── entities/             # BaseEntity, UnitEntity, UnitEntity2D (M3-02), BuildingEntity, ResourceEntity
-│   │   ├── features/             # camera, combat, command, construction, movement, navigation,
-│   │   │                         # resource, selection, state_machine, vision
-│   │   │                         # (movement/: MovementProfile, UnitMover, MovementSystem, M3-02)
-│   │   ├── dotnet/Core/          # C# interop probe (M0-02), EntityId (M1-01)
-│   │   ├── dotnet/Navigation/    # navigation backends, grid world, pathfinding (M2)
-│   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01), native switch (M3-05)
-│   │   ├── dotnet/Attributes/    # attribute definitions, modifiers, deterministic evaluation (M10-01)
-│   │   ├── dotnet/Gameplay/      # ...abilities, squads, status effects, the AttributeSet sink (M10-03), containment and its adapters (M9-02)
-│   │   ├── dotnet/Teams/         # team-scoped modifiers, capability slots, tick-boundary staging (M10-04)
-│   │   ├── dotnet/Tasks/         # generic task lifecycle and scheduler, TaskSchedulerModel (M8-01)
-│   │   ├── dotnet/Logistics/     # optional directed logistics graph: connectivity and capacity queries (M11-05)
-│   │   ├── dotnet/Environment/   # shared environment geometry snapshot and publisher (M8-10)
-│   │   ├── plugin.cfg
-│   │   ├── plugin_types.gd       # the only list of registered node types (M0-07, C-21)
-│   │   ├── editor/               # EditorModule table, shared validation, module graph, validate_project.gd (M7-01)
-│   │   └── plugin.gd             # registers/unregisters the table via plugin_type_registrar.gd
+│   │   │   ├── events/  modules/ # EventChannel, GameEvent(s); ModuleSpec, ModuleRegistry
+│   │   │   └── spatial/          # spatial adapters (C-03) and the picking seam
+│   │   ├── entities/             # BaseEntity, UnitEntity, UnitEntity2D, BuildingEntity, ResourceEntity
+│   │   ├── features/             # one folder per module, GDScript side:
+│   │   │                         # camera, combat, command, construction, formation, movement,
+│   │   │                         # navigation, presentation/{2d,3d}, resource, selection, simulation,
+│   │   │                         # state_machine, vision
+│   │   ├── dotnet/<Module>/      # C# side per module: Attributes, Combat, Construction, Core, Economy, Environment,
+│   │   │                         # Formation, Gameplay, Logistics, Movement, Navigation, Presentation, Production,
+│   │   │                         # Requirements, Simulation, Spatial, Tasks, Teams, Unlocks, Upgrades, Vision
+│   │   ├── editor/  debug/       # editor modules, validation, debug dock; navigation overlays
+│   │   ├── native/               # the built GDExtension (not committed; tools/ci/build-native.sh)
+│   │   ├── plugin.cfg  plugin.gd # plugin entry
+│   │   └── plugin_types.gd       # the only list of registered node types (C-21)
 │   ├── demo/
-│   │   ├── launcher.tscn         # main scene: lists the demos from common/launcher/demo_catalog.tres (M0-11)
-│   │   ├── common/               # shared units, scripts, materials, textures, launcher code (M0-11)
-│   │   ├── movement/             # movement_2d.tscn, movement_3d.tscn: units on grid paths (M3-02)
-│   │   ├── domains/              # movement_domains_2d/3d.tscn: ground, water, air units, shore and landing pad (M11-01)
-│   │   ├── teams/                # team_modifiers_2d/3d.tscn: two teams, doctrines, strategic abilities (M10-04)
-│   │   └── sandbox/              # sandbox_2d.tscn (M0-09), sandbox_3d.tscn (prototype scene, M0-11)
-│   ├── addons/gdUnit4/           # GDScript test runner 6.2.3 (M0-04) — test dependency, not shipped
-│   ├── tests/{gdscript,csharp}/  # GdUnit4 and GdUnit4Net smoke suites (M0-04); see docs/testing.md
-│   ├── benchmarks/               # harness, runner, report schema, smoke scenario (M0-05); see docs/benchmarks.md
+│   │   ├── launcher.tscn         # main scene: lists the demos from common/launcher/demo_catalog.tres
+│   │   ├── common/               # shared units, scripts, materials, genre view, launcher code
+│   │   └── <feature>/            # base_builder, combat, construction, control_points, cover, crowd, domains,
+│   │                             # formation, harvesting, movement, multimesh, navigation, presentation,
+│   │                             # sandbox, simulation, skirmish, squads, teams, vision
+│   ├── addons/gdUnit4/           # GDScript test runner (test dependency, not shipped)
+│   ├── tests/{gdscript,csharp,data,fixtures}/   # see docs/testing.md; test_tutorials.gd runs the tutorials
+│   ├── benchmarks/               # harness, runner, report schema, scenarios; see docs/benchmarks.md
 │   └── script_templates/
+├── native/                       # C++20 core (rts_core, no Godot types) and the GDExtension adapter
 ├── website/                      # Next.js + Fumadocs site; published docs in content/docs/
-├── docs/                         # internal docs: this file, ci.md, README.md (map), planning/
-├── tools/ci/                     # toolchain setup, import, test, and export scripts (M0-03, M0-04)
+│   └── content/docs/             # getting started, tutorials/, architecture/, systems/, reference/ (API)
+├── docs/                         # internal docs: map (README.md), this file, per-module notes, planning/
+│   └── tutorials/                # contributor-facing demo notes (genre-demos.md)
+├── tools/ci/                     # toolchain setup, import, test, export, native build, check-docs.py
+├── CHANGELOG.md                  # versioning policy and release notes
 ├── .agents/skills/               # repeatable agent procedures
 └── .github/                      # workflows (godot-ci.yml, website-pages.yml, release.yml and dev-build.yml sharing build-release.yml), instructions
 ```
@@ -105,6 +104,7 @@ Demos are technical feature scenes, not games; the folder list and owning tasks 
 | `godot/**`, `tools/ci/**` | .NET build, headless import, GDScript and C# tests, desktop exports (see [ci.md](ci.md), [testing.md](testing.md)); demo boot from M0-11 |
 | `native/**` | CMake build, Catch2, extension load, equivalence tests (from M2-08) |
 | `godot/benchmarks/**` | benchmark harness tests and the CI smoke run (see [benchmarks.md](benchmarks.md)) |
-| shared root files, `docs/**` | all checks whose inputs changed; link check once added |
+| shared root files, `docs/**`, `CHANGELOG.md` | all checks whose inputs changed; `python3 tools/ci/check-docs.py` (API reference coverage and links) |
+| `website/content/docs/tutorials/**` | `tests/gdscript/test_tutorials.gd` runs every `gdscript title="..."` block in 2D and 3D |
 
 Do not commit `.godot/`, build outputs, `bin/`/`obj/`, native binaries, or website build output.

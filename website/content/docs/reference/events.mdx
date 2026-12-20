@@ -6,8 +6,8 @@ description: The catalog of framework events (E-01 to E-11), who emits them, and
 Events are how modules talk without referencing each other. They travel on
 [`EventChannel` resources](../architecture/modules-and-events) you wire in the inspector.
 
-<Status state="done" milestone="M1-04, M1-05, M1-08, M1-09" /> E-01 to E-03 and E-10 are implemented as
-`GameEvents` constants; the rest arrive with their modules.
+<Status state="done" /> E-01 to E-07, E-10, and E-11 are `GameEvents` constants on `EventChannel`s. E-09 is
+raised by the C# `SnapshotBuffer`, and E-08 is a node-local signal on `StateMachine`.
 
 ## Catalog
 
@@ -39,17 +39,26 @@ requirement is rejected by the channel.
 | `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_CANCELLED` | `order_queued`, `order_started`, `order_cancelled` | valid `subject`; `payload.order_id`, `payload.sequence`; CANCELLED also `payload.reason` |
 | `ORDER_EXECUTION_FAILED` | `order_execution_failed` | valid `subject`; `payload.reason`: String; an accepted order that could not run |
 | `ORDER_FAILED` | `order_failed` | `payload.reason`: String; `subject` when the order had a recipient |
+| `DAMAGE_APPLIED` | `damage_applied` | valid `subject` (the target); `payload.amount`: int; `other` is the source |
+| `ENTITY_DESTROYED` | `entity_destroyed` | valid `subject`; `other` is the killer |
+| `RESOURCE_COLLECTED` | `resource_collected` | valid `subject` (the node); `payload.resource_type`: String; `payload.amount`: int greater than 0; `payload.remaining`: int; `other` is the collector or invalid |
+| `RESOURCE_DEPLETED` | `resource_depleted` | valid `subject`; `payload.resource_type`: String |
+| `PRODUCTION_QUEUED`, `PRODUCTION_STARTED`, `PRODUCTION_PROGRESS`, `PRODUCTION_COMPLETED` | `production_queued`, `production_started`, `production_progress`, `production_completed` | valid `subject` (the producer); `payload.kind`; queued adds `index`, progress adds `progress` (0 to 1), completed adds `scene` |
 | `OWNERSHIP_CHANGED` | `ownership_changed` | valid `subject` (the entity); `payload.previous_owner`, `new_owner`, `tick`, `revision`: `int`; one per accepted transfer, after the write |
+| `VISION_CHANGED`, `ENTITY_REVEALED`, `ENTITY_HIDDEN` | `vision_changed`, `entity_revealed`, `entity_hidden` | `payload.tick`: int and `payload.team`: int; no subject; one event per team and tick |
 | `MODULE_REGISTERED` | `module_registered` | `payload.module`: String |
 | `MODULE_WARNING` | `module_warning` | `payload.module` and `payload.message`: String |
 
-`GameEvents.DOMAINS` groups them by channel domain (`entity`, `selection`, `orders`, `ownership`, `framework`), and
-`GameEvents.all()` lists every name.
+`GameEvents.DOMAINS` groups them by channel domain (`entity`, `selection`, `orders`, `ownership`, `combat`, `economy`,
+`production`, `vision`, `framework`), and `GameEvents.all()` lists every name.
 
-Emitters today, each to the channel in its export: `EntityRegistry` sends E-01 (`events`),
-`SelectionManager` sends E-02 (`selection_events`), `CommandManager` sends `order_issued` and
-`order_failed` (`order_events`), and `ModuleRegistry` sends E-10 (`events`). `order_completed` arrives
-with order execution. See [Commands and selection](../architecture/commands-and-selection).
+Emitters, each to the channel in its export: `EntityRegistry` sends E-01 (`events`), `SelectionManager`
+sends E-02 (`selection_events`), `CommandManager` sends `order_issued` and `order_failed`
+(`order_events`), `CollectableComponent` sends E-05 and `ProductionComponent` sends E-06 (their `channel`),
+`VisionManager` sends E-07 (`events`), and `ModuleRegistry` sends E-10 (`events`). The C# combat systems
+buffer E-04 events (`DamageApplied`, `EntityDestroyed`) for the host to drain and forward; the
+`DamageableComponent` forwards them to its `event_channel` for node entities. `order_completed` is not emitted yet. See
+[Commands and selection](../architecture/commands-and-selection).
 
 ## Who listens to what
 

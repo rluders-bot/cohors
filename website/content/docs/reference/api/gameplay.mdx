@@ -1,0 +1,237 @@
+---
+title: Gameplay: combat, economy, production, squads
+description: Damage, attacks, projectiles, resources and stockpiles, production queues, squads, and abilities.
+---
+
+The optional gameplay modules: combat (C-16, E-04), economy (C-17, E-05), production (C-18, E-06), and squads and abilities (C-19). See [Gameplay modules](../../systems/gameplay) and the [economy tutorial](../../tutorials/economy-and-production).
+
+Squads, abilities, and the 2D combat components have gaps listed in [issue #211](https://github.com/rluders/cohors/issues/211).
+
+## GDScript types
+
+### `AttackComponent`
+
+The node facade over the C# attack rules: range, cooldown, and target checks. Needs a 3D `BaseEntity` owner. Emits `attack_failed`.
+
+Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons/cohors/features/combat/attack_component.gd`.
+
+- **Exports:** `attack_range`, `damage`, `cooldown`, `max_height_difference`, `event_channel`
+
+- **Signals:** `attack_failed`
+
+- **Methods:** `tick(delta) -> void`, `get_cooldown_remaining() -> float`, `target_in_range(target) -> bool`, `surface_in_range(point) -> bool`, `in_range(target_ground) -> bool`, `check_target(target) -> String`, `check_attack_target(target) -> String`, `try_attack(target) -> int`
+
+### `AttackTarget`
+
+A shared target handle for attackers: an entity or a fixed point, with `has_target()`.
+
+Extends `Resource`. Contracts and events: C-16. Source: `addons/cohors/features/combat/attack_target.gd`.
+
+- **Methods:** `get_target_position() -> Vector3`, `has_target() -> bool`, `get_target_unit() -> UnitEntity`
+
+### `CollectableComponent`
+
+A resource node on an entity: the amount lives in the C# economy. Collect with `collect_into(stock, amount, collector)`; emits `on_collected` and `on_depleted`, and E-05 events on a channel.
+
+Extends `BaseComponent`. Contracts and events: C-17, E-05. Source: `addons/cohors/features/resource/collectable_component.gd`.
+
+- **Exports:** `resource_type`, `resource_amount`, `channel`
+
+- **Signals:** `on_collected`, `on_depleted`
+
+- **Methods:** `use_economy(economy) -> void`, `get_node_id() -> int`, `collect(amount, collector) -> int`, `collect_into(stock, amount, collector) -> int`, `deplete() -> void`
+
+### `DamageableComponent`
+
+The node facade over the C# damage model: maximum and current health, damage, repair, and death once. Needs a 3D `BaseEntity` owner. Emits `on_damage` and `on_destroyed`.
+
+Extends `BaseComponent`. Contracts and events: C-16, E-04. Source: `addons/cohors/features/combat/damageable_component.gd`.
+
+- **Exports:** `max_health`, `is_repairable`, `event_channel`
+
+- **Signals:** `on_damage`, `on_destroyed`
+
+- **Methods:** `apply_damage(amount, source) -> int`, `repair(amount) -> int`, `is_alive() -> bool`
+
+### `MeleeAttackComponent`
+
+A melee attacker: hits a target in `attack_range` through the shared rules and emits `applied_damage`.
+
+Extends `AttackComponent`. Source: `addons/cohors/features/combat/melee_attack_component.gd`.
+
+- **Signals:** `applied_damage`
+
+- **Methods:** `attack(target) -> int`
+
+### `ProductionComponent`
+
+One building's production queue. `request(scene, seconds, cost)` queues; it emits `production_queued`, `production_started`, `production_progress`, `production_completed`, and `production_cancelled`, and E-06 events on a channel.
+
+Extends `BaseComponent`. Contracts and events: C-18, E-06. Source: `addons/cohors/features/construction/production_component.gd`.
+
+- **Exports:** `max_queue_size`, `default_production_time`, `cancel_refund_fraction`, `channel`
+
+- **Signals:** `production_queued`, `production_started`, `production_progress`, `production_completed`, `production_cancelled`
+
+- **Methods:** `request(scene, duration, cost) -> bool`, `cancel(index) -> int`, `advance(seconds) -> int`, `follow_simulation(driver) -> void`, `unfollow_simulation() -> void`, `is_full() -> bool`, `is_empty() -> bool`, `is_producing() -> bool`, `get_count() -> int`, `get_progress() -> float`, `get_scene(index) -> PackedScene`
+
+### `ProjectileAdapter2D`
+
+Follows one projectile in 2D; height lifts the visual up the screen. Visual only.
+
+Extends `PresentationAdapter2D`. Source: `addons/cohors/features/combat/presentation/2d/projectile_adapter_2d.gd`.
+
+- **Methods:** `factory(visual_scene) -> Callable`
+
+### `ProjectileAdapter3D`
+
+Follows one projectile in 3D, height and yaw included. Visual only.
+
+Extends `PresentationAdapter3D`. Source: `addons/cohors/features/combat/presentation/3d/projectile_adapter_3d.gd`.
+
+- **Methods:** `factory(visual_scene) -> Callable`
+
+### `ProjectileAttackComponent`
+
+A ranged attacker: validates the target and cooldown through the shared rules, then spawns a projectile. Emits `projectile_launched`.
+
+Extends `AttackComponent`. Source: `addons/cohors/features/combat/projectile_attack_component.gd`.
+
+- **Exports:** `projectile`
+
+- **Signals:** `projectile_launched`
+
+- **Methods:** `launch(simulation, target_id, target) -> bool`
+
+### `ProjectileData`
+
+A Resource that defines a projectile: motion (instant, travelling, or arcing), speed, hit radius, lifetime, damage, and arc height. It holds no scene.
+
+Extends `Resource`. Contracts and events: C-16. Source: `addons/cohors/features/combat/projectile_data.gd`.
+
+- **Exports:** `motion`, `speed`, `hit_radius`, `lifetime`, `damage`, `arc_height`
+
+- **Methods:** `spawn(simulation, source, target, start) -> int`
+
+### `ProjectilePresenter`
+
+Shows projectile simulation state: binds one visual per projectile ID and re-emits end-of-flight effects.
+
+Extends `RefCounted`. Source: `addons/cohors/features/combat/presentation/projectile_presenter.gd`.
+
+- **Signals:** `effect`
+
+- **Methods:** `sync(alpha) -> void`, `flush_effects() -> int`, `emit_effect(event) -> void`, `release() -> void`
+
+### `ProjectileSnapshot`
+
+A `PresentationSnapshot` over the projectile simulation's states, so visuals follow projectiles by ID.
+
+Extends `PresentationSnapshot`. Source: `addons/cohors/features/combat/presentation/projectile_snapshot.gd`.
+
+- **Methods:** `load_states(states) -> void`, `has_entity(id) -> bool`, `entity_ids() -> PackedInt64Array`, `position_of(id) -> Vector3`, `previous_position_of(id) -> Vector3`, `facing_of(id) -> float`
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+
+#### `AbilityDefinition`
+
+A Resource that holds an ability's data (target rule, range, cooldown, cost) authored in the editor, without logic.
+Source: `addons/cohors/dotnet/Gameplay/Ability.cs`. Contracts and events: C-19.
+
+#### `AttackBridge`
+
+The GDScript-facing handle on the attack rules for simulation or Node entities.
+Source: `addons/cohors/dotnet/Combat/AttackBridge.cs`.
+
+#### `DamageModelBridge`
+
+The GDScript-facing handle on one damage model.
+Source: `addons/cohors/dotnet/Combat/DamageModelBridge.cs`.
+
+#### `EconomyModule`
+
+The Godot face of the resource economy: `add_node`, `collect`, `create_stock`, `deposit`, `withdraw`, `collect_into`, and the `resource_collected` and `resource_depleted` signals.
+Source: `addons/cohors/dotnet/Economy/EconomyModule.cs`. Contracts and events: C-17, E-05.
+
+- **Signals:** `resource_collected`, `resource_depleted`
+
+- **Methods:** `add_node(id, type, amount)`, `remove_node(id)`, `has_node(id)`, `remaining(id)`, `type_of(id)`, `is_depleted(id)`, `collect(node, requested, collector)`, `deplete(node, collector)`, `create_stock(capacity)`, `stock_amount(stock, type)`, `deposit(stock, type, amount)`, `withdraw(stock, type, amount)`, `collect_into(node, stock, requested, collector)`
+
+#### `ProductionModel`
+
+The GDScript-facing handle on one production queue, with `queued`, `started`, `progress`, and `completed` signals.
+Source: `addons/cohors/dotnet/Production/ProductionModel.cs`. Contracts and events: C-18, E-06.
+
+- **Signals:** `Queued`, `Started`, `Progress`, `Completed`
+
+- **Methods:** `configure(producer, max_queue_size, cancel_refund_fraction)`, `enqueue(handle, kind, duration_seconds, cost)`, `advance(seconds)`, `cancel(index)`, `clear()`, `get_count()`, `get_max_size()`, `is_full()`, `is_empty()`, `is_producing()`, `get_progress()`, `get_handle(index)`
+
+#### `ProjectileSimulationBridge`
+
+The GDScript-facing handle on the projectile simulation: spawn projectiles and read their states.
+Source: `addons/cohors/dotnet/Combat/ProjectileSimulationBridge.cs`.
+
+### C# types
+
+Plain C# types for gameplay code in the `RTSFramework` assembly.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `Ability` | class | The default `IAbility`: checks cooldown, target, liveness, team rule, and range, then runs the effect once. |  |
+| `AbilityContext` | record struct | What an effect receives when an ability fires. |  |
+| `AbilityFailed` | record struct | An ability was refused; carries the caster, target, ability id, and the failure reason. |  |
+| `AbilityFailure` | enum | Why an ability was refused: on cooldown, target missing or dead, invalid target team, or out of range. | E-03 |
+| `AbilityLibrary` | class | Maps AbilityDefinition.EffectId to the game's effect hook. |  |
+| `AbilityTargetRule` | enum | Who an ability may target, relative to the caster's team. |  |
+| `AbilityUsed` | record struct | An ability fired; carries the caster, target, and ability id. |  |
+| `AttackCompleted` | record struct | An attack finished and its damage went through the damage model (which emits E-04 itself). | E-04 |
+| `AttackFailed` | record struct | E-03 OrderFailed for an attack: Reason is AttackRules.Reason. | E-03 |
+| `AttackFailure` | enum | Why an attack was refused: no target, target missing or dead, friendly target, out of range, height out of range, or on cooldown. Each has an E-03 reason string. | C-16, E-03 |
+| `AttackModel` | class | The cooldown of one attacker. |  |
+| `AttackProfile` | record struct | Tunable numbers of one attacker. |  |
+| `AttackRules` | class | The pure attack checks, shared by the simulation path (AttackSystem) and the Node path (AttackBridge). | C-16 |
+| `AttackStarted` | record struct | An attack passed validation and started. |  |
+| `AttackSystem` | class | The attack path for simulation entities: validate the shared AttackTarget, apply the profile's damage through DamageSystem (, which emits E-04 DamageApplied and EntityDestroyed), start the cooldown, and buffer attack events in call order for the host to drain. | C-16, E-04 |
+| `AttackTarget` | class | A shared target handle for attackers: an entity or a fixed point, with `has_target()`. | C-16 |
+| `AttackerState` | record struct | An attacker's position on the ground plane (2D: x,y; 3D: x,z), its height (3D y; 0 in 2D) and team. |  |
+| `CancelResult` | record struct | The outcome of cancelling a production item, with the refund amount the policy allows. |  |
+| `DamageApplied` | record struct | E-04 DamageApplied: emitted once per application that removed health. | E-04 |
+| `DamageBoltEffect` | class | The minimal example effect: removes AbilityDefinition.Amount health from the target through DamageSystem, so it emits the usual E-04 events. | C-16, E-04 |
+| `DamageModel` | class | The damage model: maximum health, current health, damage, overkill, death and repair in one place. | C-16 |
+| `DamageResult` | record struct | What one DamageModel.Apply call did. | C-16 |
+| `DamageSystem` | class | How damage reaches a simulation entity: simulation code calls Apply with the target EntityId; the system looks up that entity's DamageModel and appends E-04 events to a buffer the host drains after the tick (and forwards to the event channel). | E-04 |
+| `EnqueueStatus` | enum | The outcome of queueing a production item: accepted, full, or invalid item. |  |
+| `EntityDestroyed` | record struct | E-04 EntityDestroyed: emitted once, by the application that took health to zero. | E-04 |
+| `IAbility` | interface | An ability bound to one caster slot: definition, cooldown, target rule and effect hook. | C-19 |
+| `IAbilityEffect` | interface | The extension point for game-specific abilities: implement it with public contracts only (damage, economy, commands) and register it by id with AbilityLibrary. |  |
+| `IProjectileDamageSink` | interface | Where a hit goes: the damage model. | C-16 |
+| `IProjectileTargetView` | interface | Reads where a projectile's target is. |  |
+| `ISquad` | interface | A squad: a grouping layer over entity IDs. | C-19 |
+| `ISquadOrderSink` | interface | Where a squad delivers one member's share of an order (the command layer, C-06, or a test double). | C-06 |
+| `ITargetSource` | interface | Where the attack rules read target position, team and liveness (the simulation, or a Node-side adapter). |  |
+| `ProductionEvent` | record struct | One E-06 production event: kind, handle, queue index, and progress from 0 to 1. | E-06 |
+| `ProductionEventKind` | enum | E-06 event kinds, in the order one tick can raise them. | E-06 |
+| `ProductionItem` | record struct | What a production queue holds: a caller-owned handle, a kind, a duration in seconds, and a cost. | C-18 |
+| `ProductionPolicy` | record | Queue rules as data: maximum queue size and the cancel refund fraction (0 by default). | C-17, C-18 |
+| `ProductionQueue` | class | One producer's queue: ordered items, one in progress at a time, progress that only grows and stops at 1. | C-18 |
+| `ProductionSystem` | class | Production for simulation entities: one ProductionQueue per producer EntityId, all advanced by Step once per simulation tick. | C-18 |
+| `ProjectileEvent` | record struct | An effect for presentation: a projectile ended at Position (hit, timeout or lost). |  |
+| `ProjectileMotion` | enum | How a projectile travels: instant (resolves on its first step), travelling (homes on the target), or arcing (travelling with a parabolic height). |  |
+| `ProjectileOutcome` | enum | How a projectile ended: hit, timed out, or lost its target. |  |
+| `ProjectileSimulation` | class | The projectile simulation: spawn, travel, hit test, timeout and resolution through the damage sink. | C-16 |
+| `ProjectileSpec` | record struct | The data that defines a projectile. | C-16 |
+| `ProjectileState` | record struct | One live projectile as presentation reads it: this tick and the previous one, for interpolation. |  |
+| `ResourceCollected` | record struct | E-05: a collector took Amount from a node. | E-05 |
+| `ResourceDepleted` | record struct | E-05: a resource node reached zero. Raised exactly once per node. | E-05 |
+| `ResourceEconomy` | class | the authoritative amounts of resource nodes, keyed by EntityId. | C-17 |
+| `ResourceStock` | class | A stockpile or player wallet: amounts per resource type behind an optional capacity. | C-17 |
+| `Squad` | class | The default `ISquad`: members keep join order, so the leader after a death is the earliest remaining member. |  |
+| `SquadLeaderChanged` | record struct | The squad's leader changed; the leader is invalid when the squad has none. |  |
+| `SquadMemberAdded` | record struct | An entity joined a squad. |  |
+| `SquadMemberRemoved` | record struct | An entity left a squad. |  |
+| `SquadOrderIssued` | record struct | An order fanned out to Recipients live members. |  |
+| `TargetState` | record struct | What a target looks like to the attack rules, read fresh on every check. |  |

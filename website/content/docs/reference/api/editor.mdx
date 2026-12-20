@@ -1,0 +1,102 @@
+---
+title: Editor, debug, and plugin
+description: Editor modules and validation, the debug dock, the navigation overlays, and the plugin registration table.
+---
+
+Editor tooling (C-21): module registration, inspector warnings, the headless validation command, the debug dock, and the navigation grid overlays (C-20 benchmarks live under [Performance budgets](../performance-budgets)).
+
+## GDScript types
+
+### `CohorsValidation`
+
+The one validation path the editor inspector, the module graph, and the headless `validate_project.gd` command share, so a problem reads the same everywhere.
+
+Extends `RefCounted`. Source: `addons/cohors/editor/cohors_validation.gd`.
+
+- **Methods:** `validate_resource(resource) -> Array[Dictionary]`, `validate_module_specs(specs) -> Array[Dictionary]`, `has_errors(results) -> bool`, `format(result) -> String`, `messages(results) -> PackedStringArray`, `find_resource_paths(root) -> PackedStringArray`, `validate_paths(paths, extra_specs) -> Array[Dictionary]`, `is_supported(resource) -> bool`
+
+### `DebugDock`
+
+The editor debug dock: a read-only view of navigation, movement, vision, simulation, snapshot, and entity state, overlay toggles, and a rolling frame and tick graph.
+
+Extends `VBoxContainer`. Source: `addons/cohors/editor/debug_dock.gd`.
+
+- **Exports:** `refresh_interval`
+
+- **Methods:** `refresh() -> void`, `panel_text(id) -> String`
+
+### `DebugDockModel`
+
+The data behind the debug dock: rolling samples with p50 and p95, the scale's budget, and one panel per inspected system.
+
+Extends `RefCounted`. Source: `addons/cohors/debug/debug_dock_model.gd`.
+
+- **Methods:** `budget_for(units) -> Dictionary`, `record(frame_time_ms, tick, tick_time_ms) -> void`, `clear() -> void`, `stats(series, units) -> Dictionary`, `find_node(root, predicate) -> Node`, `find_nodes(root, predicate) -> Array[Node]`, `discover(root) -> Dictionary`, `unit_count(sources) -> int`, `collect(sources) -> Dictionary`, `set_overlays_enabled(sources, enabled) -> int`
+
+### `DebugGraph`
+
+The rolling frame and tick graph control of the debug dock.
+
+Extends `Control`. Source: `addons/cohors/editor/debug_graph.gd`.
+
+- **Methods:** `set_series(frame_samples, tick_samples, budget) -> void`
+
+### `EditorModule`
+
+One optional editor feature (C-21). Subclass it, override the enter, exit, and name methods, and list the script in `editor_modules.gd`.
+
+Extends `RefCounted`. Contracts and events: C-21. Source: `addons/cohors/editor/editor_module.gd`.
+
+- **Methods:** `id() -> StringName`, `enter(_plugin) -> void`, `exit(_plugin) -> void`
+
+### `EditorModuleRegistry`
+
+Enters and exits `EditorModule`s for the plugin; entering twice does nothing, and exit undoes exactly what was entered.
+
+Extends `RefCounted`. Contracts and events: C-21. Source: `addons/cohors/editor/editor_module_registry.gd`.
+
+- **Methods:** `enter_all(scripts, plugin) -> PackedStringArray`, `enter_modules(modules, plugin) -> PackedStringArray`, `exit_all(plugin) -> void`, `is_entered(module_id) -> bool`, `entered_ids() -> Array[StringName]`, `is_enabled(module_id) -> bool`, `duplicate_ids(scripts) -> PackedStringArray`
+
+### `ModuleGraphModel`
+
+The read-only module graph: each module's inputs, outputs, dependencies, and backends, plus validation problems.
+
+Extends `RefCounted`. Source: `addons/cohors/editor/module_graph_model.gd`.
+
+- **Methods:** `rows(specs) -> Array[Dictionary]`, `to_text(specs, with_problems) -> String`
+
+### `NavigationGridOverlay2D`
+
+A 2D debug overlay: cell bounds, blocked cells, cost shading, chunk borders, flow arrows, a path, and hovered-cell details.
+
+Extends `Node2D`. Source: `addons/cohors/debug/navigation_grid_overlay_2d.gd`.
+
+- **Exports:** `grid`, `runtime_path`, `backend_path`, `enabled_in_editor`, `enabled_at_runtime`, `max_cells`, `show_cell_bounds`, `show_blocked`, `show_costs`, `show_chunks`, `show_flow`, `show_path`, `show_hover`, `flow_goal`, `path_from`, `path_to`, `track_mouse`, `hover_point`
+
+- **Methods:** `is_active() -> bool`, `refresh() -> void`
+
+### `NavigationGridOverlay3D`
+
+A 3D debug overlay with the same layers as the 2D one, drawn on the `(x, z)` grid plane.
+
+Extends `Node3D`. Source: `addons/cohors/debug/navigation_grid_overlay_3d.gd`.
+
+- **Exports:** `grid`, `runtime_path`, `backend_path`, `enabled_in_editor`, `enabled_at_runtime`, `max_cells`, `height`, `show_cell_bounds`, `show_blocked`, `show_costs`, `show_chunks`, `show_flow`, `show_path`, `show_hover`, `flow_goal`, `path_from`, `path_to`, `track_mouse`, `hover_point`
+
+- **Methods:** `is_active() -> bool`, `refresh() -> void`, `redraw() -> void`
+
+### `NavigationGridOverlayModel`
+
+What the navigation overlays draw, independent of 2D or 3D.
+
+Extends `RefCounted`. Source: `addons/cohors/debug/navigation_grid_overlay_model.gd`.
+
+- **Methods:** `has_grid() -> bool`, `size() -> Vector2i`, `cell_size() -> float`, `origin() -> Vector2`, `chunk_size() -> int`, `cell_rect(cell) -> Rect2`, `cell_at(point) -> Vector2i`, `in_bounds(cell) -> bool`, `visible_rect(focus, budget) -> Rect2i`, `is_blocked(cell) -> bool`, `cost_at(cell) -> int`, `chunk_of(cell) -> Vector2i`, `chunk_revision(chunk) -> int`, `flow_directions(goal, cells, dimension) -> PackedVector2Array`, `path(from, to, dimension) -> PackedVector2Array`, `hover_info(point, flow_goal, dimension) -> Dictionary`, `format_info(info) -> String`
+
+### `ResourceWarningsPanel`
+
+The warnings the inspector shows above a supported Resource.
+
+Extends `RefCounted`. Source: `addons/cohors/editor/modules/resource_warnings_panel.gd`.
+
+- **Methods:** `build(resource) -> Control`

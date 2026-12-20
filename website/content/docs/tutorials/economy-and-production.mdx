@@ -1,0 +1,202 @@
+---
+title: Economy and production
+description: Harvest a resource node into a stockpile, pay for a unit, and produce it from a building queue, in 2D or 3D.
+---
+
+Two modules cooperate here, and neither knows about the other:
+
+- **Economy (C-17).** A *resource node* is world state: an entity with a type and an amount that depletes.
+  A *stock* is what an owner holds, per type. `EconomyModule` holds both; `CollectableComponent` is the
+  node-side handle for a resource node. It emits `ResourceCollected` and `ResourceDepleted` (E-05).
+- **Production (C-18).** A `ProductionComponent` is one building's queue. It advances in time, and emits
+  `ProductionQueued`, `ProductionStarted`, `ProductionProgress`, and `ProductionCompleted` (E-06). It
+  never spawns anything: **your game listens for completion and decides what to instantiate.** Cost is
+  your call too: you withdraw from the stock when you queue, and deposit a refund when a cancel reports one.
+
+Both components need an owner with an `entity_id` and a `team`. A `BaseEntity` has them; for any other
+node (this tutorial uses two tiny host classes, one per dimension) declare the two properties and set
+`entity_id` **before** the host enters the tree.
+
+Save as `res://tutorial/economy.gd` and attach it to a plain `Node` scene root. It is independent of
+the earlier scripts, so it runs from any point; it extends `world.gd` for the camera.
+
+```gdscript title="economy.gd"
+extends "res://tutorial/world.gd"
+## A gold mine, a worker that harvests it, a building that produces a unit for gold.
+
+const START_GOLD := 120
+const UNIT_COST := 40
+const UNIT_SECONDS := 2.0
+const HARVEST_AMOUNT := 10
+const HARVEST_EVERY := 0.5
+
+signal unit_produced(unit: Node)
+
+var economy: RefCounted
+var stock := -1
+var mine: CollectableComponent
+var building: Node
+var production: ProductionComponent
+var units: Array[Node] = []
+var economy_channel := EventChannel.new()
+var production_channel := EventChannel.new()
+## Event names in the order the channels delivered them.
+var economy_log: Array[StringName] = []
+var production_log: Array[StringName] = []
+
+var _worker := EntityId.pack(900, 1)
+var _next_entity := 100
+var _harvest_timer := 0.0
+
+
+func _ready() -> void:
+	super()
+	economy = load("res://addons/cohors/dotnet/Economy/EconomyModule.cs").new()
+	stock = economy.create_stock(-1)  # -1: no capacity limit
+	economy_channel.domain = &"economy"
+	production_channel.domain = &"production"
+	economy_channel.warn_without_listeners = false
+	production_channel.warn_without_listeners = false
+	economy_channel.subscribe(func(event: GameEvent) -> void: economy_log.append(event.name))
+	production_channel.subscribe(func(event: GameEvent) -> void: production_log.append(event.name))
+	_make_mine(Vector2(25, 15))
+
+
+func _physics_process(delta: float) -> void:
+	if mine.is_depleted:
+		return
+	_harvest_timer += delta
+	while _harvest_timer >= HARVEST_EVERY:
+		_harvest_timer -= HARVEST_EVERY
+		harvest()
+
+
+## One worker trip: takes up to HARVEST_AMOUNT gold from the mine into the stock. Returns the amount.
+func harvest() -> int:
+	return mine.collect_into(stock, HARVEST_AMOUNT, _worker)
+
+
+func gold() -> int:
+	return economy.stock_amount(stock, "gold")
+
+
+## Builds the building. False when there already is one.
+func place_building(ground_position: Vector2) -> bool:
+	if building != null:
+		return false
+	building = _make_host(ground_position)
+	production = ProductionComponent.new()
+	production.max_queue_size = 3
+	production.cancel_refund_fraction = 1.0
+	production.channel = production_channel
+	building.add_child(production)
+	production.owner = building
+	production.production_completed.connect(_on_produced)
+	add_child(building)  # after the owner is set, so the queue reads the building's EntityId
+	return true
+
+
+## Pays for one unit and queues it. False when there is no building, the queue is full, or gold is short.
+func queue_unit() -> bool:
+	if production == null or production.is_full() or gold() < UNIT_COST:
+		return false
+	economy.withdraw(stock, "gold", UNIT_COST)
+	if not production.request(_unit_scene(), UNIT_SECONDS, UNIT_COST):
+		economy.deposit(stock, "gold", UNIT_COST)
+		return false
+	return true
+
+
+## Cancels the unit in progress and puts the refund the queue reports back in the stock.
+func cancel_unit() -> int:
+	var refund := production.cancel(0)
+	if refund > 0:
+		economy.deposit(stock, "gold", refund)
+	return refund
+
+
+func _make_mine(ground_position: Vector2) -> void:
+	var host := _make_host(ground_position)
+	mine = CollectableComponent.new()
+	mine.resource_type = "gold"
+	mine.resource_amount = START_GOLD
+	mine.channel = economy_channel
+	host.add_child(mine)
+	mine.owner = host
+	add_child(host)
+	mine.use_economy(economy)  # share this economy, so collect_into can fill the stock
+
+
+func _make_host(ground_position: Vector2) -> Node:
+	var host: Node
+	if dimension == SpatialDimension.DIM_2D:
+		host = HostNode2D.new()
+	else:
+		host = HostNode3D.new()
+	host.position = to_world(ground_position)
+	_next_entity += 1
+	host.entity_id = EntityId.pack(_next_entity, 1)
+	return host
+
+
+## The scene the queue produces: a bare node here. Use your own unit scene in a real game.
+func _unit_scene() -> PackedScene:
+	var root: Node
+	if dimension == SpatialDimension.DIM_2D:
+		root = Node2D.new()
+	else:
+		root = Node3D.new()
+	root.name = "Footman"
+	var scene := PackedScene.new()
+	scene.pack(root)
+	root.free()
+	return scene
+
+
+func _on_produced(scene: PackedScene) -> void:
+	var unit := scene.instantiate()
+	add_child(unit)
+	units.append(unit)
+	unit_produced.emit(unit)
+
+
+class HostNode2D extends Node2D:
+	var entity_id: int = EntityId.INVALID
+	var team := 0
+
+
+class HostNode3D extends Node3D:
+	var entity_id: int = EntityId.INVALID
+	var team := 0
+```
+
+## Try it
+
+Run the scene: the worker harvests ten gold every half second. From code or a key handler:
+
+```gdscript
+place_building(Vector2(10, 15))
+queue_unit()            # false until the stock holds 40 gold
+```
+
+Once gold reaches 40, `queue_unit()` pays and queues a footman; two seconds later `unit_produced` fires
+and a node appears. `economy_log` shows `resource_collected` events and finally `resource_depleted` when
+the mine is empty; `production_log` shows `production_queued`, `production_started`,
+`production_progress`, and `production_completed`.
+
+## Rules to rely on
+
+- A collection returns what was actually taken: never more than requested, remaining, or what the stock
+  accepts, and the node only loses what the stock took. `ResourceDepleted` fires once.
+- Queue progress advances by the time you give it. `ProductionComponent` follows `_physics_process`
+  by default; call `follow_simulation(driver)` to advance one fixed step per simulation tick, or call
+  `advance(seconds)` yourself for deterministic tests.
+- A full queue rejects the new item and leaves the queue unchanged.
+- Cancelling refunds `floor(cost * cancel_refund_fraction)`; the default fraction is 0, so refunds are
+  opt-in.
+
+## Not included
+
+Placing a building by player input, construction sites, worker AI, and drop-off paths are game logic. The
+[genre demos](https://github.com/rluders/cohors/blob/main/docs/tutorials/genre-demos.md) show a scripted
+version of this loop in 2D and 3D, and a squad skirmish that uses the combat modules.

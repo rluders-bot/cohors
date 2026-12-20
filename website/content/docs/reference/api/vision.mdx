@@ -1,0 +1,84 @@
+---
+title: Vision
+description: VisionGrid and the vision backends, VisionManager, FogOfWarManager, and Minimap.
+---
+
+Grid visibility per team (C-15) and its batched events (E-07). See [Vision](../../systems/vision) and the [vision tutorial](../../tutorials/vision).
+
+## GDScript types
+
+### `FogOfWarManager`
+
+Shows the fog on a mesh: a never-clearing shroud layer and a visible layer, blurred, from the manager's state.
+
+Extends `MeshInstance3D`. Source: `addons/cohors/features/vision/fog_of_war.gd`.
+
+- **Exports:** `vision_manager`, `texture_units_per_world_unit`, `fog_color`, `outer_margin_for_fade_out`, `debug_texture_view`, `debug_texture_view_size`
+
+### `Minimap`
+
+A minimap: the fog plus one marker per entity the observing team can see, drawn in one canvas pass.
+
+Extends `TextureRect`. Contracts and events: C-01, C-15, E-02. Source: `addons/cohors/features/vision/minimap.gd`.
+
+- **Exports:** `vision_manager`, `selection_manager`, `resolution`, `marker_size`, `selection_color`, `team_colors`
+
+- **Methods:** `refresh() -> void`, `world_to_minimap(plane_position) -> Vector2`, `get_marker_count() -> int`, `get_marker_ids() -> PackedInt64Array`, `get_marker_color(id) -> Color`, `is_marker_selected(id) -> bool`
+
+### `UnitVisionData`
+
+The per-unit vision record of the legacy path. Only used when `VisionManager.legacy_vision` is on.
+
+Extends `Resource`. Source: `addons/cohors/features/vision/unit_vision_data.gd`.
+
+- **Methods:** `create(unit , fow_circle , shroud_circle , shape_3d) -> UnitVisionData`, `sync_position(texture_units_per_world_unit) -> void`, `should_emit_sync_position_helper(should_emit , preview, current) -> bool`
+
+### `VisionManager`
+
+Drives fog and visibility for the entities of a registry from a `VisionGrid`, paints the fog layers, hides enemy nodes, and emits the E-07 batches as signals and channel events.
+
+Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/features/vision/vision_manager.gd`.
+
+- **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `legacy_vision`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`, `editor_only_circle_color`, `editor_only_circle_radius`, `editor_only_circle_position`
+
+- **Signals:** `vision_changed`, `entity_revealed`, `entity_hidden`
+
+- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_vision_data() -> Dictionary`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `step_backend() -> void`
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+
+#### `VisionBenchmark`
+
+The GDScript handle for the vision benchmark scenario. Tooling only.
+Source: `addons/cohors/dotnet/Vision/VisionBenchmark.cs`.
+
+- **Methods:** `populate(viewers, size, radius, seed, implementation)`, `step()`, `get_implementation()`, `get_memory_bytes()`, `visible_digest(team)`, `get_stats()`
+
+#### `VisionGrid`
+
+The GDScript facade over a vision backend: configure a grid, set blockers, update viewers and targets as packed arrays, and `compute(tick)` the batched E-07 changes.
+Source: `addons/cohors/dotnet/Vision/VisionGrid.cs`. Contracts and events: C-15, E-07.
+
+- **Methods:** `configure(width, height, cell_size, origin, teams)`, `set_blocked(cells, blocked)`, `update_viewers(ids, teams, positions, radii)`, `remove_viewers(ids)`, `update_targets(ids, positions)`, `remove_targets(ids)`, `compute(tick)`, `is_visible(team, cell)`, `is_explored(team, cell)`, `is_entity_visible(team, id)`, `get_state_bytes(team)`, `get_layer_pixels(team, min_state, color)`
+
+### C# types
+
+Plain C# types for gameplay code in the `RTSFramework` assembly.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `EntityHidden` | record | E-07 EntityHidden: tracked entities that left a team's sight (ascending packed ID). | E-07 |
+| `EntityRevealed` | record | E-07 EntityRevealed: tracked entities that entered a team's sight (ascending packed ID). | E-07 |
+| `GridVisionBackend` | class | The C# interim IVisionBackend: per-viewer Bresenham line of sight over a bitmap of blockers. |  |
+| `IVisionBackend` | interface | batched grid visibility per team. | C-08, C-15 |
+| `NativeVisionBackend` | class | IVisionBackend over the native CohorsVision: the C++ port of GridVisionBackend, with the same visible cells, explored cells and events for the same calls. | C-15 |
+| `VisionBackends` | class | The switch between the C# and C++ vision backends. |  |
+| `VisionBatch` | record | Everything one IVisionBackend.Compute changed: at most one event of each kind per team, never one per cell or per viewer. |  |
+| `VisionChanged` | record | E-07 VisionChanged: the cells one team gained or lost sight of in a tick (cell index = y * width + x). | E-07 |
+| `VisionImplementation` | enum | Which IVisionBackend VisionBackends.Create returns. |  |
+| `VisionTarget` | record struct | An entity whose visibility is tracked: it is revealed to a team when its cell is visible to it. |  |
+| `VisionViewer` | record struct | A unit that sees: position on the grid plane, sight radius, team, and an optional facing cone. | C-15 |

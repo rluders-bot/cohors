@@ -1,0 +1,44 @@
+---
+title: Tutorials
+description: Build a small 2D or 3D prototype with Cohors, one runnable step at a time.
+---
+
+These tutorials take you from an empty Godot project to a prototype with units, selection, orders,
+navigation, vision, and a small economy. Every step has a 2D and a 3D path that share one script: a
+single `dimension` property is the only difference.
+
+| Step | You build | Modules |
+|---|---|---|
+| [Install the addon](./install) | a project that loads Cohors | plugin, C# assembly |
+| [Your first scene](./first-scene) | an empty 2D or 3D world | `EntityRegistry`, spatial adapters (C-02, C-03) |
+| [Add a unit](./units) | a unit that walks on a grid | `UnitEntity`, `UnitEntity2D`, `MovementSystem` (C-07, C-09) |
+| [Select and order](./select-and-order) | click or drag to select, right-click to move | `SelectionManager`, `CommandManager` (C-04, C-06; E-02, E-03) |
+| [Configure navigation](./navigation) | walls, costs, and a debug overlay | `NavigationProfile`, `NavigationGridResource`, overlays (C-07, C-08) |
+| [Configure vision](./vision) | fog of war per team | `VisionGrid` (C-15; E-07) |
+| [Economy and production](./economy-and-production) | harvest gold, queue a unit | `CollectableComponent`, `EconomyModule`, `ProductionComponent` (C-17, C-18; E-05, E-06) |
+
+Each page extends the script of the page before it with `extends "res://tutorial/<file>.gd"`, so keep
+every script in a `res://tutorial/` folder, named exactly as the code block's title.
+
+<Callout title="Tested against main">
+  The code blocks are extracted and run headless by `tests/gdscript/test_tutorials.gd`, in 2D and 3D, so
+  a tutorial that stops working fails CI. They are written for the behaviour on `main`; there is no
+  release yet (see the [changelog](../../changelog)).
+</Callout>
+
+## Known gaps
+
+Things the tutorials work around by hand, because the framework has no public extension point yet. They
+are tracked in [issue #211](https://github.com/rluders/cohors/issues/211):
+
+- Squads, abilities, and the ability library (C-19) are C# only; there is no GDScript surface.
+- `DamageableComponent` and `AttackComponent` need a 3D `BaseEntity` owner, so 2D entities cannot use
+  them. The [genre demos](https://github.com/rluders/cohors/blob/main/docs/tutorials/genre-demos.md)
+  drive the C# bridges directly.
+- `ProductionComponent` and `CollectableComponent` read `entity_id` and `team` from their owner, but
+  that minimal "entity" contract for hosts other than `BaseEntity` is not documented elsewhere. The
+  [economy tutorial](./economy-and-production) shows it.
+- The editor plugin registers no node types yet (`plugin_types.gd` is empty), so every tutorial builds
+  nodes from script instead of the Add Node dialog.
+- A plain `UnitEntity` or `UnitEntity2D` does not act on commands by itself: the owner script defines
+  `_on_command_issued`, as the [orders tutorial](./select-and-order) does.

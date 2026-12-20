@@ -160,6 +160,13 @@ comments in public scripts.
 
 **Depends on:** M6-07, M6-08.
 
+**Delivered (M7-03):** `website/content/docs/tutorials/` (install, first scene, units, select and order,
+navigation, vision, economy and production, each in 2D and 3D and run by
+`tests/gdscript/test_tutorials.gd`), `website/content/docs/reference/api/` (every public type,
+`tools/ci/check-docs.py` checks coverage and links), the refreshed contract and event catalogs, and
+`CHANGELOG.md` with the `0.x` policy. M6-08 has no ticket: the M6-07 skirmish demo covers combat and
+squads. Gaps found while writing are in [#211](https://github.com/rluders/cohors/issues/211).
+
 **Size:** M.
 
 **Agent notes:** write from the user's perspective, not the framework's internal history. Do not

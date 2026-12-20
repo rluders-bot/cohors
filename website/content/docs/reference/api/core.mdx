@@ -1,0 +1,197 @@
+---
+title: Core: identity, events, modules, spatial
+description: EntityId, EntityRegistry, EventChannel and GameEvent, ModuleSpec and ModuleRegistry, spatial adapters and picking.
+---
+
+The core types every other module builds on: entity identity (C-01, C-02), the event channel (C-04) and the event catalog (E-01 to E-03, E-10), the module registry (C-05), and the spatial adapters (C-03) that let one script serve 2D and 3D.
+
+See also [Entities and identity](../../architecture/entities-and-identity), [Modules and events](../../architecture/modules-and-events), [2D and 3D](../../architecture/spatial-and-dimensions), and the [event catalog](../events).
+
+## GDScript types
+
+### `BaseComponent`
+
+Base class for entity components, and the typed lookup `BaseComponent.find_on(entity, Type)` that finds the first component of a script type under an entity's `Components` child, in scene order. Works for any entity node, 2D or 3D.
+
+Extends `Node`. Contracts and events: C-22. Source: `addons/cohors/core/base_component.gd`.
+
+- **Methods:** `find_on(entity, type) -> Node`
+
+### `BaseManager`
+
+Base class for managers that live under a world node; it gives subclasses a shared lifecycle.
+
+Extends `Node`. Source: `addons/cohors/core/base_manager.gd`.
+
+### `BuiltinModules`
+
+Descriptions of the modules the framework ships (`ModuleSpec` instances), for registration and validation. Description only: registering them changes no behaviour.
+
+Extends `RefCounted`. Contracts and events: C-05, E-04, E-07. Source: `addons/cohors/core/modules/builtin_modules.gd`.
+
+- **Methods:** `specs() -> Array[ModuleSpec]`
+
+### `EntityId`
+
+An entity's identity as one 64-bit integer: an index plus a generation. Static helpers pack, unpack, validate, and format IDs. `EntityId.INVALID` is the sentinel; a reused index gets a new generation, so a stale ID never resolves.
+
+Extends `RefCounted`. Contracts and events: C-01. Source: `addons/cohors/core/entity_id.gd`.
+
+- **Methods:** `pack(index, generation) -> int`, `index_of(id) -> int`, `generation_of(id) -> int`, `is_valid(id) -> bool`, `next_generation(generation) -> int`, `format(id) -> String`, `to_hex(id) -> String`
+
+### `EntityRegistry`
+
+The identity service of a world: it assigns `EntityId`s to entities as they enter the tree, resolves IDs back to nodes, and emits E-01 events. Put one at the root of a world; entities find it by walking up the tree.
+
+Extends `Node`. Contracts and events: C-01, C-02, E-01. Source: `addons/cohors/core/entity_registry.gd`.
+
+- **Exports:** `events`
+
+- **Methods:** `find_for(node) -> EntityRegistry`, `register(entity) -> int`, `unregister(id) -> bool`, `contains(id) -> bool`, `resolve(id) -> Object`, `id_of(entity) -> int`, `view() -> EntityRegistryView`, `live_count() -> int`, `live_ids() -> Array[int]`
+
+### `EntityRegistryView`
+
+A read-only view of an `EntityRegistry` for code that must not change the world, such as command validators. It exposes lookups and batch prefetch only.
+
+Extends `RefCounted`. Contracts and events: C-02. Source: `addons/cohors/core/entity_registry_view.gd`.
+
+- **Methods:** `has_simulation() -> bool`, `contains(id) -> bool`, `is_simulated(id) -> bool`, `prefetch(ids) -> void`, `simulated_positions(ids) -> Dictionary`, `resolve(id) -> Object`, `id_of(entity) -> int`, `live_ids() -> Array[int]`
+
+### `EventChannel`
+
+A Resource that unrelated nodes emit `GameEvent`s to and listen on, so modules never reference each other. One channel per domain; there is no global bus.
+
+Extends `Resource`. Contracts and events: C-04. Source: `addons/cohors/core/events/event_channel.gd`.
+
+- **Exports:** `domain`, `warn_without_listeners`
+
+- **Signals:** `event_emitted`
+
+- **Methods:** `subscribe(listener) -> bool`, `unsubscribe(listener) -> bool`, `is_subscribed(listener) -> bool`, `subscriber_count() -> int`, `emit(event) -> bool`
+
+### `GameEvent`
+
+The envelope every gameplay event travels in: a name, a subject, an optional other and target entity, and a payload dictionary.
+
+Extends `Resource`. Contracts and events: C-01, C-04. Source: `addons/cohors/core/events/game_event.gd`.
+
+- **Exports:** `name`, `subject`, `other`, `target`, `payload`
+
+- **Methods:** `validate() -> String`
+
+### `GameEvents`
+
+The event name constants (`GameEvents.ORDER_ISSUED`, `GameEvents.SELECTION_CHANGED`, and so on), what each requires, and the domains that group them. Use the constants, never raw strings.
+
+Extends `RefCounted`. Contracts and events: C-04, E-01, E-02, E-03, E-04, E-05, E-06, E-07, E-10. Source: `addons/cohors/core/events/game_events.gd`.
+
+- **Methods:** `all() -> Array[StringName]`, `check_requirements(event) -> String`
+
+### `ModuleRegistry`
+
+Registers `ModuleSpec`s and reports duplicates, missing dependencies, dependency cycles, and invalid backends as `ModuleWarning` events. Declarative: it is not a service locator and never instantiates modules.
+
+Extends `Node`. Contracts and events: C-05, E-10. Source: `addons/cohors/core/modules/module_registry.gd`.
+
+- **Exports:** `specs`, `events`
+
+- **Signals:** `module_registered`, `module_warning`
+
+- **Methods:** `register(spec) -> bool`, `get_spec(module_id) -> ModuleSpec`, `module_ids() -> Array[StringName]`, `set_enabled(module_id, value) -> bool`, `active_ids() -> Array[StringName]`, `validate() -> Array[Dictionary]`, `has_errors(problems) -> bool`
+
+### `ModuleSpec`
+
+A Resource that declares what a module consumes, produces, requires, and which backend it uses.
+
+Extends `Resource`. Contracts and events: C-05. Source: `addons/cohors/core/modules/module_spec.gd`.
+
+- **Exports:** `id`, `display_name`, `description`, `inputs`, `outputs`, `dependencies`, `backends`, `backend`, `enabled`, `config`
+
+### `Picking`
+
+Chooses the picking service for a viewport: a `Camera3D` means 3D, otherwise 2D. `Picking.for_viewport(viewport)` returns a `PickingService2D` or `PickingService3D`.
+
+Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/spatial/picking.gd`.
+
+- **Methods:** `for_viewport(viewport) -> RefCounted`, `missing_methods(service) -> PackedStringArray`
+
+### `PickingProfile`
+
+A Resource with the collision masks input picking uses: `select_mask` for click-selecting units and `command_mask` for the target a command acts on.
+
+Extends `Resource`. Source: `addons/cohors/core/spatial/picking_profile.gd`.
+
+- **Exports:** `select_mask`, `command_mask`
+
+### `PickingService2D`
+
+Input picking for a 2D viewport: converts screen and world points through the canvas transform and picks with a physics point query.
+
+Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/spatial/picking_service_2d.gd`.
+
+- **Methods:** `get_dimension() -> int`, `get_camera() -> Node`, `pick(screen_position, collision_mask) -> Dictionary`, `screen_to_world(screen_position) -> Vector2`, `world_to_screen(world_position) -> Vector2`, `screen_to_world_with(canvas_transform, screen_position) -> Vector2`, `world_to_screen_with(canvas_transform, world_position) -> Vector2`
+
+### `PickingService3D`
+
+Input picking for a 3D viewport: casts the camera ray against physics, and intersects it with the ground plane for `screen_to_world`.
+
+Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/spatial/picking_service_3d.gd`.
+
+- **Methods:** `get_dimension() -> int`, `get_camera() -> Node`, `pick(screen_position, collision_mask) -> Dictionary`, `screen_to_world(screen_position) -> Variant`, `world_to_screen(world_position) -> Vector2`
+
+### `RTSController`
+
+A player's controller: owns the team and points at its `SelectionManager` and `CommandManager`. It follows selection and order events from channels and keeps the current selection and the last order.
+
+Extends `Node`. Contracts and events: E-02, E-03. Source: `addons/cohors/core/rts_controller.gd`.
+
+- **Exports:** `team`, `selection_manager`, `command_manager`, `selection_events`, `order_events`
+
+### `SpatialAdapter2D`
+
+The spatial adapter for a `Node2D` host: the simulation plane is the node's global `(x, y)`, the facing comes from its rotation.
+
+Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/spatial/spatial_adapter_2d.gd`.
+
+- **Methods:** `get_dimension() -> int`, `get_host() -> Node`, `get_sim_position() -> Vector2`, `set_sim_position(position) -> void`, `get_forward() -> Vector2`, `apply_transform(position, forward) -> void`
+
+### `SpatialAdapter3D`
+
+The spatial adapter for a `Node3D` host: the simulation plane is the node's global `(x, z)`; the height belongs to the host and is never changed.
+
+Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/spatial/spatial_adapter_3d.gd`.
+
+- **Methods:** `get_dimension() -> int`, `get_host() -> Node`, `get_sim_position() -> Vector2`, `set_sim_position(position) -> void`, `get_forward() -> Vector2`, `apply_transform(position, forward) -> void`
+
+### `SpatialAdapterContract`
+
+The method set every spatial adapter implements, so simulation code reads and writes an entity's position and facing without knowing whether the host is 2D or 3D.
+
+Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/spatial/spatial_adapter_contract.gd`.
+
+- **Methods:** `missing_methods(adapter) -> PackedStringArray`
+
+### `SpatialDimension`
+
+The dimension constants (`DIM_2D`, `DIM_3D`) that adapters and profiles report.
+
+Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/spatial/spatial_dimension.gd`.
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+
+#### `FrameworkInteropProbe`
+
+A minimal C# node that proves the GDScript to C# interop path works in a project. Used by tests.
+Source: `addons/cohors/dotnet/Core/FrameworkInteropProbe.cs`.
+
+### C# types
+
+Plain C# types for gameplay code in the `RTSFramework` assembly.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `EntityId` | struct | An entity's identity as one 64-bit integer: an index plus a generation. Static helpers pack, unpack, validate, and format IDs. `EntityId.INVALID` is the sentinel; a reused index gets a new generation, so a stale ID never resolves. | C-01 |

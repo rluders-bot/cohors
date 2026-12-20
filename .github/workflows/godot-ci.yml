@@ -57,6 +57,9 @@ jobs:
       - name: Test the release scripts
         run: tools/release/test-release-scripts.sh
 
+      - name: Check documentation coverage and links
+        run: python3 tools/ci/check-docs.py
+
       - name: Import project headless
         run: tools/ci/godot-import.sh godot
 
