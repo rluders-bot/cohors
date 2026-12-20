@@ -74,7 +74,7 @@ overlay draws the blocked cells, the cost shading, and the path from `path_from`
 | `agent_radius`, `agent_height` | Agent size | Used by the navmesh backends and the bake. |
 | `cell_size`, `chunk_size` | Grid resolution | Lengths are world units. The grid in this tutorial uses 1.0. |
 | `diagonal_policy` | Corner rules | The default forbids cutting corners. |
-| `cost_multipliers` | Cost per terrain kind | Used by the bake. |
+| `NavigationRegion2D.travel_cost`, `NavigationRegion3D.travel_cost` | Cost per region | The bake multiplies it by 100. `NavigationProfile.cost_multipliers` is not read by the current baker. |
 | `max_path_points`, `query_budget`, `cache_ttl_seconds` | Limits | Path length, queries per tick, and flow-field reuse. |
 | `MovementProfile` | Speed and steering | `max_speed`, `separation_radius`, and arrival settings, shared by a batch of units. |
 

@@ -15,6 +15,8 @@ Extends `Resource`. Contracts and events: C-06. Source: `addons/cohors/features/
 
 - **Exports:** `type`, `team`, `recipients`, `target_id`, `target_position`, `payload`, `issuer`, `sequence`
 
+- **Methods:** `create(command_type, issuing_team, recipient_ids, target_entity, position) -> Command` (static)
+
 ### `CommandManager`
 
 Builds commands from input or code, queues them per team, validates them, and dispatches each to its recorded recipients through `_on_command_issued`. Emits `OrderIssued` and `OrderFailed` (E-03).
@@ -23,7 +25,7 @@ Extends `BaseManager`. Contracts and events: C-06, C-12, E-03. Source: `addons/c
 
 - **Exports:** `team`, `picking_profile`, `selection_events`, `order_events`, `map_bounds`, `queue_capacity`, `formation`, `simulation`
 
-- **Methods:** `get_selection() -> Array[int]`, `issue_at(screen_position) -> Array[Command]`, `build_command(hit) -> Command`, `enqueue(command) -> bool`, `enqueue_batch(commands) -> bool`, `dispatch() -> void`
+- **Methods:** `get_selection() -> Array[int]`, `issue_at(screen_position) -> Array[Command]`, `build_command(hit) -> Command`, `enqueue(command) -> bool`, `enqueue_batch(commands) -> bool`, `build_formation_commands(recipient_ids, layout, anchor, facing) -> Array[Command]`, `dispatch() -> void`
 
 ### `CommandQueue`
 
@@ -46,6 +48,8 @@ Extends `RefCounted`. Contracts and events: C-06. Source: `addons/cohors/feature
 Plans a group move: assigns entities to the slots of a `FormationLayout` around an anchor and returns one world target per entity. It never moves anything.
 
 Extends `RefCounted`. Contracts and events: C-11. Source: `addons/cohors/features/formation/formation_assignment.gd`.
+
+- **Methods (static):** `assign(layout, ids, world, anchor, facing) -> Dictionary` returns only the targets, EntityId to world target in slot order. `plan(layout, ids, world, anchor, facing) -> Dictionary` returns the full plan: `targets`, `slots` (EntityId to slot index), `skipped` (dead or stale IDs), `unassigned` (units beyond `max_slots`), and the `facing` used. `anchor` is a `Vector2` or `Vector3`; `facing` may be null.
 
 ### `FormationLayout`
 
@@ -85,7 +89,7 @@ Extends `BaseManager`. Contracts and events: C-01, C-02, C-03, C-04, C-12, E-02.
 
 ### Types you use from GDScript
 
-These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
 
 #### `FormationSlotGenerator`
 

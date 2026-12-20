@@ -1,16 +1,27 @@
 extends GdUnitTestSuite
-## M7-03: every `gdscript title="..."` block of website/content/docs/tutorials/*.mdx is extracted to
-## res://tutorial/ and run in 2D and 3D, so a tutorial that stops working fails here.
+## M7-03: every `gdscript title="..."` block of website/content/docs/tutorials/*.mdx is extracted and run
+## in 2D and 3D, so a tutorial that stops working fails here. The tutorials tell readers to save scripts in
+## `res://tutorial/`; this suite writes them to `user://tutorial_test/` instead (the tutorial paths are
+## rewritten), so it never touches a developer's own `res://tutorial/` and never leaves files in the
+## project that a desktop export could pick up.
 
-const TUTORIAL_DIR := "res://tutorial"
+const TUTORIAL_DIR := "user://tutorial_test"
+const PROJECT_DIR := "res://tutorial/"
 const DOCS := "../website/content/docs/tutorials"
 const DIMENSIONS := [[2, "2d"], [3, "3d"]]
 
 var _written: Array[String] = []
 
 
+func _clear_fixtures() -> void:
+	var dir := ProjectSettings.globalize_path(TUTORIAL_DIR)
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))  # only files this suite wrote, in its own folder
+
+
 func before_test() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TUTORIAL_DIR))
+	_clear_fixtures()  # leftovers of an interrupted run
 	var docs_dir := ProjectSettings.globalize_path("res://").path_join(DOCS).simplify_path()
 	var blocks := {}
 	for file in DirAccess.get_files_at(docs_dir):
@@ -23,16 +34,14 @@ func before_test() -> void:
 	for title: String in blocks:
 		var path := TUTORIAL_DIR.path_join(title)
 		var out := FileAccess.open(path, FileAccess.WRITE)
-		out.store_string(blocks[title])
+		out.store_string((blocks[title] as String).replace(PROJECT_DIR, TUTORIAL_DIR + "/"))
 		out.close()
 		_written.append(path)
 
 
 func after_test() -> void:
-	for path in _written:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_clear_fixtures()
 	_written.clear()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(TUTORIAL_DIR))
 
 
 func _boot(script_name: String, dimension: int) -> Node:
@@ -154,3 +163,14 @@ func test_economy_pays_for_and_produces_a_unit(dimension: int, _name: String, te
 	assert_int(world.gold()).is_equal(world.START_GOLD - world.UNIT_COST)  # the first unit was paid and kept
 	assert_bool(world.mine.is_depleted).is_true()
 	assert_int(world.economy_log.count(GameEvents.RESOURCE_DEPLETED)).is_equal(1)
+
+
+func test_a_selection_click_does_not_move_units(dimension: int, _name: String, test_parameters := DIMENSIONS) -> void:
+	var world := await _boot("orders.gd", dimension)
+	var start: Vector2 = world.units[0].spatial.get_sim_position()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	world._unhandled_input(click)
+	await _frames(30)
+	assert_float(world.units[0].spatial.get_sim_position().distance_to(start)).is_less(0.01)

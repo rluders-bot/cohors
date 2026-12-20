@@ -129,8 +129,10 @@ reading the source.
 - Write tutorials for: installing the addon, creating a 2D and a 3D scene, adding a unit, selecting and
   ordering, configuring navigation, configuring vision, and building a small economy or production
   loop.
-- Add `CHANGELOG.md` starting at `0.1.0`, with the `0.x` versioning policy (ADR-023). There are no
-  migration notes: nothing was released before `0.1.0` (ADR-027).
+- Add `CHANGELOG.md` starting at `0.1.0`, with the `0.x` versioning policy (ADR-023).
+- Write the migration notes from the old `components/`, `managers/`, and `states/` paths (issue #119).
+  They are a path map only, not a compatibility layer: nothing was released before `0.1.0`, so no shims
+  or deprecations exist (ADR-027).
 - The per-module pages already exist (rule 9: docs travel with the change); this task fills gaps,
   unifies style, and adds the cross-module tutorials.
 - Update `docs/STRUCTURE.md` and the root README to the final layout.
@@ -158,14 +160,14 @@ comments in public scripts.
 - [ ] No broken links in the touched docs.
 - [ ] The 2D and 3D paths are both covered.
 
-**Depends on:** M6-07, M6-08.
+**Depends on:** M6-07. (M6-08, the combat and squads demo, has no ticket and is not a dependency of issue
+#119; the reference documents its types, and the M6-07 skirmish demo covers combat and squads.)
 
 **Delivered (M7-03):** `website/content/docs/tutorials/` (install, first scene, units, select and order,
 navigation, vision, economy and production, each in 2D and 3D and run by
 `tests/gdscript/test_tutorials.gd`), `website/content/docs/reference/api/` (every public type,
 `tools/ci/check-docs.py` checks coverage and links), the refreshed contract and event catalogs, and
-`CHANGELOG.md` with the `0.x` policy. M6-08 has no ticket: the M6-07 skirmish demo covers combat and
-squads. Gaps found while writing are in [#211](https://github.com/rluders/cohors/issues/211).
+`CHANGELOG.md` with the `0.x` policy, and `website/content/docs/reference/migration.mdx`. Gaps found while writing are in [#211](https://github.com/rluders/cohors/issues/211).
 
 **Size:** M.
 

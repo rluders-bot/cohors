@@ -40,7 +40,7 @@ scripts live now is in the [migration notes](website/content/docs/reference/migr
   [tutorials](website/content/docs/tutorials/index.mdx) for install, a first 2D or 3D scene, units,
   selection and orders, navigation, vision, and economy and production.
   `tests/gdscript/test_tutorials.gd` runs the tutorial code in 2D and 3D, and `tools/ci/check-docs.py`
-  checks that the reference lists every public type and that documentation links resolve.
+  checks that the reference lists every public type and signal, names no type that does not exist, and that documentation links resolve.
 - Release package `cohors-0.1.0.zip` and Windows, Linux, and macOS demo builds.
 - A rolling **development build** (`dev` pre-release, `<version>-dev.<N>`) after every merge to `main`
   that changes the addon or the demos. See [docs/release.md](docs/release.md#two-channels).
@@ -56,8 +56,8 @@ Tracked in [issue #211](https://github.com/rluders/cohors/issues/211):
 
 - Squads, abilities, and the ability library (C-19) are C# only; there is no GDScript surface.
 - `DamageableComponent` and `AttackComponent` need a 3D `BaseEntity` owner, so 2D entities cannot use them.
-- `ProductionComponent` and `CollectableComponent` need `entity_id` and `team` on their owner; there is no
-  documented entity contract for hosts other than `BaseEntity`.
+- `ProductionComponent` needs `entity_id` and `team` on its owner, and `CollectableComponent` needs `team`;
+  there is no documented entity contract for hosts other than `BaseEntity`.
 - The editor plugin registers no node types yet (`plugin_types.gd` is empty).
 
 Release:

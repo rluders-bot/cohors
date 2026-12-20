@@ -77,13 +77,21 @@ The GDScript facade over the C# `SimulationDriver`: it owns one driver, steps th
 
 Extends `Node`. Contracts and events: C-12. Source: `addons/cohors/features/simulation/simulation_facade.gd`.
 
-- **Methods:** `prepare(profile) -> bool`, `create_units(positions) -> PackedInt64Array`, `submit_moves(ids, targets) -> bool`, `submit_stops(ids) -> void`, `step_once() -> void`, `get_snapshot() -> RefCounted`, `get_tick() -> int`, `get_total_dropped_steps() -> int`, `submit_move_orders(ids, offsets, targets) -> bool`, `submit_stop_orders(ids, offsets) -> bool`, `contains(id) -> bool`, `get_position(id) -> Vector2`, `query_rect(rect) -> PackedInt64Array`, `query_circle(center, radius, max_results) -> PackedInt64Array`, `was_last_query_truncated() -> bool`, `get_rejected_commands() -> int`, `filter_live(ids) -> PackedInt64Array`, `get_positions(ids) -> PackedVector2Array`, `prepare_navigation(width_cells, height_cells, cell_size, blocked) -> bool`, `get_stage_milliseconds() -> PackedFloat64Array`, `get_alpha() -> float`, `get_unit_count() -> int`, `get_kernel_backend() -> String`
+- **Methods:** `prepare(profile) -> bool`, `create_units(positions) -> PackedInt64Array`, `submit_moves(ids, targets) -> bool`, `submit_stops(ids) -> void`, `step_once() -> void`, `get_snapshot() -> SimulationSnapshot`, `get_tick() -> int`, `get_total_dropped_steps() -> int`, `submit_move_orders(ids, offsets, targets) -> bool`, `submit_stop_orders(ids, offsets) -> bool`, `contains(id) -> bool`, `get_position(id) -> Vector2`, `query_rect(rect) -> PackedInt64Array`, `query_circle(center, radius, max_results) -> PackedInt64Array`, `was_last_query_truncated() -> bool`, `get_rejected_commands() -> int`, `filter_live(ids) -> PackedInt64Array`, `get_positions(ids) -> PackedVector2Array`, `prepare_navigation(width_cells, height_cells, cell_size, blocked) -> bool`, `get_stage_milliseconds() -> PackedFloat64Array`, `get_alpha() -> float`, `get_unit_count() -> int`, `get_kernel_backend() -> String`
+
+### `SimulationSnapshot`
+
+The read handle of one simulation snapshot: packed copies, one entry per unit in creation order, independent of later steps. `SimulationFacade.get_snapshot()` returns one. (The C# `SimulationSnapshot` struct below is a different, in-process view.)
+
+Extends `RefCounted`. Contracts and events: C-12. Source: `addons/cohors/features/simulation/simulation_snapshot.gd`.
+
+- **Methods:** `from_data(data) -> SimulationSnapshot` (static; reads the `tick`, `ids`, `positions`, `velocities` keys of `SimulationDriver.get_snapshot()`), `get_tick() -> int`, `get_count() -> int`, `get_ids() -> PackedInt64Array`, `get_positions() -> PackedVector2Array`, `get_velocities() -> PackedVector2Array`
 
 ## C# types
 
 ### Types you use from GDScript
 
-These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
 
 #### `EntityStorageBenchmark`
 
@@ -104,14 +112,9 @@ Source: `addons/cohors/dotnet/Presentation/MultiMeshFeed.cs`. Contracts and even
 The node that hosts a `SimulationWorld` and is the only place that knows frame time; it feeds a fixed-step accumulator and runs whole ticks.
 Source: `addons/cohors/dotnet/Simulation/Hosting/SimulationDriver.cs`. Contracts and events: C-12.
 
-- **Methods:** `prepare(profile)`, `prepare_navigation(widthCells, heightCells, cellSize, blocked)`, `get_native_steering()`, `get_native_paths()`, `step_once()`, `get_tick()`, `get_unit_count()`, `get_alpha()`, `get_last_dropped_steps()`, `get_total_dropped_steps()`, `get_rejected_commands()`, `get_stage_milliseconds()`, `create_units(positions)`, `submit_moves(ids, targets)`, `submit_stops(ids)`, `submit_move_orders(ids, offsets, targets)`, `submit_stop_orders(ids, offsets)`, `contains(id)`, `filter_live(ids)`, `get_positions(ids)`, `get_position(id)`, `query_rect(rect)`, `query_circle(center, radius, max)`, `get_last_query_truncated()`, `get_snapshot()`
+- **Signals:** `Stepped(tick: int, stepsRun: int, droppedSteps: int)`, emitted after each frame's batch of fixed steps.
 
-#### `SimulationSnapshotHandle`
-
-The GDScript read handle of one snapshot: packed copies, one entry per unit in creation order.
-Source: `addons/cohors/dotnet/Simulation/Hosting/SimulationDriver.cs`.
-
-- **Methods:** `get_tick()`, `get_count()`, `get_ids()`, `get_positions()`, `get_velocities()`
+- **Methods:** `prepare(profile)`, `prepare_navigation(widthCells, heightCells, cellSize, blocked)`, `get_native_steering()`, `get_native_paths()`, `step_once()`, `get_tick()`, `get_unit_count()`, `get_alpha()`, `get_last_dropped_steps()`, `get_total_dropped_steps()`, `get_rejected_commands()`, `get_stage_milliseconds()`, `create_units(positions)`, `submit_moves(ids, targets)`, `submit_stops(ids)`, `submit_move_orders(ids, offsets, targets)`, `submit_stop_orders(ids, offsets)`, `contains(id)`, `filter_live(ids)`, `get_positions(ids)`, `get_position(id)`, `query_rect(rect)`, `query_circle(center, radius, max)`, `get_last_query_truncated()`, `get_snapshot() -> Dictionary`, `get_step_seconds()`
 
 #### `SimulationTickBenchmark`
 
@@ -140,11 +143,11 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `Enumerator` | struct | The allocation-free enumerator of `LiveEnumerable`. |  |
 | `FixedStepAccumulator` | class | The fixed-tick accumulator. | C-12 |
 | `IPathKernel` | interface | Batch grid search kernel: A*, no corner cutting, results in query order. |  |
-| `ISpatialIndex` | interface | neighbour queries over simulation-plane points keyed by packed EntityId. | C-01, C-10 |
-| `ISteeringKernel` | interface | Batch desired-velocity kernel ( layout, simulation plane). |  |
+| `ISpatialIndex` | interface | Neighbour queries over simulation-plane points keyed by packed EntityId. | C-01, C-10 |
+| `ISteeringKernel` | interface | Batch desired-velocity kernel on the simulation plane: neighbour lists are given as offsets and indices, one row per unit. |  |
 | `LiveEnumerable` | struct | A struct enumerable over the live entity slots of an `EntityStorage`, without allocating. |  |
 | `MultiMeshBatchWriter` | class | Packs one committed snapshot into the raw MultiMesh.buffer layout. | C-14 |
-| `NativeSimulationKernels` | class | Adapters from the Godot-free SimulationWorld to the C++ kernels ( follow-up): the batch steering of and the batch A* of. |  |
+| `NativeSimulationKernels` | class | Adapters from the Godot-free SimulationWorld to the C++ kernels: batch steering and batch A*. The world stays plain C#; when the extension is not loaded the C# code runs. |  |
 | `NativeSpatialIndex` | class | ISpatialIndex over the native CohorsSpatialHash: the C++ port of SpatialHash, with the same IDs, order, and totals for the same calls. | C-10 |
 | `PathStatus` | enum | Where a simulated unit is on its path: none, pending, following, arrived, or blocked. |  |
 | `SimCommand` | record struct | One order for a set of recipient units. | C-12 |
@@ -153,15 +156,15 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `SimStage` | enum | The pipeline stages, in execution order. |  |
 | `SimulationConfig` | record | The configuration of a `SimulationWorld`: tick rate, steering, navigation grid, path budget, seed, spatial cell size, and query cap. | C-06 |
 | `SimulationReplay` | class | Runs a world from a seed, initial units and a command log, collecting a state hash per tick. |  |
-| `SimulationSnapshot` | struct | A temporary read-only view of the world after a step ( replaces it with the double-buffered snapshot). |  |
+| `SimulationSnapshot` | struct | A temporary read-only view of the world after a step. It aliases the world's arrays and is valid only until the next step; entries are in unit creation order. |  |
 | `SimulationWorld` | class | The simulation facade: creates units, accepts batched commands, advances one fixed tick per Step, and exposes a snapshot. | C-07, C-09, C-12 |
 | `SnapshotBenchmark` | class | Simulation-only benchmark: no scene tree and no rendering. |  |
 | `SnapshotBenchmarkResult` | record struct | Result of SnapshotBenchmark.Run. |  |
-| `SnapshotBuffer` | class | two packed (structure-of-arrays) buffers indexed by EntityId.Index. | C-13, E-09 |
+| `SnapshotBuffer` | class | Two packed (structure-of-arrays) buffers indexed by EntityId.Index. | C-13, E-09 |
 | `SnapshotEntity` | record struct | One entity's presentation state (snapshot schema v1). |  |
 | `SnapshotSchema` | class | The snapshot schema version and field layout. Fields are only appended, never reordered. |  |
 | `SnapshotView` | struct | A read-only view of one committed tick. |  |
-| `SpatialBatchResult` | class | Batch query output in compressed rows: the IDs of query i are Ids[Offsets[i].. |  |
+| `SpatialBatchResult` | class | Batch query output in compressed rows: the IDs of query i are `Ids[Offsets[i] .. Offsets[i + 1])`; `Totals[i]` is its match count before the cap. |  |
 | `SpatialHash` | class | Uniform spatial hash: the C# interim ISpatialIndex. | C-10 |
 | `SpatialIndexImplementation` | enum | Which ISpatialIndex backend SpatialHashIndex uses. |  |
 | `StageTimings` | class | Stopwatch ticks spent per stage (see System.Diagnostics.Stopwatch.Frequency). |  |

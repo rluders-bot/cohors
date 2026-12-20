@@ -14,7 +14,8 @@ You can use it at three levels:
 - `VisionManager` runs a `VisionGrid` for the units of an `EntityRegistry` and paints a fog texture
   (`FogOfWarManager`, `Minimap`). It reads each entity's `team`, `sight_range`, and `is_active`.
 - The `IVisionBackend` implementations (`GridVisionBackend` in C#, `NativeVisionBackend` over the
-  extension) behind them, chosen with `VisionBackends.Create`.
+  extension). Code that uses `IVisionBackend` directly picks one with `VisionBackends.Create`;
+  `VisionGrid` always uses `GridVisionBackend`.
 
 Save as `res://tutorial/vision.gd`. It extends `navigation.gd`, so the walls from the last page block
 sight. Team 0 owns the four units; one enemy (team 1) stands on the far side and is hidden until a unit
@@ -37,7 +38,8 @@ var hide_batches := 0
 
 func _ready() -> void:
 	super()
-	assert(vision.configure(WIDTH, HEIGHT, 1.0, Vector2.ZERO, TEAMS))
+	var configured := vision.configure(WIDTH, HEIGHT, 1.0, Vector2.ZERO, TEAMS)
+	assert(configured)
 	var walls: Array[Vector2] = []
 	for y in HEIGHT:
 		for x in WIDTH:

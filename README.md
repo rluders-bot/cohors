@@ -39,9 +39,10 @@ production, squads, and abilities — for Godot 4.8 .NET:
 
 ## Status
 
-Milestones **M0 to M6** are in: the foundation, navigation, movement and formations, the fixed-tick
-simulation with 2D and 3D presentation, vision, and the combat, economy, production, squad, and ability
-modules, with feature demos in 2D and 3D. **M7** (editor tools, documentation, release) is in progress. There
+Milestones **M0 to M6** have delivered most of the foundation, navigation, movement and formations, the
+fixed-tick simulation with 2D and 3D presentation, vision, and the combat, economy, production, squad,
+and ability modules, with feature demos in 2D and 3D; a few tasks (for example the combat demo and
+projectile presentation) are still open in [`SEQUENCE.md`](docs/planning/execution/SEQUENCE.md). **M7** (editor tools, documentation, release) is in progress. There
 is no tagged release and no packaged addon yet; until `0.1.0` nothing is public and parts may still be
 replaced. The ordered task list and what is blocked are in
 [`docs/planning/execution/SEQUENCE.md`](docs/planning/execution/SEQUENCE.md); measured performance is in

@@ -1,5 +1,5 @@
 ---
-title: Core: identity, events, modules, spatial
+title: "Core: identity, events, modules, spatial"
 description: EntityId, EntityRegistry, EventChannel and GameEvent, ModuleSpec and ModuleRegistry, spatial adapters and picking.
 ---
 
@@ -75,9 +75,9 @@ The envelope every gameplay event travels in: a name, a subject, an optional oth
 
 Extends `Resource`. Contracts and events: C-01, C-04. Source: `addons/cohors/core/events/game_event.gd`.
 
-- **Exports:** `name`, `subject`, `other`, `target`, `payload`
+- **Exports:** `name`, `subject` (entity ID), `other` (entity ID), `target` (a `Variant`: a `Vector2` or `Vector3` world position, or another target value, not an entity ID), `payload`
 
-- **Methods:** `validate() -> String`
+- **Methods:** `create(event_name, subject_id, other_id, target_value, data) -> GameEvent` (static), `validate() -> String`
 
 ### `GameEvents`
 
@@ -106,6 +106,8 @@ A Resource that declares what a module consumes, produces, requires, and which b
 Extends `Resource`. Contracts and events: C-05. Source: `addons/cohors/core/modules/module_spec.gd`.
 
 - **Exports:** `id`, `display_name`, `description`, `inputs`, `outputs`, `dependencies`, `backends`, `backend`, `enabled`, `config`
+
+- **Methods:** `create(module_id, deps, module_inputs, module_outputs) -> ModuleSpec` (static)
 
 ### `Picking`
 
@@ -181,12 +183,14 @@ Extends `RefCounted`. Contracts and events: C-03. Source: `addons/cohors/core/sp
 
 ### Types you use from GDScript
 
-These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
 
 #### `FrameworkInteropProbe`
 
 A minimal C# node that proves the GDScript to C# interop path works in a project. Used by tests.
 Source: `addons/cohors/dotnet/Core/FrameworkInteropProbe.cs`.
+
+- **Methods:** `ComputeChecksum(seed) -> int`
 
 ### C# types
 

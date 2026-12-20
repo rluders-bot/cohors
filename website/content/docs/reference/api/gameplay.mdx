@@ -1,5 +1,5 @@
 ---
-title: Gameplay: combat, economy, production, squads
+title: "Gameplay: combat, economy, production, squads"
 description: Damage, attacks, projectiles, resources and stockpiles, production queues, squads, and abilities.
 ---
 
@@ -135,22 +135,28 @@ Extends `PresentationSnapshot`. Source: `addons/cohors/features/combat/presentat
 
 ### Types you use from GDScript
 
-These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
 
 #### `AbilityDefinition`
 
-A Resource that holds an ability's data (target rule, range, cooldown, cost) authored in the editor, without logic.
+A Resource that holds an ability's data (target rule, range, cooldown, effect) authored in the editor, without logic. `EffectId` names an `IAbilityEffect` your game registers; the framework never interprets it.
 Source: `addons/cohors/dotnet/Gameplay/Ability.cs`. Contracts and events: C-19.
+
+- **Exports:** `Id`, `CooldownSeconds`, `Range`, `TargetRule`, `EffectId`, `Amount`
 
 #### `AttackBridge`
 
 The GDScript-facing handle on the attack rules for simulation or Node entities.
 Source: `addons/cohors/dotnet/Combat/AttackBridge.cs`.
 
+- **Methods (PascalCase, as declared):** `Configure(range, damage, cooldownSeconds, maxHeightDifference)`, `GetRange()`, `GetDamage()`, `GetCooldownRemaining()`, `Tick(deltaSeconds)`, `InRange(attackerGround, targetGround)`, `Check(...)`, `Start()`
+
 #### `DamageModelBridge`
 
 The GDScript-facing handle on one damage model.
 Source: `addons/cohors/dotnet/Combat/DamageModelBridge.cs`.
+
+- **Methods (PascalCase, as declared):** `Configure(maxHealth, isRepairable)`, `SetRepairable(isRepairable)`, `GetMaxHealth()`, `GetCurrentHealth()`, `IsAlive()`, `ApplyDamage(amount) -> Dictionary`, `Repair(amount) -> int`
 
 #### `EconomyModule`
 
@@ -175,6 +181,8 @@ Source: `addons/cohors/dotnet/Production/ProductionModel.cs`. Contracts and even
 The GDScript-facing handle on the projectile simulation: spawn projectiles and read their states.
 Source: `addons/cohors/dotnet/Combat/ProjectileSimulationBridge.cs`.
 
+- **Methods (PascalCase, as declared):** `SetDamageSink(sink: Callable)`, `SetTargets(ids, positions)`, `Spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int`, `Cancel(id) -> bool`, `Step(dt)`, `GetStates() -> Dictionary`, `DrainEvents() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `SetDamageSink`.
+
 ### C# types
 
 Plain C# types for gameplay code in the `RTSFramework` assembly.
@@ -195,7 +203,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `AttackProfile` | record struct | Tunable numbers of one attacker. |  |
 | `AttackRules` | class | The pure attack checks, shared by the simulation path (AttackSystem) and the Node path (AttackBridge). | C-16 |
 | `AttackStarted` | record struct | An attack passed validation and started. |  |
-| `AttackSystem` | class | The attack path for simulation entities: validate the shared AttackTarget, apply the profile's damage through DamageSystem (, which emits E-04 DamageApplied and EntityDestroyed), start the cooldown, and buffer attack events in call order for the host to drain. | C-16, E-04 |
+| `AttackSystem` | class | The attack path for simulation entities: validate the shared AttackTarget, apply the profile's damage through DamageSystem (which emits E-04 `DamageApplied` and `EntityDestroyed`), start the cooldown, and buffer attack events in call order for the host to drain. | C-16, E-04 |
 | `AttackTarget` | class | A shared target handle for attackers: an entity or a fixed point, with `has_target()`. | C-16 |
 | `AttackerState` | record struct | An attacker's position on the ground plane (2D: x,y; 3D: x,z), its height (3D y; 0 in 2D) and team. |  |
 | `CancelResult` | record struct | The outcome of cancelling a production item, with the refund amount the policy allows. |  |
@@ -213,6 +221,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `ISquad` | interface | A squad: a grouping layer over entity IDs. | C-19 |
 | `ISquadOrderSink` | interface | Where a squad delivers one member's share of an order (the command layer, C-06, or a test double). | C-06 |
 | `ITargetSource` | interface | Where the attack rules read target position, team and liveness (the simulation, or a Node-side adapter). |  |
+| `ProductionEventSink` | delegate | Where a production queue sends E-06 events: called synchronously, in order, with each `ProductionEvent`. | E-06 |
 | `ProductionEvent` | record struct | One E-06 production event: kind, handle, queue index, and progress from 0 to 1. | E-06 |
 | `ProductionEventKind` | enum | E-06 event kinds, in the order one tick can raise them. | E-06 |
 | `ProductionItem` | record struct | What a production queue holds: a caller-owned handle, a kind, a duration in seconds, and a cost. | C-18 |

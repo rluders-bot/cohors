@@ -11,8 +11,11 @@ each recipient. Every rejection becomes an `OrderFailed` event with a reason (E-
 This script gives the units from the last page what they need:
 
 - a `Components` child with a `SelectableComponent`, so the manager can select them;
-- a small pick body on physics layer 2, so a click can hit them;
-- an `_on_command_issued` method, the hook `CommandManager` calls on each recipient.
+- a small pick body on physics layer 2, so a click can hit them (a `StaticBody3D` in 3D, because the 3D
+  picking ray ignores areas), and a `PickingProfile` that selects layer 2 and sends orders to the ground on layer 1;
+- an `_on_command_issued` method, the hook `CommandManager` calls on each recipient;
+- an empty `_unhandled_input`, which replaces the temporary click-to-move handler of the last page so a
+  selection click does not also move the units.
 
 Save as `res://tutorial/order_unit_2d.gd`, `res://tutorial/order_unit_3d.gd`, and `res://tutorial/orders.gd`,
 and attach `orders.gd` to the scene root.
@@ -44,6 +47,7 @@ extends "res://tutorial/units.gd"
 const OrderUnit2D := preload("res://tutorial/order_unit_2d.gd")
 const OrderUnit3D := preload("res://tutorial/order_unit_3d.gd")
 
+var picking := PickingProfile.new()
 var selection_events := EventChannel.new()
 var order_events := EventChannel.new()
 var selection: SelectionManager
@@ -54,6 +58,9 @@ var order_log: Array[StringName] = []
 
 func _ready() -> void:
 	super()
+	# Units live on layer 2 (select), the ground on layer 1 (orders).
+	picking.select_mask = 2
+	picking.command_mask = 1
 	selection_events.domain = &"selection"
 	order_events.domain = &"orders"
 	selection_events.warn_without_listeners = false
@@ -62,11 +69,13 @@ func _ready() -> void:
 
 	selection = SelectionManager.new()
 	selection.team = 0
+	selection.picking_profile = picking
 	selection.selection_events = selection_events
 	add_child(selection)
 
 	commands = CommandManager.new()
 	commands.team = 0
+	commands.picking_profile = picking
 	commands.selection_events = selection_events
 	commands.order_events = order_events
 	commands.map_bounds = Rect2(0, 0, WIDTH, HEIGHT)
@@ -111,7 +120,7 @@ func _decorate(unit: Node) -> void:
 		pick.add_child(shape)
 		unit.add_child(pick)
 	else:
-		var pick := Area3D.new()
+		var pick := StaticBody3D.new()
 		pick.collision_layer = 2
 		var shape := CollisionShape3D.new()
 		shape.shape = SphereShape3D.new()
@@ -119,6 +128,11 @@ func _decorate(unit: Node) -> void:
 		pick.add_child(shape)
 		pick.position.y = 0.5
 		unit.add_child(pick)
+
+
+## Selection and CommandManager handle clicks from here on; the click-to-move of units.gd is off.
+func _unhandled_input(_event: InputEvent) -> void:
+	pass
 
 
 ## A ring that appears around a selected unit: a Line2D in 2D, the addon's SelectionRing in 3D.

@@ -13,9 +13,7 @@ Two modules cooperate here, and neither knows about the other:
   never spawns anything: **your game listens for completion and decides what to instantiate.** Cost is
   your call too: you withdraw from the stock when you queue, and deposit a refund when a cancel reports one.
 
-Both components need an owner with an `entity_id` and a `team`. A `BaseEntity` has them; for any other
-node (this tutorial uses two tiny host classes, one per dimension) declare the two properties and set
-`entity_id` **before** the host enters the tree.
+`ProductionComponent` reads an `entity_id` and a `team` from its owner, and `CollectableComponent` reads a `team`. A `BaseEntity` has them; this tutorial uses two tiny host classes, one per dimension, that declare the properties and set `entity_id` **before** the host enters the tree. A `CollectableComponent` on a host that is not a `BaseEntity` identifies its resource node by its own ID, `mine.get_node_id()`, and the E-05 events carry that ID rather than the host's `entity_id`.
 
 Save as `res://tutorial/economy.gd` and attach it to a plain `Node` scene root. It is independent of
 the earlier scripts, so it runs from any point; it extends `world.gd` for the camera.

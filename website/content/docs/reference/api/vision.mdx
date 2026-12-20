@@ -41,7 +41,7 @@ Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/
 
 - **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `legacy_vision`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`, `editor_only_circle_color`, `editor_only_circle_radius`, `editor_only_circle_position`
 
-- **Signals:** `vision_changed`, `entity_revealed`, `entity_hidden`
+- **Signals:** `vision_changed(batch: Dictionary)`, `entity_revealed(team: int, ids: PackedInt64Array)`, `entity_hidden(team: int, ids: PackedInt64Array)`
 
 - **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_vision_data() -> Dictionary`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `step_backend() -> void`
 
@@ -49,7 +49,7 @@ Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/
 
 ### Types you use from GDScript
 
-These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the snake_case methods.
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
 
 #### `VisionBenchmark`
 
@@ -74,7 +74,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `EntityHidden` | record | E-07 EntityHidden: tracked entities that left a team's sight (ascending packed ID). | E-07 |
 | `EntityRevealed` | record | E-07 EntityRevealed: tracked entities that entered a team's sight (ascending packed ID). | E-07 |
 | `GridVisionBackend` | class | The C# interim IVisionBackend: per-viewer Bresenham line of sight over a bitmap of blockers. |  |
-| `IVisionBackend` | interface | batched grid visibility per team. | C-08, C-15 |
+| `IVisionBackend` | interface | Batched grid visibility per team. | C-08, C-15 |
 | `NativeVisionBackend` | class | IVisionBackend over the native CohorsVision: the C++ port of GridVisionBackend, with the same visible cells, explored cells and events for the same calls. | C-15 |
 | `VisionBackends` | class | The switch between the C# and C++ vision backends. |  |
 | `VisionBatch` | record | Everything one IVisionBackend.Compute changed: at most one event of each kind per team, never one per cell or per viewer. |  |

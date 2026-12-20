@@ -15,10 +15,10 @@ O addon em `main` é um protótipo inicial em GDScript. Ele é **substituído, n
 | Seleção | `features/selection/` | substituída pela seleção por ID (M1-08); consultas espaciais ainda por entidade | M4-06 |
 | Comandos | `features/command/` | substituídos pela fila de comandos e pelo validador (M1-09); execução ainda por Node | M4-01, M4-06 |
 | Movimento | `entities/unit_entity.gd`, `MoveState` da demo | substituído: um único `MovementSystem` move todas as unidades, sem `NavigationAgent` (M3-02); o `MoveState` da demo apenas inicia, para e observa ordens (M3-08) | — |
-| Combate | `features/combat/` | acertos de projéteis vão para um destino de dano fornecido pelo host (`SetDamageSink`; o da demo reduz a vida); nada o liga ainda ao `DamageableComponent`, e dano em área e interceptação estão fora do escopo | M6-01, M6-02, M6-03 |
-| Recursos | `features/resource/` | — | M6-04 |
-| Fila de construção | `features/construction/` | sem duração por item | M6-05 |
-| Visão e minimapa | `features/vision/` | dois nós 2D e uma forma 3D por unidade reveladora; um círculo no minimapa por unidade | M5-03, M5-04 |
+| Combate | `features/combat/` | substituído pelos módulos C# de dano, ataque e projétil (M6-01 a M6-03); acertos de projéteis não causam dano até o host ligar um destino de dano com `SetDamageSink`, e nada o liga ainda ao `DamageableComponent`; entidades 2D ainda não podem usar os componentes ([#211](https://github.com/rluders/cohors/issues/211)) | — |
+| Recursos | `features/resource/` | substituídos pelo módulo de economia (M6-04) | — |
+| Fila de construção | `features/construction/` | substituída pelo `ProductionComponent` e pelo módulo de produção (M6-05) | — |
+| Visão e minimapa | `features/vision/` | substituídos pelo backend de visão (M5-01 a M5-04); o caminho por unidade continua atrás de `legacy_vision` até ser removido | M5-05 |
 | Máquina de estados | `features/state_machine/` | sem parâmetros em transições ([#21](https://github.com/rluders/cohors/issues/21)) | decisão pendente antes de M3-08 |
 | Câmera | `features/camera/` | `CameraController2D` adicionado (M1-10); o rig 3D ainda é protótipo | — |
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Documentation checks (M7-03).
 
-1. Every public GDScript `class_name` and public C# type of godot/addons/cohors appears, in backticks,
-   on a page of website/content/docs/reference/api/.
+1. Every public GDScript `class_name`, public C# type (including delegates), and signal of
+   godot/addons/cohors appears, in backticks, on a page of website/content/docs/reference/api/, and every
+   type heading or table row of those pages names a type that exists.
 2. Relative links in the user docs, the root README, CHANGELOG.md, and docs/ resolve to a file. Links
    into the website are file-relative, like the existing pages; links to github.com/.../blob/main/...
    must name a file that exists; the site route `changelog` is known.
@@ -21,6 +22,17 @@ ROUTES = {"changelog"}  # site routes that are not content files
 problems: list[str] = []
 
 
+def public_signals() -> dict[str, str]:
+    found: dict[str, str] = {}
+    for gd in ADDON.rglob("*.gd"):
+        for m in re.finditer(r"^signal (\w+)", gd.read_text(encoding="utf-8"), re.M):
+            found[m.group(1)] = str(gd.relative_to(ROOT))
+    for cs in ADDON.rglob("*.cs"):
+        for m in re.finditer(r"\[Signal\]\s*public delegate \S+ (\w+)EventHandler\(", cs.read_text(encoding="utf-8")):
+            found[m.group(1)] = str(cs.relative_to(ROOT))
+    return found
+
+
 def public_types() -> dict[str, str]:
     found: dict[str, str] = {}
     for gd in ADDON.rglob("*.gd"):
@@ -32,18 +44,31 @@ def public_types() -> dict[str, str]:
         r"^[ \t]*public (?:sealed |static |abstract |partial |readonly )*(?:class|interface|struct|enum|record struct|record) (\w+)",
         re.M,
     )
+    delegate = re.compile(r"^[ \t]*public delegate [\w<>\[\],.?]+ (\w+)\(", re.M)
     for cs in ADDON.rglob("*.cs"):
-        for m in pattern.finditer(cs.read_text(encoding="utf-8")):
+        text = cs.read_text(encoding="utf-8")
+        for m in pattern.finditer(text):
             found.setdefault(m.group(1), str(cs.relative_to(ROOT)))
+        for m in delegate.finditer(text):
+            if not m.group(1).endswith("EventHandler"):  # those are Godot signals, checked by name
+                found.setdefault(m.group(1), str(cs.relative_to(ROOT)))
     return found
 
 
 def check_reference() -> None:
     text = "\n".join(p.read_text(encoding="utf-8") for p in API.glob("*.mdx"))
-    documented = set(re.findall(r"`(\w+)`", text))
-    for name, source in sorted(public_types().items()):
+    documented = set(re.findall(r"`(\w+)[`(]", text))
+    types = public_types()
+    for name, source in sorted(types.items()):
         if name not in documented:
             problems.append(f"reference: `{name}` ({source}) is not in website/content/docs/reference/api/")
+    for name, source in sorted(public_signals().items()):
+        if name not in documented:
+            problems.append(f"reference: signal `{name}` ({source}) is not in website/content/docs/reference/api/")
+    # A heading or table row that documents a type that does not exist (renamed or deleted).
+    listed = set(re.findall(r"^#{3,4} `(\w+)`", text, re.M)) | set(re.findall(r"^\| `(\w+)` \|", text, re.M))
+    for name in sorted(listed - set(types)):
+        problems.append(f"reference: `{name}` is documented but no public type of that name exists")
 
 
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
@@ -58,7 +83,10 @@ def doc_files() -> list[Path]:
 
 def resolves(source: Path, target: str) -> bool:
     path = (source.parent / target).resolve()
-    candidates = [path, path.with_suffix(".md"), path.with_suffix(".mdx"), path / "index.mdx", path / "README.md"]
+    if path.suffix in (".md", ".mdx", ".json", ".py", ".gd", ".cs", ".yml"):
+        candidates = [path]  # an explicit file suffix must exist as written
+    else:
+        candidates = [path, path.with_suffix(".md"), path.with_suffix(".mdx"), path / "index.mdx", path / "README.md"]
     if any(c.exists() for c in candidates):
         return True
     content_root = (ROOT / "website/content").resolve()
