@@ -27,6 +27,7 @@ How to read it:
 | [Simulation and presentation](./simulation) | `SimulationWorld`, snapshots, the spatial index, presentation adapters |
 | [Vision](./vision) | `VisionGrid`, the vision backends, `VisionManager`, fog, minimap |
 | [Gameplay](./gameplay) | damage, attacks, projectiles, economy, production, squads, abilities |
+| [Attributes](./attributes) | `AttributeRegistry`, `AttributeSet`, `AttributeBridge`, modifiers, `AttackAttributes` |
 | [Tasks](./tasks) | `TaskScheduler`, `TaskSchedulerModel`, task handlers, providers, and events |
 | [Editor and debug](./editor) | editor modules, validation, the debug dock, overlays |
 
@@ -51,7 +52,7 @@ Where each contract (C-xx) lives. The [contract catalog](../contracts) has statu
 | C-13 | Snapshot buffer | `SnapshotBuffer`, `PresentationSnapshot` | [Simulation](./simulation) |
 | C-14 | Presentation adapters | `IPresentationAdapter`, `PresentationBindings`, MultiMesh backends | [Simulation](./simulation) |
 | C-15 | Vision | `IVisionBackend`, `VisionGrid`, `VisionManager` | [Vision](./vision) |
-| C-16 | Combat and damage | `DamageModel`, `AttackRules`, `ProjectileSimulation`, components | [Gameplay](./gameplay) |
+| C-16 | Combat and damage | `DamageModel`, `AttackRules`, `ProjectileSimulation`, `AttackAttributes`, components | [Gameplay](./gameplay) |
 | C-17 | Economy | `ResourceEconomy`, `ResourceStock`, `EconomyModule`, `CollectableComponent` | [Gameplay](./gameplay) |
 | C-18 | Production | `ProductionQueue`, `ProductionSystem`, `ProductionComponent` | [Gameplay](./gameplay) |
 | C-19 | Squads and abilities | `ISquad`, `Squad`, `IAbility`, `AbilityLibrary`, `AbilityDefinition` | [Gameplay](./gameplay) |

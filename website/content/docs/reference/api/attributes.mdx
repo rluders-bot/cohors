@@ -1,0 +1,76 @@
+---
+title: Attributes
+description: AttributeRegistry, AttributeSet, AttributeBridge, modifiers, and the attack attributes that consume them.
+---
+
+A small evaluator for numeric gameplay values. The game defines what an attribute is (Armor, Damage, BuildSpeed); the framework supplies stable identity, modifier composition, revisions, and deterministic evaluation. See `docs/attributes.md` in the repository.
+
+## Contract
+
+- **Values** are 32-bit `float`. Counts, charges, and tick durations stay integers in their owning systems. Determinism holds for the same build, platform, and configuration only; there is no fixed-point mode.
+- **Units** are a label on the definition (`"hp"`, `"px/s"`); the core never converts.
+- **Ingress:** NaN and infinity are rejected for bases and modifier values. A rejected call changes nothing; batches are all-or-nothing and report the failing index. A definition with a non-finite or inverted range, a default outside it, an empty or duplicate key, or a duplicate or out-of-range ID fails the registry build.
+- **Scope** is the entity. Team, squad, and player values are owners: keep them as an entity or as an owner key (`ModifierSource`) and copy or apply them with an adapter.
+
+### Evaluation order
+
+For one entity and attribute, the value is recomputed from the base and the live modifiers:
+
+1. Base: the explicit base, else the definition default.
+2. `Add`: the sum of every add value, in modifier-ID order.
+3. `Multiply`: the product of every factor, in modifier-ID order (`1.5` is +50 %). The value so far is `(base + Σadd) × Πmul`.
+4. `Override`: if any is live, its value replaces the result. The highest `Priority` wins; ties go to the lowest `ModifierSource` (owner keys before entities, then by value), then the lowest modifier ID.
+5. Clamp to `Min..Max`. Infinity clamps to the bound; a NaN becomes the definition default.
+
+Modifier IDs are issued in increasing order and never reused, so removing a modifier restores the earlier value exactly.
+
+### Lifetime
+
+Nothing expires by itself. Call `ExpireDue(tick)` once per simulation tick; it removes modifiers whose `ExpiresAtTick <= tick`. `RemoveBySource` removes everything one upgrade, aura, or owner applied. `RemoveEntity` drops a destroyed entity. `PruneStale(isAlive)` sweeps dead targets and dead entity sources for hosts that do not call `RemoveEntity`; owner-key sources are never pruned.
+
+## C# types
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `AttributeId` | record struct | A stable attribute key that the game authors and keeps across versions. Valid values are `0` to `AttributeRegistry.MaxAttributes - 1`; `AttributeId.None` is `-1`. | — |
+| `ModifierId` | record struct | A modifier's identity: unique per `AttributeSet`, issued in increasing order, never reused. `0` is invalid. | — |
+| `SourceKind` | enum | Whether a `ModifierSource` is a game-defined owner key (`Owner`) or a simulation entity (`Entity`). | — |
+| `ModifierSource` | record struct | Who applied a modifier, so one source's modifiers can be removed together and equal-priority overrides resolve in a stable order. Built with `FromEntity` or `FromOwner`. | — |
+| `ModifierOp` | enum | The evaluation stages: `Add`, `Multiply`, `Override`. | — |
+| `ModifierSpec` | record struct | A modifier request: target, attribute, op, value, source, `Priority` (orders overrides only), and `ExpiresAtTick` (`NoExpiry` by default). | — |
+| `AttributeDefinition` | record struct | One attribute's contract: ID, script key, unit label, default base, and the inclusive `Min`..`Max` range. `Validate()` returns an `AttributeError`. | — |
+| `AttributeError` | enum | Why a definition, base, or modifier was rejected: `InvalidId`, `DuplicateId`, `InvalidKey`, `InvalidRange`, `NonFiniteValue`, `UnknownAttribute`, `InvalidEntity`, `InvalidSource`, `InvalidOp`, or `None`. | — |
+| `AttributeRegistry` | class | The validated, immutable list of definitions. Build it with `TryCreate`; look up with `TryGet`, `TryGetId(key)`, and `Contains`. | — |
+| `AttributeSet` | class | Base values, modifiers, evaluation, revisions, removal, and batches. Plain C#, owned by the tick, not thread-safe. | — |
+| `AttributeBatchResult` | record struct | What `AttributeSet.EvaluateBatch` returns: the `Revision` it was evaluated at, the `Missing` count, and an `Error`. | — |
+| `AttackAttributes` | record struct | Which attributes feed an attacker's `AttackProfile`. `Seed` writes the profile as base values; `Resolve` returns the profile with the evaluated values. | C-16 |
+
+### `AttributeSet` members
+
+- **Properties:** `Registry`, `Revision` (bumped once per mutating call that changed something), `EntityCount`, `ModifierCount`, `DirtyCount`
+- **Writes:** `SetBase`, `SetBaseBatch`, `AddModifier`, `AddModifiers`, `RemoveModifier`, `RemoveModifiers`, `RemoveBySource`, `ExpireDue`, `RemoveEntity`, `PruneStale`
+- **Reads:** `Evaluate`, `EvaluateBatch`, `TryGetBase`, `ModifiersOf`, `HasEntity`, `HasModifier`. Reads are pure; a read of a dirty entity is evaluated fresh.
+- **Cache:** `Recompute()` is the only writer of the cache.
+
+`AttackAttributes` rounds damage half away from zero and floors it at 0; range and cooldown floor at 0. An attacker the set does not know keeps its static profile.
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here.
+
+#### `AttributeBridge`
+
+The GDScript handle on one `AttributeSet`. Entity IDs are the signed 64-bit values from `EntityId`; every entity method takes packed arrays so a whole group crosses the boundary in one call. Errors come back as the `AttributeError` name (`""` for success), and a rejected batch changes nothing.
+Source: `addons/cohors/dotnet/Attributes/AttributeBridge.cs`.
+
+- **Methods (PascalCase):** `Configure(definitions) -> String`, `IsConfigured()`, `GetRevision()`, `GetAttributeId(key) -> int` (`-1` if unknown; resolve once at setup), `SetBaseBatch(entities, attribute, values) -> String`, `AddModifierBatch(entities, attribute, op, value, source_value, source_kind, priority, expires_at_tick) -> PackedInt64Array`, `GetLastError()`, `RemoveModifierBatch(modifier_ids) -> int`, `RemoveBySource(source_value, source_kind) -> int`, `ExpireDue(tick) -> int`, `RemoveEntities(entities) -> int`, `Recompute() -> int`, `EvaluateBatch(entities, attribute) -> PackedFloat32Array`
+- `Configure` takes an Array of Dictionaries with `id`, `key`, `unit`, `default`, `min`, `max`. On error the previous configuration is kept.
+- In `AddModifierBatch`, `op` is `0` add, `1` multiply, `2` override; `source_kind` is `0` owner key, `1` entity; `expires_at_tick` below `0` means no expiry. It returns an empty array on rejection; check `GetLastError()`.
+- `EvaluateBatch` gives `NaN` for an unknown entity.
+
+#### `AttributeBenchmark`
+
+The GDScript handle for the `attribute_evaluation` benchmark scenario. Tooling only.
+Source: `addons/cohors/dotnet/Attributes/AttributeBenchmark.cs`.
+
+- **Methods (snake_case):** `populate(count)`, `churn()`, `recompute()`, `evaluate()`, `get_stats()`
