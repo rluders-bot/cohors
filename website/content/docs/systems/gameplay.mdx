@@ -74,6 +74,17 @@ flowchart LR
   point for game-specific abilities.
 - The first example ability is built only on public APIs, to prove the extension point.
 
+## Attributes and modifiers
+
+Numeric stats such as damage, range or build speed are defined by the game as attributes with a stable
+ID, a unit label and a `Min..Max` range; the framework does not know what they mean. Modifiers (an
+upgrade, an aura, a status effect) layer on top with a fixed order: base, then additions, then
+multipliers, then the highest-priority override, then the clamp. Modifiers have an identity and a source,
+can expire at a tick, and are removed individually, by source, or when their entity goes away. Values are
+floats and are reproducible on the same build and platform. GDScript authors the definitions and moves
+whole groups through packed-array batches; evaluation stays in C#. Combat reads damage, range and cooldown
+through attributes when you supply an attribute set. Details: the internal `docs/attributes.md`.
+
 ## Feature demos
 
 | Demo | Shows | Task |

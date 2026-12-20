@@ -1,6 +1,7 @@
 namespace RTSFramework.Combat;
 
 using System.Collections.Generic;
+using RTSFramework.Attributes;
 using RTSFramework.Core;
 
 /// <summary>An attack passed validation and started. Melee resolves in the same call, so a completion follows.</summary>
@@ -34,7 +35,10 @@ public sealed class AttackModel
 	}
 
 	/// <summary>Starts the cooldown after an attack.</summary>
-	public void Start() => CooldownRemaining = Profile.CooldownSeconds > 0f ? Profile.CooldownSeconds : 0f;
+	public void Start() => Start(Profile.CooldownSeconds);
+
+	/// <summary>Starts a cooldown of <paramref name="cooldownSeconds"/> (the evaluated cooldown when attributes modify it).</summary>
+	public void Start(float cooldownSeconds) => CooldownRemaining = cooldownSeconds > 0f ? cooldownSeconds : 0f;
 }
 
 /// <summary>
@@ -43,6 +47,9 @@ public sealed class AttackModel
 /// <c>DamageApplied</c> and <c>EntityDestroyed</c>), start the cooldown, and buffer attack events in
 /// call order for the host to drain. A refused attack changes nothing and buffers one
 /// <see cref="AttackFailed"/>. Node entities use <see cref="AttackBridge"/> with the same rules.
+/// With an <see cref="AttributeSet"/> (M10-01), damage, range and cooldown are the attacker's evaluated
+/// attributes (<see cref="AttackAttributes"/>) instead of the static profile; entities the set does not
+/// know keep the profile.
 /// </summary>
 public sealed class AttackSystem
 {
@@ -52,10 +59,20 @@ public sealed class AttackSystem
 	private readonly List<AttackCompleted> _completed = new();
 	private readonly List<AttackFailed> _failed = new();
 
+	private readonly AttributeSet? _attributes;
+	private readonly AttackAttributes _attackAttributes;
+
 	public AttackSystem(DamageSystem damage, ITargetSource targets)
 	{
 		_damage = damage;
 		_targets = targets;
+	}
+
+	public AttackSystem(DamageSystem damage, ITargetSource targets, AttributeSet attributes, AttackAttributes attackAttributes)
+		: this(damage, targets)
+	{
+		_attributes = attributes;
+		_attackAttributes = attackAttributes;
 	}
 
 	public IReadOnlyList<AttackStarted> StartedEvents => _started;
@@ -74,9 +91,10 @@ public sealed class AttackSystem
 		{
 			failure = ResolveLiveness(target.Entity, ref state);
 		}
+		var profile = _attributes == null ? model.Profile : _attackAttributes.Resolve(_attributes, attackerId, model.Profile);
 		if (failure == AttackFailure.None)
 		{
-			failure = AttackRules.Check(attacker, model.Profile, state, model.CooldownRemaining);
+			failure = AttackRules.Check(attacker, profile, state, model.CooldownRemaining);
 		}
 		if (failure != AttackFailure.None)
 		{
@@ -84,8 +102,8 @@ public sealed class AttackSystem
 			return failure;
 		}
 		_started.Add(new AttackStarted(attackerId, target.Entity));
-		var result = _damage.Apply(target.Entity, model.Profile.Damage, attackerId);
-		model.Start();
+		var result = _damage.Apply(target.Entity, profile.Damage, attackerId);
+		model.Start(profile.CooldownSeconds);
 		_completed.Add(new AttackCompleted(attackerId, target.Entity, result.Applied, result.Destroyed));
 		return AttackFailure.None;
 	}
