@@ -118,10 +118,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _ground_point(screen: Vector2) -> Vector2:
-	if dimension == 2:
-		return get_viewport().get_canvas_transform().affine_inverse() * screen
-	var camera := get_viewport().get_camera_3d()
-	var origin := camera.project_ray_origin(screen)
-	var direction := camera.project_ray_normal(screen)
-	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(origin, direction)
-	return Vector2(hit.x, hit.z) if hit != null else Vector2.INF
+	var world: Variant = Picking.for_viewport(get_viewport()).screen_to_world(screen)
+	if world == null:
+		return Vector2.INF
+	return Vector2(world.x, world.z) if world is Vector3 else world
