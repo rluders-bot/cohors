@@ -1,4 +1,5 @@
 #pragma warning disable IDE1006 // Method names are snake_case so GDScript can call them.
+using System;
 using Godot;
 using RTSFramework.Core;
 
@@ -25,6 +26,21 @@ public partial class EconomyModule : RefCounted
 	}
 
 	public bool add_node(long id, string type, int amount) => _economy.AddNode(EntityId.FromGodot(id), type, amount);
+
+	/// <summary>Registers a multi-type source; policy is 0 finite, 1 renewable, 2 externally replenished.</summary>
+	public bool add_source(long id, string[] types, int[] amounts, int policy) =>
+		BuildQuantities(types, amounts) is { } q && Enum.IsDefined((SourcePolicy)policy)
+			&& _economy.AddSource(EntityId.FromGodot(id), q, (SourcePolicy)policy);
+
+	/// <summary>Host-chosen salvage for a wreck; the core never calls this on destruction.</summary>
+	public bool add_salvage(long id, string[] types, int[] amounts) =>
+		BuildQuantities(types, amounts) is { } q && _economy.AddSalvage(EntityId.FromGodot(id), q);
+
+	public int remaining_of(long id, string type) => _economy.Remaining(EntityId.FromGodot(id), type);
+
+	public long revision(long id) => _economy.Revision(EntityId.FromGodot(id));
+
+	public int replenish(long id, string type, int amount) => _economy.Replenish(EntityId.FromGodot(id), type, amount);
 
 	public bool remove_node(long id) => _economy.RemoveNode(EntityId.FromGodot(id));
 
@@ -57,6 +73,26 @@ public partial class EconomyModule : RefCounted
 
 	public int collect_into(long node, int stock, int requested, long collector) =>
 		Stock(stock) is { } s ? _economy.CollectInto(EntityId.FromGodot(node), s, requested, EntityId.FromGodot(collector)) : 0;
+
+	/// <summary>Moves up to `requested` of `type` into a stock; `expected_revision` &lt; 0 skips the revision check.</summary>
+	public int extract_into(long source, string type, int stock, int requested, long collector, long expected_revision) =>
+		Stock(stock) is { } s
+			? _economy.ExtractInto(EntityId.FromGodot(source), type, s, requested, EntityId.FromGodot(collector), expected_revision >= 0 ? expected_revision : null)
+			: 0;
+
+	private static ResourceQuantity[]? BuildQuantities(string[] types, int[] amounts)
+	{
+		if (types.Length != amounts.Length)
+		{
+			return null;
+		}
+		var result = new ResourceQuantity[types.Length];
+		for (var i = 0; i < types.Length; i++)
+		{
+			result[i] = new ResourceQuantity(types[i], amounts[i]);
+		}
+		return result;
+	}
 
 	private ResourceStock? Stock(int handle) => handle >= 0 && handle < _stocks.Count ? _stocks[handle] : null;
 }

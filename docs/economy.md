@@ -26,6 +26,28 @@ Amounts are integers. A collection never returns more than was requested, remain
   never emits it.
 - Works through the `EntityId`, not a scene node, so it does not require a `BaseEntity` owner.
 
+## Resource sources and salvage (M11-03)
+
+A node is the single-type, finite case of a *source*: an entity holding one or more `ResourceQuantity`
+values under a `SourcePolicy`. Natural deposits and wreckage share one accounting path.
+
+- `AddSource(id, quantities, policy)`; `AddSalvage(wreck, yield)` is the finite adapter and refuses a yield
+  with nothing positive in it. **Creating salvage is a host/game decision**: destroying an entity never
+  registers a source, so nothing is minted without an explicit call. The yield is game data.
+- `ExtractInto(source, type, stock, requested, collector, expectedRevision)` is the atomic extraction. The
+  amount is limited by the source and by the stock's room, the source loses exactly what the stock accepted,
+  and a full stock leaves the source untouched. `Collect` / `CollectInto` use the node's first type.
+- Policies: `Finite` (only shrinks), `Renewable` (host calls `Replenish`, capped at the registered amount),
+  `ExternallyReplenished` (host calls `Replenish`, no ceiling). The economy never replenishes by itself.
+- `Revision(id)` increases on every change; passing it as `expectedRevision` makes a stale extraction return 0.
+- `ResourceDepleted` is raised when every type reaches zero, once per depletion; refilling a depleted
+  replenishable source re-arms it. `Remaining` in `ResourceCollected` is the remaining of that type.
+- `RemoveNode` drops the source silently; later extractions return 0. Concurrent collectors are served in
+  call order, each seeing the result of the previous one.
+- Task workflows (M8-01/M8-03) call `ExtractInto`; selecting a source is theirs, not the economy's.
+  GDScript reaches this through `EconomyModule` (`add_source`, `add_salvage`, `extract_into`, `replenish`,
+  `revision`, `remaining_of`).
+
 ## GDScript side
 
 `CollectableComponent` keeps its `on_collected(amount)` / `on_depleted()` signals for one milestone and
