@@ -9,11 +9,11 @@ Selecting by ID (E-02), ordering through a validated queue (C-06, E-03), and for
 
 ### `Command`
 
-One order (C-06): a type (`MOVE`, `ATTACK`, `FOLLOW`), the issuing team, a fixed list of recipient IDs, a target entity or position, a payload, and a sequence number.
+One order (C-06): a type (`MOVE`, `ATTACK`, `FOLLOW`, `STOP`), the issuing team, a fixed list of recipient IDs, a target entity or position, a payload, a sequence number, and for a `MOVE` a queue `policy`. `STOP` cancels the recipients' active and pending orders and needs no target. `Command.POLICY_REPLACE` (0, the default), `POLICY_APPEND` (1), and `POLICY_INTERRUPT` (2) say how a `MOVE` meets the orders the recipients already hold; any other value is refused with `invalid_policy`.
 
 Extends `Resource`. Contracts and events: C-06. Source: `addons/cohors/features/command/command.gd`.
 
-- **Exports:** `type`, `team`, `recipients`, `target_id`, `target_position`, `payload`, `issuer`, `sequence`
+- **Exports:** `type`, `team`, `recipients`, `target_id`, `target_position`, `payload`, `issuer`, `sequence`, `policy`
 
 - **Methods:** `create(command_type, issuing_team, recipient_ids, target_entity, position) -> Command` (static)
 

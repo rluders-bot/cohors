@@ -5,7 +5,7 @@ description: Damage, attacks, projectiles, resources and stockpiles, production 
 
 The optional gameplay modules: combat (C-16, E-04), economy (C-17, E-05), production (C-18, E-06), and squads and abilities (C-19). See [Gameplay modules](../../systems/gameplay) and the [economy tutorial](../../tutorials/economy-and-production).
 
-Squads, abilities, and the 2D combat components have gaps listed in [issue #211](https://github.com/rluders/cohors/issues/211).
+Squads and abilities reach GDScript through `SquadBridge`, `AbilityBridge`, and `AbilityLibraryBridge`. Building placement and construction sites (`ConstructionSystem`) are plain C# types. Tasks have their own page, [Tasks](./tasks).
 
 ## GDScript types
 
@@ -140,9 +140,27 @@ These are Godot classes: create them with `load("res://addons/cohors/dotnet/<pat
 #### `AbilityDefinition`
 
 A Resource that holds an ability's data (target rule, range, cooldown, effect) authored in the editor, without logic. `EffectId` names an `IAbilityEffect` your game registers; the framework never interprets it.
-Source: `addons/cohors/dotnet/Gameplay/Ability.cs`. Contracts and events: C-19.
+Source: `addons/cohors/dotnet/Gameplay/AbilityDefinition.cs`. Contracts and events: C-19.
 
 - **Exports:** `Id`, `CooldownSeconds`, `Range`, `TargetRule`, `EffectId`, `Amount`
+
+#### `AbilityBridge`
+
+The GDScript handle on one `Ability` bound to a caster slot: it resolves the effect from an `AbilityLibraryBridge`, reads the target from a Dictionary, and emits the result as a signal. `try_use` returns `""` on success, otherwise a reason: `on_cooldown`, `target_missing`, `target_dead`, `invalid_target`, `out_of_range`, or `not_configured`.
+Source: `addons/cohors/dotnet/Gameplay/AbilityBridge.cs`. Contracts and events: C-19.
+
+- **Signals:** `ability_used(caster: int, target: int, ability: String)`, `ability_failed(caster: int, target: int, ability: String, reason: String)`
+
+- **Methods:** `configure(definition, library) -> bool` (false when the effect ID is not registered), `is_configured()`, `get_cooldown_remaining()`, `tick(delta)`, `try_use(caster, caster_ground, caster_team, target, target_state) -> String` (`target_state` is `{ground: Vector2, team: int, alive: bool, height: float (optional)}`; an empty Dictionary means the target does not exist)
+
+#### `AbilityLibraryBridge`
+
+The effect registry for GDScript. `register_effect` reserves an `AbilityDefinition.EffectId`; a successful ability use emits `effect_requested`, and your handler does the work through the public contracts (damage, economy, commands). Signals are used instead of stored Callables because GDScript lambdas do not survive being kept on the C# side.
+Source: `addons/cohors/dotnet/Gameplay/AbilityLibraryBridge.cs`. Contracts and events: C-19.
+
+- **Signals:** `effect_requested(effect_id: String, ability: String, caster: int, target: int, amount: int)`
+
+- **Methods:** `register_effect(effect_id)`, `has_effect(effect_id) -> bool`
 
 #### `AttackBridge`
 
@@ -166,6 +184,15 @@ Source: `addons/cohors/dotnet/Economy/EconomyModule.cs`. Contracts and events: C
 - **Signals:** `resource_collected`, `resource_depleted`
 
 - **Methods:** `add_node(id, type, amount)`, `remove_node(id)`, `has_node(id)`, `remaining(id)`, `type_of(id)`, `is_depleted(id)`, `collect(node, requested, collector)`, `deplete(node, collector)`, `create_stock(capacity)`, `stock_amount(stock, type)`, `deposit(stock, type, amount)`, `withdraw(stock, type, amount)`, `collect_into(node, stock, requested, collector)`
+
+#### `SquadBridge`
+
+The GDScript handle on one `Squad`: membership, leader, and order fan-out stay in C#. Orders arrive as one `move_requested` or `attack_requested` per live member, so your game decides how a member obeys. Liveness is yours (for example from a damage model) and is set with `set_alive`.
+Source: `addons/cohors/dotnet/Gameplay/SquadBridge.cs`. Contracts and events: C-19.
+
+- **Signals:** `member_added(squad, member)`, `member_removed(squad, member)`, `leader_changed(squad, leader)` (the leader is invalid when the squad has none), `order_issued(squad, kind: String, recipients: int)`, `move_requested(member, destination: Vector2)`, `attack_requested(member, target)`
+
+- **Methods:** `configure(id)`, `set_alive(member, alive)`, `get_id()`, `get_leader()`, `get_size()`, `contains(member)`, `get_members()` (join order), `add(member) -> bool`, `remove(member) -> bool`, `notify_destroyed(member) -> bool`, `issue_move(anchor, slots, positions) -> int` (members without a slot go to `anchor`; `positions` maps member ID to its ground `Vector2`), `issue_attack(target) -> int` (both return the recipients)
 
 #### `ProductionModel`
 
@@ -244,3 +271,33 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `SquadMemberRemoved` | record struct | An entity left a squad. |  |
 | `SquadOrderIssued` | record struct | An order fanned out to Recipients live members. |  |
 | `TargetState` | record struct | What a target looks like to the attack rules, read fresh on every check. |  |
+
+### Construction (C#)
+
+Building placement and construction sites. A placement is a transaction: a preview validates a footprint without touching the world, and a commit revalidates and reserves it atomically. See [Gameplay modules](../../systems/gameplay) and `docs/construction.md` in the repository.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `ConstructionEvent` | record struct | A transition-only construction event (no per-frame progress). |  |
+| `ConstructionEventKind` | enum | The transitions a site reports: placed, started, completed, cancelled, failed. |  |
+| `ConstructionEventSink` | delegate | Where `ConstructionSystem` sends its events, synchronously and in order. |  |
+| `ConstructionSiteId` | record struct | The identity of a construction site; sequential from 1 in commit order, so a replay repeats it. |  |
+| `ConstructionSiteInfo` | record struct | A read-only copy of a site. |  |
+| `ConstructionState` | enum | Reserved, UnderConstruction, Completed; Reserved and UnderConstruction may become Cancelled or Failed. |  |
+| `ConstructionSystem` | class | Building placement and the construction-site lifecycle: preview, commit, contribute work, step, cancel. Your game spawns the building on completion. |  |
+| `ContributionResult` | record struct | The outcome of adding work to a site; `Applied` is the work actually added, clamped to what was left. |  |
+| `ContributionStatus` | enum | Why a contribution was or was not applied: applied, invalid amount, unknown site, duplicate, stale tick, and the other refusals. |  |
+| `DelegatePlacementConstraint` | class | Adapts a delegate to `IPlacementConstraint`. |  |
+| `Footprint` | class | A building footprint: a simple polygon in local units around the pivot (0, 0). |  |
+| `FootprintStatus` | enum | What the placement world says about a footprint, ignoring game rules. |  |
+| `IPlacementConstraint` | interface | A game rule on top of occupancy: terrain, slope, proximity, territory, allowed regions. |  |
+| `IPlacementWorld` | interface | The host's spatial representation (the placement adapter): any grid, hex, or continuous world; 2D uses XY and 3D uses XZ. |  |
+| `PlacementPoint` | record struct | A point on the ground plane, in world units. |  |
+| `PlacementReason` | enum | Why a placement is not allowed: invalid request, no world, stale owner, out of bounds, occupied, or a constraint. |  |
+| `PlacementRequest` | record | One placement, in world units. |  |
+| `PlacementResult` | record | The answer to a preview or a commit. |  |
+| `PlacementShape` | record | A footprint placed in the world: what an adapter and a constraint look at. |  |
+| `PlacementStatus` | enum | Accepted or rejected. |  |
+| `PlacementValidator` | class | Read-only placement validation. |  |
+| `PlacementViolation` | record struct | One reason a placement is not allowed. |  |
+| `ReservationToken` | record struct | An opaque handle to the occupancy an `IPlacementWorld` reserved. |  |

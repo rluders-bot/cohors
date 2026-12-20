@@ -28,15 +28,8 @@ every script in a `res://tutorial/` folder, named exactly as the code block's ti
 
 ## Known gaps
 
-Things the tutorials work around by hand, because the framework has no public extension point yet. They
-are tracked in [issue #211](https://github.com/rluders/cohors/issues/211):
+Things the tutorials work around by hand, because the framework has no public extension point yet:
 
-- Squads, abilities, and the ability library (C-19) are C# only; there is no GDScript surface.
-- `DamageableComponent` and `AttackComponent` need a 3D `BaseEntity` owner, so 2D entities cannot use
-  them. The [genre demos](https://github.com/rluders/cohors/blob/main/docs/tutorials/genre-demos.md)
-  drive the C# bridges directly.
-- `ProductionComponent` and `CollectableComponent` expect their owner to be a `BaseEntity`; there is no
-  documented entity contract for other hosts.
 - The editor plugin registers no node types yet (`plugin_types.gd` is empty), so every tutorial builds
   nodes from script instead of the Add Node dialog.
 - A plain `UnitEntity` or `UnitEntity2D` does not act on commands by itself: the owner script defines

@@ -83,8 +83,8 @@ def doc_files() -> list[Path]:
 
 def resolves(source: Path, target: str) -> bool:
     path = (source.parent / target).resolve()
-    if path.suffix in (".md", ".mdx", ".json", ".py", ".gd", ".cs", ".yml"):
-        candidates = [path]  # an explicit file suffix must exist as written
+    if path.suffix:
+        candidates = [path]  # an explicit suffix must exist as written; fallbacks only for suffixless routes
     else:
         candidates = [path, path.with_suffix(".md"), path.with_suffix(".mdx"), path / "index.mdx", path / "README.md"]
     if any(c.exists() for c in candidates):

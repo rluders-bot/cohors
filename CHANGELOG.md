@@ -52,12 +52,6 @@ scripts live now is in the [migration notes](website/content/docs/reference/migr
 
 ### Known gaps
 
-Tracked in [issue #211](https://github.com/rluders/cohors/issues/211):
-
-- Squads, abilities, and the ability library (C-19) are C# only; there is no GDScript surface.
-- `DamageableComponent` and `AttackComponent` need a 3D `BaseEntity` owner, so 2D entities cannot use them.
-- `ProductionComponent` needs `entity_id` and `team` on its owner, and `CollectableComponent` needs `team`;
-  there is no documented entity contract for hosts other than `BaseEntity`.
 - The editor plugin registers no node types yet (`plugin_types.gd` is empty).
 
 Release:

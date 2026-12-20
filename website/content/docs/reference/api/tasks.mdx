@@ -1,0 +1,42 @@
+---
+title: Tasks
+description: TaskScheduler, TaskSchedulerModel, task handlers and providers, and the task lifecycle events.
+---
+
+A generic task layer between commands and game behaviour (C-23). A game registers a handler per task kind and publishes work through a provider or `Submit`; the scheduler assigns each task to one eligible owner and advances it once per simulation tick. See [Gameplay modules](../../systems/gameplay) and `docs/tasks.md` in the repository.
+
+## C# types
+
+### Types you use from GDScript
+
+#### `TaskSchedulerModel`
+
+The GDScript handle on one `TaskScheduler`. A handler is any object with `is_eligible`, `update`, `on_interrupted`, and `on_ended` methods; a provider is any object with `publish(tick) -> Array`. Godot does not forward default arguments from GDScript, so every argument of `submit` is required.
+Source: `addons/cohors/dotnet/Tasks/TaskSchedulerModel.cs`. Contracts and events: C-23.
+
+- **Signals:** `task_event(sequence, kind, task, task_kind, owner, subject, state, tick, reason)`
+
+- **Methods:** `register_handler(kind, handler) -> bool`, `add_provider(provider)`, `remove_provider(provider)`, `add_owner(owner)`, `remove_owner(owner)`, `add_owners(owners)`, `remove_owners(owners)`, `submit(kind, payload, priority, subject, required_owner, discard_on_interrupt) -> int` (pass -1 for no subject or owner; 0 is never a valid task), `cancel(task, reason)`, `suspend(task, reason)`, `interrupt(task, reason)`, `resume(task)`, `assign(task, owner)`, `step(tick, fixed_delta)`, `get_state(task) -> String`, `active_task_of(owner) -> int`, `get_result(task) -> Dictionary`, `get_live_count() -> int`
+
+### C# types
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `InterruptPolicy` | enum | What happens to a task when something interrupts it: resume later or discard. | C-23 |
+| `ITaskHandler` | interface | The scheduling and lifecycle rules for one task kind: eligibility, one update per tick, and interruption and end callbacks. | C-23 |
+| `ITaskProvider` | interface | Your extension point for exposing available work during the scheduler's publish phase. | C-23 |
+| `ITaskSink` | interface | Where a provider offers work during `ITaskProvider.Publish`. | C-23 |
+| `TaskContext` | record struct | The read-only view a handler receives on each call. | C-23 |
+| `TaskEvent` | record struct | One lifecycle event (created, assigned, started, suspended, unassigned, resumed, completed, failed, cancelled), delivered synchronously and in order. | C-23 |
+| `TaskEventKind` | enum | The kinds of lifecycle event. | C-23 |
+| `TaskEventSink` | delegate | Where a scheduler sends its lifecycle events. | C-23 |
+| `TaskId` | record struct | The stable identity of a task for its whole life and after it ends. | C-23 |
+| `TaskInfo` | record struct | A snapshot of a live task, from `TaskScheduler.TryGetTask`. | C-23 |
+| `TaskLifecycle` | class | The lifecycle table, public so games and tests can check a transition without a scheduler. | C-23 |
+| `TaskOutcome` | record struct | A handler's answer for one tick. | C-23 |
+| `TaskOutcomeKind` | enum | What a handler reports for one tick: still running, completed, or failed. | C-23 |
+| `TaskPolicy` | record | The scheduler configuration as data. | C-23 |
+| `TaskRequest` | record struct | Work offered to the scheduler: kind, payload, priority, subject, required owner, and interrupt policy. | C-23 |
+| `TaskResult` | record struct | The terminal record kept for `TaskScheduler.TryGetResult`. | C-23 |
+| `TaskScheduler` | class | The task lifecycle and exclusive assignment. Ordering is deterministic: priority, provider order, creation order, then `EntityId`. | C-23 |
+| `TaskState` | enum | The lifecycle states; see `docs/tasks.md`. | C-23 |

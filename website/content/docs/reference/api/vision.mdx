@@ -25,13 +25,33 @@ Extends `TextureRect`. Contracts and events: C-01, C-15, E-02. Source: `addons/c
 
 - **Methods:** `refresh() -> void`, `world_to_minimap(plane_position) -> Vector2`, `get_marker_count() -> int`, `get_marker_ids() -> PackedInt64Array`, `get_marker_color(id) -> Color`, `is_marker_selected(id) -> bool`
 
-### `UnitVisionData`
+### `VisionOverlay2D`
 
-The per-unit vision record of the legacy path. Only used when `VisionManager.legacy_vision` is on.
+A 2D debug overlay: the cells the observing team has not seen, has explored, sees now, or cannot see through (walls), plus viewer radii and facing cones, drawn in one node with no node per cell or viewer. It only reads the `VisionManager`; it is off unless `enabled_at_runtime`, and while off it draws nothing and does not process.
 
-Extends `Resource`. Source: `addons/cohors/features/vision/unit_vision_data.gd`.
+Extends `Node2D`. Contracts and events: C-15. Source: `addons/cohors/debug/vision_overlay_2d.gd`.
 
-- **Methods:** `create(unit , fow_circle , shroud_circle , shape_3d) -> UnitVisionData`, `sync_position(texture_units_per_world_unit) -> void`, `should_emit_sync_position_helper(should_emit , preview, current) -> bool`
+- **Exports:** `manager_path`, `enabled_at_runtime`, `max_cells`, and the layer toggles `show_hidden`, `show_explored`, `show_visible`, `show_blocked`, `show_radii`, `show_cones`
+
+- **Methods:** `get_debug_stats() -> Dictionary`, `is_active() -> bool`, `refresh() -> void`
+
+### `VisionOverlay3D`
+
+The same overlay on the (x, z) grid plane at `height`, drawn with one `ImmediateMesh` that exists only while the overlay is active.
+
+Extends `Node3D`. Contracts and events: C-15. Source: `addons/cohors/debug/vision_overlay_3d.gd`.
+
+- **Exports:** `manager_path`, `enabled_at_runtime`, `max_cells`, `height`, and the same layer toggles as `VisionOverlay2D`
+
+- **Methods:** `get_debug_stats() -> Dictionary`, `is_active() -> bool`, `refresh() -> void`, `redraw() -> void`
+
+### `VisionOverlayModel`
+
+What both overlays draw, independent of 2D or 3D: the state of every cell for the observing team (`CellState`: `HIDDEN`, `EXPLORED`, `VISIBLE`, `BLOCKED`), the viewer radii, and the facing cones. It reads a `VisionManager` and its `VisionGrid` and never writes to them.
+
+Extends `RefCounted`. Contracts and events: C-15. Source: `addons/cohors/debug/vision_overlay_model.gd`.
+
+- **Methods:** `has_grid() -> bool`, `size() -> Vector2i`, `cell_size() -> float`, `team() -> int`, `cell_rect(cell) -> Rect2`, `visible_rect(focus, budget) -> Rect2i`, `cell_state(cell) -> int`, `states(area) -> PackedByteArray`, `viewers() -> Array[Dictionary]`, `cone_outline(viewer, as_cone) -> PackedVector2Array`
 
 ### `VisionManager`
 
@@ -39,11 +59,11 @@ Drives fog and visibility for the entities of a registry from a `VisionGrid`, pa
 
 Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/features/vision/vision_manager.gd`.
 
-- **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `legacy_vision`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`, `editor_only_circle_color`, `editor_only_circle_radius`, `editor_only_circle_position`
+- **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`, `editor_only_circle_color`, `editor_only_circle_radius`, `editor_only_circle_position`
 
 - **Signals:** `vision_changed(batch: Dictionary)`, `entity_revealed(team: int, ids: PackedInt64Array)`, `entity_hidden(team: int, ids: PackedInt64Array)`
 
-- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_vision_data() -> Dictionary`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `step_backend() -> void`
+- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_vision_data() -> Dictionary`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `get_viewers() -> Array[Dictionary]`, `get_tick() -> int`, `step_backend() -> void`
 
 ## C# types
 
@@ -63,7 +83,7 @@ Source: `addons/cohors/dotnet/Vision/VisionBenchmark.cs`.
 The GDScript facade over a vision backend: configure a grid, set blockers, update viewers and targets as packed arrays, and `compute(tick)` the batched E-07 changes.
 Source: `addons/cohors/dotnet/Vision/VisionGrid.cs`. Contracts and events: C-15, E-07.
 
-- **Methods:** `configure(width, height, cell_size, origin, teams)`, `set_blocked(cells, blocked)`, `update_viewers(ids, teams, positions, radii)`, `remove_viewers(ids)`, `update_targets(ids, positions)`, `remove_targets(ids)`, `compute(tick)`, `is_visible(team, cell)`, `is_explored(team, cell)`, `is_entity_visible(team, id)`, `get_state_bytes(team)`, `get_layer_pixels(team, min_state, color)`
+- **Methods:** `configure(width, height, cell_size, origin, teams)`, `set_blocked(cells, blocked)`, `update_viewers(ids, teams, positions, radii)`, `update_viewers_cone(ids, teams, positions, radii, facings, cones)`, `is_blocked(cell)`, `remove_viewers(ids)`, `update_targets(ids, positions)`, `remove_targets(ids)`, `compute(tick)`, `is_visible(team, cell)`, `is_explored(team, cell)`, `is_entity_visible(team, id)`, `get_state_bytes(team)`, `get_overlay_bytes(team, x, y, width, height)` (one batched read of a window of cell states for the overlays), `get_layer_pixels(team, min_state, color)`
 
 ### C# types
 

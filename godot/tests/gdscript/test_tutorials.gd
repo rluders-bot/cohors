@@ -31,6 +31,12 @@ func before_test() -> void:
 			for found in pattern.search_all(text):
 				blocks[found.get_string(1)] = found.get_string(2)
 	assert_bool(blocks.is_empty()).override_failure_message("no tutorial code blocks found in " + docs_dir).is_false()
+	# The units tutorial ends with an untitled "temporary" click-to-move handler that units.gd keeps for the
+	# next pages; later tutorials must override it, so the fixture carries it exactly as a reader has it.
+	var units_text := FileAccess.get_file_as_string(docs_dir.path_join("units.mdx"))
+	var handler := RegEx.create_from_string("(?s)```gdscript\\n(func _unhandled_input.*?)```").search(units_text)
+	assert_object(handler).override_failure_message("the temporary click handler of units.mdx is missing").is_not_null()
+	blocks["units.gd"] = (blocks["units.gd"] as String).rstrip("\n") + "\n\n\n" + handler.get_string(1)
 	for title: String in blocks:
 		var path := TUTORIAL_DIR.path_join(title)
 		var out := FileAccess.open(path, FileAccess.WRITE)
@@ -165,12 +171,38 @@ func test_economy_pays_for_and_produces_a_unit(dimension: int, _name: String, te
 	assert_int(world.economy_log.count(GameEvents.RESOURCE_DEPLETED)).is_equal(1)
 
 
+func _screen_of(world: Node, ground: Vector2) -> Vector2:
+	if world.dimension == SpatialDimension.DIM_2D:
+		return world.get_viewport().get_canvas_transform() * ground
+	return world.get_viewport().get_camera_3d().unproject_position(world.to_world(ground))
+
+
 func test_a_selection_click_does_not_move_units(dimension: int, _name: String, test_parameters := DIMENSIONS) -> void:
 	var world := await _boot("orders.gd", dimension)
-	var start: Vector2 = world.units[0].spatial.get_sim_position()
+	var starts: Array[Vector2] = []
+	for unit in world.units:
+		starts.append(unit.spatial.get_sim_position())
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	world._unhandled_input(click)
 	await _frames(30)
-	assert_float(world.units[0].spatial.get_sim_position().distance_to(start)).is_less(0.01)
+	for i in world.units.size():
+		assert_float(world.units[i].spatial.get_sim_position().distance_to(starts[i])).is_less(0.01)
+
+
+func test_click_selects_a_unit_and_right_click_moves_it_over_the_ground(dimension: int, _name: String, test_parameters := DIMENSIONS) -> void:
+	var world := await _boot("orders.gd", dimension)
+	await _frames(2)
+	var unit: Node = world.units[0]
+	var start: Vector2 = unit.spatial.get_sim_position()
+	# Layer 2 (the unit's pick body) answers a selection click; the ground is not selectable.
+	world.selection.select_at(_screen_of(world, start))
+	assert_array(world.selection.get_selected_ids()).is_equal([unit.entity_id])
+	# Layer 1 (the ground) answers the order, although the unit's pick body is on another layer.
+	var target := start + Vector2(8, -8)  # inside the 40 x 30 ground
+	var issued: Array = world.commands.issue_at(_screen_of(world, target))
+	assert_int(issued.size()).is_equal(1)
+	await _frames(90)
+	assert_float(unit.spatial.get_sim_position().distance_to(start)).is_greater(1.0)
+	assert_array(world.order_log).contains([GameEvents.ORDER_ISSUED])

@@ -15,7 +15,7 @@ raised by the C# `SnapshotBuffer`, and E-08 is a node-local signal on `StateMach
 |---|---|---|---|---|
 | E-01 | `EntitySpawned`, `EntityDespawned` | identity / registry | domain | M1 |
 | E-02 | `EntitySelected`, `EntityDeselected`, `SelectionChanged` | selection | domain | M1 |
-| E-03 | `OrderIssued`, `OrderCompleted`, `OrderFailed` | commands | domain | M1 |
+| E-03 | `OrderIssued`, `OrderCompleted`, `OrderFailed`, `OrderQueued`, `OrderStarted`, `OrderCancelled`, `OrderExecutionFailed` | commands | domain | M1 |
 | E-04 | `DamageApplied`, `EntityDestroyed` | combat | domain | M6 |
 | E-05 | `ResourceCollected`, `ResourceDepleted` (once per resource entry that reaches zero) | economy | domain | M6 |
 | E-06 | `ProductionQueued`, `ProductionStarted`, `ProductionProgress`, `ProductionCompleted` | production | domain | M6 |
@@ -57,7 +57,7 @@ sends E-02 (`selection_events`), `CommandManager` sends `order_issued` and `orde
 (`order_events`), `CollectableComponent` sends E-05 and `ProductionComponent` sends E-06 (their `channel`),
 `VisionManager` sends E-07 (`events`), and `ModuleRegistry` sends E-10 (`events`). The C# combat systems
 buffer E-04 events (`DamageApplied`, `EntityDestroyed`) for the host to drain and forward; the
-`DamageableComponent` forwards them to its `event_channel` for node entities. `order_completed` is not emitted yet. See
+`DamageableComponent` forwards them to its `event_channel` for node entities. `SimulationFacade.emit_order_events` sends the simulation's order lifecycle events (`order_queued`, `order_started`, `order_completed`, `order_execution_failed`, `order_cancelled`, `order_failed`) to a channel you pass. See
 [Commands and selection](../architecture/commands-and-selection).
 
 ## Who listens to what
