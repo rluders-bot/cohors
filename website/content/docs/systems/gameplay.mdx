@@ -67,12 +67,46 @@ flowchart LR
 - The module reports completion; **your game decides what to spawn** — it never instantiates scenes by
   itself.
 
+## Building placement and construction sites
+
+- A **placement** is a transaction: a preview validates a footprint without touching the world; a commit
+  revalidates and reserves it atomically through your `IPlacementWorld` adapter (any grid, hex or continuous
+  world; 2D uses XY, 3D uses XZ).
+- Game rules (terrain, slope, territory, proximity) plug in as `IPlacementConstraint`s; a rejection lists every
+  reason.
+- An accepted placement becomes a **construction site**: builders add integer work (`Contribute`) or the
+  simulation tick adds passive work (`Step`). Cancel or fail releases the reservation once.
+- Completion fires once and hands your game the reservation token; **your game spawns the building**.
+  See `docs/construction.md` in the repository for the contract.
+
 ## Squads and abilities
 
 - A squad shares move and attack orders across members and survives the leader's death by rule.
 - An ability is a definition Resource with a cooldown, a target rule, and an effect hook — the extension
   point for game-specific abilities.
 - The first example ability is built only on public APIs, to prove the extension point.
+- **From GDScript**, use `SquadBridge`, `AbilityLibraryBridge` and `AbilityBridge`. IDs cross as packed `int`s.
+  `SquadBridge` emits `member_added`, `member_removed`, `leader_changed`, `order_issued`, and one
+  `move_requested` / `attack_requested` per live member; liveness comes from `set_alive`. `AbilityBridge.try_use()`
+  takes the target state as a Dictionary, returns `""` or a reason such as `on_cooldown`, and emits
+  `ability_used` / `ability_failed`. Effects arrive as the `effect_requested` signal after
+  `register_effect(effect_id)`; no GDScript `Callable` is stored on the C# side.
+
+## Minimal entity contract
+
+`DamageableComponent`, `AttackComponent`, `ProductionComponent` and `CollectableComponent` work on any
+2D or 3D host node, not only a `BaseEntity`, as long as it exposes `entity_id: int` and `team: int` and has a
+`Components` child holding the component nodes. `BaseComponent.is_entity(node)` checks the contract.
+
+## Tasks
+
+A generic task layer sits between commands and game behavior. A game registers a **handler** per task
+kind, publishes work through a **provider** or `Submit`, and the scheduler assigns each task to one eligible
+owner, advances it once per simulation tick, and reports `created`, `assigned`, `started`, `completed`,
+`failed`, `cancelled` (and suspend/resume) events with stable task and entity IDs and a reason. Claims are
+exclusive and ordering is deterministic: priority, provider order, creation order, then `EntityId`.
+Harvesting and building are consumers of this layer, not part of it. See `docs/tasks.md` in the repository
+for the lifecycle, the handler contract and C# and GDScript examples.
 
 ## Attributes and modifiers
 

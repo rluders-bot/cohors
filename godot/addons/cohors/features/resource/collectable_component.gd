@@ -96,9 +96,9 @@ func deplete() -> void:
 
 func _resolve_id() -> int:
 	var entity := owner if owner != null else get_parent()
-	while entity != null and not (entity is BaseEntity):
+	while entity != null and not BaseComponent.is_entity(entity):
 		entity = entity.get_parent()
-	if entity is BaseEntity and entity.has_entity_id():
+	if entity != null and EntityId.is_valid(entity.entity_id):
 		return entity.entity_id
 	# Standalone node (no entity or no registry): a local ID that never collides within this process.
 	_local_ids += 1

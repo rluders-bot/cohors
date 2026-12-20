@@ -26,7 +26,7 @@ Code: `godot/addons/cohors/editor/debug_dock.gd` (UI), `editor/debug_graph.gd` (
 |---|---|---|
 | Grid and chunks | Navigation grid revision, size, and what the grid overlay drew last frame | `NavigationGridRuntime`, grid overlays |
 | Flow field and path | Pathfinder implementation (managed/native), flow cache entries, bytes, hits/misses, invalidations/evictions, last query | `GridNavigationBackend` |
-| Vision visibility | Whatever a vision backend reports from `get_debug_stats()`; the node joins group `cohors_vision_debug` | M5 vision tasks |
+| Vision visibility | Whatever a vision backend reports from `get_debug_stats()`; the node joins group `cohors_vision_debug` | `VisionOverlay2D/3D` (M5-05) |
 | Movement and steering | Registered movers, per-phase step time (µs), simulated units, rejected commands | `MovementSystem`, simulation driver |
 | Simulation tick stages | Tick number, last step time per stage (commands, navigation intent, steering, movement, post-step), dropped steps | `SimulationDriver` |
 | Snapshot sizes | Units in the snapshot and an estimated packed size (24 bytes per unit: id, position, velocity) | `SimulationDriver` |
@@ -48,6 +48,5 @@ with the switch in the state you do not want.
 ## Limits
 
 - The dock sees the edited scene, not a separately running game process (no remote debugging).
-- The vision panel and vision overlay toggle show "no data" until the M5 vision backend and overlay join
-  the groups above.
+- The vision panel shows "no data" while the vision overlay is off or has not drawn.
 - Tick stage times are zero until the simulation has stepped (the panel says so).

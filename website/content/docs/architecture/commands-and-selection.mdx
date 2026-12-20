@@ -178,6 +178,19 @@ signals — and exposes `selected_ids` and `last_order`. It keeps no global stat
 The 3D sandbox wires both managers to `demo/common/events/selection_events.tres` and
 `order_events.tres`.
 
+## Queued orders
+
+A MOVE has a `policy`: `Command.POLICY_REPLACE` (the default, same as before), `POLICY_APPEND` (join the
+unit's pending orders; it starts at once when the unit is idle) or `POLICY_INTERRUPT` (cancel the active
+order, keep the pending ones). `Command.STOP` cancels the active and pending orders. Groups stay batched:
+one dispatch is one call to `SimulationFacade.submit_move_orders(ids, offsets, targets, policies)`.
+
+The simulation owns the queues, one per unit, bounded by `SimulationConfig.MaxQueuedOrders`. Read them with
+`SimulationFacade.get_orders(id)` (C#: `SimulationWorld.TryGetOrders`). A failed order (no path) skips to the
+next one by default, or cancels the rest with `OrderFailurePolicy.StopQueue`. Publish the lifecycle with
+`SimulationFacade.emit_order_events(channel)`: `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_COMPLETED`,
+`ORDER_EXECUTION_FAILED` (an accepted order that could not run) and `ORDER_CANCELLED`; `ORDER_FAILED` stays "refused". Details and trade-offs: `docs/orders.md` in the repository.
+
 ## Where commands execute
 
 | Phase | Executor | Status |

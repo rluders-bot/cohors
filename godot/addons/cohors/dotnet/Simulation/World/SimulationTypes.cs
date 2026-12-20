@@ -10,7 +10,7 @@ public enum SimCommandKind : byte
 {
 	/// <summary>Walk to <see cref="SimCommand.Target"/>.</summary>
 	Move = 1,
-	/// <summary>Drop the current order and decelerate.</summary>
+	/// <summary>Cancel the active order and every pending one, and decelerate.</summary>
 	Stop = 2,
 	/// <summary>Walk to a random point within <see cref="SimCommand.Radius"/> of the target, drawn from the world RNG (M4-07).</summary>
 	Wander = 3,
@@ -22,14 +22,18 @@ public enum SimCommandKind : byte
 /// the command is applied: a stale or unknown ID is rejected on its own (counted in
 /// <see cref="SimulationWorld.RejectedCommands"/>) and never affects the other recipients. The array is
 /// read when the command is applied, so callers must not change it after submitting. Targets are
-/// ground-plane world units (3D callers use x, z).
+/// ground-plane world units (3D callers use x, z). <see cref="Policy"/> says how a Move or Wander meets the
+/// orders a unit already has (M8-02); Replace, the default, is the immediate order of M4-06.
 /// </summary>
-public readonly record struct SimCommand(SimCommandKind Kind, EntityId[] Recipients, Vec2 Target, float Radius = 0f)
+public readonly record struct SimCommand(SimCommandKind Kind, EntityId[] Recipients, Vec2 Target, float Radius = 0f,
+	OrderPolicy Policy = OrderPolicy.Replace)
 {
-	public static SimCommand Move(EntityId[] recipients, Vec2 target) => new(SimCommandKind.Move, recipients, target);
+	public static SimCommand Move(EntityId[] recipients, Vec2 target, OrderPolicy policy = OrderPolicy.Replace) =>
+		new(SimCommandKind.Move, recipients, target, 0f, policy);
 	public static SimCommand Stop(EntityId[] recipients) => new(SimCommandKind.Stop, recipients, Vec2.Zero);
-	public static SimCommand Wander(EntityId unit, Vec2 center, float radius) => new(SimCommandKind.Wander, new[] { unit }, center, radius);
-	public static SimCommand Move(EntityId unit, Vec2 target) => Move(new[] { unit }, target);
+	public static SimCommand Wander(EntityId unit, Vec2 center, float radius, OrderPolicy policy = OrderPolicy.Replace) =>
+		new(SimCommandKind.Wander, new[] { unit }, center, radius, policy);
+	public static SimCommand Move(EntityId unit, Vec2 target, OrderPolicy policy = OrderPolicy.Replace) => Move(new[] { unit }, target, policy);
 	public static SimCommand Stop(EntityId unit) => Stop(new[] { unit });
 }
 
@@ -66,6 +70,12 @@ public sealed record SimulationConfig
 	public ISteeringKernel? SteeringKernel { get; init; }
 	/// <summary>Optional batch grid search kernel (the C++ pathfinder of M2-09). Null runs the C# <c>GridPathfinder</c>.</summary>
 	public IPathKernel? PathKernel { get; init; }
+	/// <summary>Pending orders one unit may hold behind its active one (M8-02). An Append past it is rejected whole; no order is dropped silently.</summary>
+	public int MaxQueuedOrders { get; init; } = 8;
+	/// <summary>What a failed active order does to the pending ones.</summary>
+	public OrderFailurePolicy OrderFailure { get; init; } = OrderFailurePolicy.SkipFailed;
+	/// <summary>Order events kept until drained; past it the oldest are dropped (the latest kept) and counted in <see cref="SimulationWorld.DroppedOrderEvents"/>.</summary>
+	public int MaxBufferedOrderEvents { get; init; } = 65_536;
 }
 
 /// <summary>

@@ -16,14 +16,14 @@ public sealed record CommandBatch(ulong Tick, SimCommand[] Commands);
 /// boundaries survive a round trip. Text format, one line per header or command; floats are written as
 /// their exact bit patterns in hex so a round trip is lossless.
 /// <code>
-/// cohors-command-log 1
+/// cohors-command-log 2
 /// batch &lt;tick&gt; &lt;count&gt;
-/// &lt;kind&gt; &lt;idPacked,idPacked,...&gt; &lt;xBits&gt; &lt;yBits&gt; &lt;radiusBits&gt;
+/// &lt;kind&gt; &lt;idPacked,idPacked,...&gt; &lt;xBits&gt; &lt;yBits&gt; &lt;radiusBits&gt; &lt;policy&gt;
 /// </code>
 /// </summary>
 public sealed class CommandLog
 {
-	private const string Header = "cohors-command-log 1";
+	private const string Header = "cohors-command-log 2";
 
 	private readonly List<CommandBatch> _batches = new();
 
@@ -50,7 +50,8 @@ public sealed class CommandLog
 			{
 				sb.Append(((byte)c.Kind).ToString(CultureInfo.InvariantCulture)).Append(' ')
 					.Append(string.Join(',', (c.Recipients ?? Array.Empty<EntityId>()).Select(r => r.Packed.ToString(CultureInfo.InvariantCulture)))).Append(' ')
-					.Append(Bits(c.Target.X)).Append(' ').Append(Bits(c.Target.Y)).Append(' ').Append(Bits(c.Radius)).Append('\n');
+					.Append(Bits(c.Target.X)).Append(' ').Append(Bits(c.Target.Y)).Append(' ').Append(Bits(c.Radius)).Append(' ')
+					.Append(((byte)c.Policy).ToString(CultureInfo.InvariantCulture)).Append('\n');
 			}
 		}
 		return sb.ToString();
@@ -83,7 +84,7 @@ public sealed class CommandLog
 			for (var i = 0; i < count; i++)
 			{
 				var f = lines[line++].Split(' ');
-				if (f.Length != 5)
+				if (f.Length != 6)
 				{
 					throw new FormatException($"bad command at line {line}");
 				}
@@ -94,7 +95,7 @@ public sealed class CommandLog
 				}).ToArray();
 				commands[i] = new SimCommand((SimCommandKind)byte.Parse(f[0], CultureInfo.InvariantCulture),
 					recipients,
-					new Vec2(FromBits(f[2]), FromBits(f[3])), FromBits(f[4]));
+					new Vec2(FromBits(f[2]), FromBits(f[3])), FromBits(f[4]), (OrderPolicy)byte.Parse(f[5], CultureInfo.InvariantCulture));
 			}
 			if (log._batches.Count > 0 && tick < log._batches[^1].Tick)
 			{

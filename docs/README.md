@@ -15,6 +15,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How do projectiles resolve hits and stay separate from visuals? | [projectiles.md](projectiles.md) |
 | Contributors | How do the 2D and 3D cameras differ? | [camera.md](camera.md) |
 | Contributors | How are orders built, validated, and dispatched? | [commands.md](commands.md) |
+| Contributors | How do queued, appended, and interrupted unit orders work? | [orders.md](orders.md) |
 | Contributors | How do I write or swap a navigation backend? | [navigation.md](navigation.md) |
 | Contributors | What does the editor debug dock show and how do I add a panel source? | [debug-dock.md](debug-dock.md) |
 | Contributors | How do the steering stages turn a target into a velocity? | [movement.md](movement.md) |
@@ -27,6 +28,8 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How does framework code read positions in 2D and 3D? | [spatial.md](spatial.md) |
 | Contributors | How do production queues work and who spawns the result? | [production.md](production.md) |
 | Contributors | How do numeric attributes and modifiers compose, expire and get evaluated? | [attributes.md](attributes.md) |
+| Contributors | How do generic tasks get assigned, interrupted and finished (lifecycle, claims, events)? | [tasks.md](tasks.md) |
+| Contributors | How do building placement and construction sites work? | [construction.md](construction.md) |
 | Contributors | How do neighbour queries work (spatial hash, result cap, cell size)? | [spatial-index.md](spatial-index.md) |
 | Contributors | How does grid visibility work (line of sight, cone, explored vs visible, events)? | [vision.md](vision.md) |
 | Contributors | How are simulation entities stored (SoA arrays, ID allocator, component mask, memory)? | [entity-storage.md](entity-storage.md) |

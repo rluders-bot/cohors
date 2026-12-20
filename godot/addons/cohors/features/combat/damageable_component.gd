@@ -3,7 +3,8 @@ extends BaseComponent
 class_name DamageableComponent
 ## Node-entity facade over the C# damage model (C-16, M6-01). Every health rule (clamping, overkill,
 ## death once, repair limits) lives in DamageModelBridge/DamageModel; this node only forwards calls
-## and publishes the results as signals and E-04 events.
+## and publishes the results as signals and E-04 events. The owner can be any 2D or 3D entity node that
+## exposes `entity_id` and `team` (BaseEntity is one such node).
 
 ## Emitted when damage is applied (shim for one milestone; prefer `event_channel`).
 signal on_damage(damage: int)
@@ -25,7 +26,7 @@ var current_health : int :
 
 
 func _ready() -> void:
-	assert(get_owner() is BaseEntity, "Scene's owner isn't of type BaseEntity. Scene's owner name: " + get_owner().name)
+	assert(BaseComponent.is_entity(owner), "DamageableComponent's owner must expose `entity_id` and `team` (a BaseEntity, or any 2D/3D node that meets the minimal entity contract).")
 	_model.Configure(max_health, is_repairable)  # After all properties are set
 
 
@@ -59,5 +60,5 @@ func is_alive() -> bool:
 func _publish(event_name: StringName, source: int, data: Dictionary) -> void:
 	if event_channel == null:
 		return
-	var subject: int = owner.entity_id if owner is BaseEntity else EntityId.INVALID
+	var subject := BaseComponent.entity_id_of(owner)
 	event_channel.emit(GameEvent.create(event_name, subject, source, null, data))

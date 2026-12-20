@@ -198,9 +198,9 @@ public class SimulationDeterminismTest
 		log.Record(5, new[] { SimCommand.Stop(Id(0)) });
 		try { log.Record(4, new[] { SimCommand.Stop(Id(0)) }); AssertThat(false).OverrideFailureMessage("Record accepted a lower tick").IsTrue(); }
 		catch (ArgumentException) { }
-		try { CommandLog.Parse("cohors-command-log 1\nbatch 5 0\nbatch 4 0\n"); AssertThat(false).OverrideFailureMessage("Parse accepted a lower tick").IsTrue(); }
+		try { CommandLog.Parse("cohors-command-log 2\nbatch 5 0\nbatch 4 0\n"); AssertThat(false).OverrideFailureMessage("Parse accepted a lower tick").IsTrue(); }
 		catch (FormatException) { }
-		try { CommandLog.Parse("cohors-command-log 1\nbatch 0 2147483647\n"); AssertThat(false).OverrideFailureMessage("Parse accepted a huge count").IsTrue(); }
+		try { CommandLog.Parse("cohors-command-log 2\nbatch 0 2147483647\n"); AssertThat(false).OverrideFailureMessage("Parse accepted a huge count").IsTrue(); }
 		catch (FormatException) { }
 	}
 

@@ -7,7 +7,14 @@ extends Resource
 const MOVE := &"move"
 const ATTACK := &"attack"
 const FOLLOW := &"follow"
-const TYPES: Array[StringName] = [MOVE, ATTACK, FOLLOW]
+## Cancels the recipients' active and pending orders (M8-02); needs no target.
+const STOP := &"stop"
+const TYPES: Array[StringName] = [MOVE, ATTACK, FOLLOW, STOP]
+## How a MOVE meets the orders its recipients already hold (M8-02): the values of
+## SimulationFacade.OrderPolicy. REPLACE is the immediate order every MOVE was before queues.
+const POLICY_REPLACE := 0
+const POLICY_APPEND := 1
+const POLICY_INTERRUPT := 2
 
 @export var type: StringName
 ## The issuing team.
@@ -18,6 +25,8 @@ const TYPES: Array[StringName] = [MOVE, ATTACK, FOLLOW]
 @export var target_id: int = EntityId.INVALID
 ## The target world position (MOVE): Vector3 in 3D, Vector2 in 2D; null when unused.
 @export var target_position: Variant = null
+## The queue policy of a MOVE: POLICY_REPLACE (default), POLICY_APPEND or POLICY_INTERRUPT.
+@export var policy: int = POLICY_REPLACE
 ## Command-specific data.
 @export var payload: Dictionary = {}
 ## Who issued it, e.g. {"source": "player", "manager": path}.
