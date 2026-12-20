@@ -2,6 +2,7 @@ namespace RTSFramework.Gameplay;
 
 using System;
 using System.Collections.Generic;
+using Godot;
 using RTSFramework.Core;
 
 /// <summary>What the host wants a contained entity to be while inside. The core only reports it; it never removes the entity from the simulation.</summary>
@@ -27,12 +28,22 @@ public enum ContainerDestroyedOutcome
 /// <summary>Host-authored capacity and acceptance policy of one container (M9-02).</summary>
 public interface IContainmentRules
 {
+	/// <summary>Capacity in host-defined slots (not occupants). Each occupant costs <see cref="SlotsFor"/> slots.</summary>
 	int Capacity { get; }
 	OccupantMode OccupantMode { get; }
 	ContainerDestroyedOutcome OnContainerDestroyed { get; }
 
 	/// <summary>Eligibility (ownership, faction, size...). Called after the registry's own checks and before any mutation.</summary>
 	bool Accepts(EntityId container, EntityId occupant);
+
+	/// <summary>Slots the occupant takes in the container (size policy). Must be at least 1, otherwise the enter is rejected. Evaluated once, when the occupant enters.</summary>
+	int SlotsFor(EntityId container, EntityId occupant) => 1;
+
+	/// <summary>Host validation of the exit position (blocked tile, out of range...). Exit restores spatial participation there only when this returns true.</summary>
+	bool ValidateExit(EntityId container, EntityId occupant, Vector3 position) => true;
+
+	/// <summary>Where a forced ejection or container destruction should place the occupant, or null when the host places it. A position that fails <see cref="ValidateExit"/> is reported as null.</summary>
+	Vector3? EjectPosition(EntityId container, EntityId occupant) => null;
 }
 
 /// <summary>Default <see cref="IContainmentRules"/>: fixed values plus an optional acceptance callback.</summary>
@@ -42,8 +53,18 @@ public sealed class ContainmentRules : IContainmentRules
 	public OccupantMode OccupantMode { get; init; } = OccupantMode.Active;
 	public ContainerDestroyedOutcome OnContainerDestroyed { get; init; } = ContainerDestroyedOutcome.Eject;
 	public Func<EntityId, EntityId, bool>? Acceptance { get; init; }
+	public Func<EntityId, EntityId, int>? Slots { get; init; }
+	public Func<EntityId, EntityId, Vector3, bool>? ExitValidator { get; init; }
+	public Func<EntityId, EntityId, Vector3?>? EjectPlacement { get; init; }
 
 	public bool Accepts(EntityId container, EntityId occupant) => Acceptance == null || Acceptance(container, occupant);
+
+	public int SlotsFor(EntityId container, EntityId occupant) => Slots == null ? 1 : Slots(container, occupant);
+
+	public bool ValidateExit(EntityId container, EntityId occupant, Vector3 position) =>
+		ExitValidator == null || ExitValidator(container, occupant, position);
+
+	public Vector3? EjectPosition(EntityId container, EntityId occupant) => EjectPlacement?.Invoke(container, occupant);
 }
 
 public enum ContainmentResult
@@ -56,6 +77,9 @@ public enum ContainmentResult
 	AlreadyContained,
 	WouldCreateCycle,
 	CapacityExceeded,
+
+	/// <summary>The host rejected the exit position (<see cref="IContainmentRules.ValidateExit"/>); the occupant stays inside.</summary>
+	ExitBlocked,
 	Rejected,
 	NotContained,
 	DuplicateInBatch,
@@ -84,12 +108,25 @@ public enum ContainmentEventKind
 	OccupantLost,
 }
 
-public readonly record struct ContainmentEvent(ContainmentEventKind Kind, EntityId Container, EntityId Occupant, EntityId Other);
+/// <param name="Position">Validated exit position for <see cref="ContainmentEventKind.Exited"/> and, when the host supplied one, <see cref="ContainmentEventKind.Ejected"/>; null otherwise.</param>
+public readonly record struct ContainmentEvent(ContainmentEventKind Kind, EntityId Container, EntityId Occupant, EntityId Other, Vector3? Position = null);
+
+public readonly record struct ExitRequest(EntityId Occupant, Vector3 Position);
+
+public enum StagedKind
+{
+	Enter,
+	Exit,
+}
+
+/// <summary>The outcome of one staged request applied by <see cref="ContainmentRegistry.Commit"/>.</summary>
+public readonly record struct StagedOutcome(long Tick, long Sequence, StagedKind Kind, EntityId Container, EntityId Occupant, ContainmentResult Result);
 
 /// <summary>An immutable copy of one container's state; later changes do not affect it.</summary>
 public sealed record ContainerSnapshot(
 	EntityId Container,
 	int Capacity,
+	int UsedSlots,
 	OccupantMode OccupantMode,
 	IReadOnlyList<EntityId> Occupants);
 
@@ -97,39 +134,60 @@ public sealed record ContainerSnapshot(
 /// Containment (M9-02): an explicit container-to-occupant relationship over entity IDs, separate
 /// from squads. It owns membership and nothing else: it never touches SimulationWorld, positions,
 /// ownership or Nodes (parenting is an adapter concern). Every operation validates before it mutates,
-/// so enter, exit and transfer are atomic; the registry is single-threaded, so same-tick attempts are
-/// serialised in call order and capacity cannot be exceeded. Occupants keep join order. Events are
-/// buffered for the host to drain, and each transition emits exactly once.
+/// so enter, exit and transfer are atomic. Capacity is counted in host-defined slots.
+/// Hosts that want deterministic same-tick contention stage requests (<see cref="StageEnter"/>,
+/// <see cref="StageExit"/>) and apply them at the tick boundary with <see cref="Commit"/>, which orders
+/// them by command sequence, then <see cref="EntityId.Packed"/>, regardless of staging order. The direct
+/// <see cref="Enter"/>/<see cref="Exit"/> calls apply immediately in call order. A contained entity is
+/// non-spatial (<see cref="IsSpatial"/>) but stays addressable through the container queries. Occupants
+/// keep join order. Events are buffered (bounded) for the host to drain; each transition emits exactly once.
 /// </summary>
 public sealed class ContainmentRegistry
 {
+	/// <summary>Default ceiling on buffered events when the host never calls <see cref="ClearEvents"/>.</summary>
+	public const int DefaultMaxEvents = 4096;
+
 	private sealed class Container
 	{
 		public IContainmentRules Rules = null!;
 		public readonly List<EntityId> Occupants = new();
+		public readonly Dictionary<EntityId, int> Cost = new();
+		public int UsedSlots;
 	}
+
+	private readonly record struct Staged(long Sequence, StagedKind Kind, EntityId Container, EntityId Occupant, Vector3 Position, int Order);
 
 	private readonly Dictionary<EntityId, Container> _containers = new();
 	private readonly List<EntityId> _containerOrder = new();
 	private readonly Dictionary<EntityId, EntityId> _containerOf = new();
 	private readonly List<ContainmentEvent> _events = new();
+	private readonly List<Staged> _staged = new();
 	private readonly Func<EntityId, bool> _isAlive;
+	private readonly int _maxEvents;
 
 	/// <param name="isAlive">Liveness lookup (read-only entity lookup, stale IDs are not alive); null treats every valid ID as alive.</param>
-	public ContainmentRegistry(Func<EntityId, bool>? isAlive = null)
+	/// <param name="maxEvents">Ceiling on buffered events; further events are dropped and counted in <see cref="DroppedEvents"/>.</param>
+	public ContainmentRegistry(Func<EntityId, bool>? isAlive = null, int maxEvents = DefaultMaxEvents)
 	{
 		_isAlive = isAlive ?? (id => id.IsValid);
+		_maxEvents = Math.Max(0, maxEvents);
 	}
 
 	public IReadOnlyList<ContainmentEvent> Events => _events;
 
+	/// <summary>Events discarded because the buffer was full. State changes still happened; only the notification was lost.</summary>
+	public int DroppedEvents { get; private set; }
+
 	/// <summary>Clears the buffered events once the host has delivered them.</summary>
 	public void ClearEvents() => _events.Clear();
 
-	/// <summary>Registers a container. Returns false for an invalid, stale or already registered ID, or negative capacity.</summary>
+	/// <summary>Requests staged and not yet committed.</summary>
+	public int PendingCount => _staged.Count;
+
+	/// <summary>Registers a container. Returns false for an invalid, stale or already registered ID, null rules, or negative capacity.</summary>
 	public bool RegisterContainer(EntityId container, IContainmentRules rules)
 	{
-		if (!container.IsValid || !_isAlive(container) || _containers.ContainsKey(container) || rules.Capacity < 0)
+		if (rules == null || !container.IsValid || !_isAlive(container) || _containers.ContainsKey(container) || rules.Capacity < 0)
 		{
 			return false;
 		}
@@ -142,12 +200,22 @@ public sealed class ContainmentRegistry
 
 	public bool IsContained(EntityId occupant) => _containerOf.ContainsKey(occupant);
 
+	/// <summary>
+	/// False while the entity is inside a container: it takes no part in movement, selection, vision, target
+	/// acquisition or spatial queries until it exits. Spatial adapters filter with this.
+	/// </summary>
+	public bool IsSpatial(EntityId id) => !_containerOf.ContainsKey(id);
+
 	/// <summary>The container holding <paramref name="occupant"/>, or <see cref="EntityId.Invalid"/>.</summary>
 	public EntityId ContainerOf(EntityId occupant) => _containerOf.TryGetValue(occupant, out var c) ? c : EntityId.Invalid;
 
-	/// <summary>True when the occupant is inside a container whose rules suspend it; hosts use this to skip it.</summary>
+	/// <summary>True when the occupant is inside a container whose rules suspend it; hosts use this to skip it in simulation (in addition to being non-spatial).</summary>
 	public bool IsSuspended(EntityId occupant) =>
 		_containerOf.TryGetValue(occupant, out var c) && _containers[c].Rules.OccupantMode == OccupantMode.Suspended;
+
+	/// <summary>Slots still free in the container, or -1 for an unknown container.</summary>
+	public int FreeSlots(EntityId container) =>
+		_containers.TryGetValue(container, out var state) ? state.Rules.Capacity - state.UsedSlots : -1;
 
 	/// <summary>An immutable snapshot, or null for an unknown container.</summary>
 	public ContainerSnapshot? Snapshot(EntityId container)
@@ -156,7 +224,7 @@ public sealed class ContainmentRegistry
 		{
 			return null;
 		}
-		return new ContainerSnapshot(container, state.Rules.Capacity, state.Rules.OccupantMode, state.Occupants.ToArray());
+		return new ContainerSnapshot(container, state.Rules.Capacity, state.UsedSlots, state.Rules.OccupantMode, state.Occupants.ToArray());
 	}
 
 	/// <summary>Immutable snapshots of every container, in registration order.</summary>
@@ -170,12 +238,58 @@ public sealed class ContainmentRegistry
 		return all.ToArray();
 	}
 
+	/// <summary>Stages an enter request for the next <see cref="Commit"/>. <paramref name="sequence"/> is the host's command sequence.</summary>
+	public void StageEnter(long sequence, EntityId container, EntityId occupant) =>
+		_staged.Add(new Staged(sequence, StagedKind.Enter, container, occupant, default, _staged.Count));
+
+	/// <summary>Stages an exit request (with the host's chosen exit position) for the next <see cref="Commit"/>.</summary>
+	public void StageExit(long sequence, EntityId occupant, Vector3 exitPosition) =>
+		_staged.Add(new Staged(sequence, StagedKind.Exit, EntityId.Invalid, occupant, exitPosition, _staged.Count));
+
+	/// <summary>
+	/// Applies every staged request at the tick boundary, ordered by command sequence, then
+	/// <see cref="EntityId.Packed"/> of the occupant (staging order only breaks exact ties), and clears the stage.
+	/// Capacity reservation and membership change are atomic per request, so contention for the last slot
+	/// always has the same winner. Returns one outcome per request, in application order.
+	/// </summary>
+	public IReadOnlyList<StagedOutcome> Commit(long tick)
+	{
+		var ordered = _staged.ToArray();
+		_staged.Clear();
+		Array.Sort(ordered, (a, b) =>
+		{
+			var c = a.Sequence.CompareTo(b.Sequence);
+			if (c == 0)
+			{
+				c = a.Occupant.Packed.CompareTo(b.Occupant.Packed);
+			}
+			return c != 0 ? c : a.Order.CompareTo(b.Order);
+		});
+		var outcomes = new List<StagedOutcome>(ordered.Length);
+		foreach (var request in ordered)
+		{
+			var container = request.Container;
+			ContainmentResult result;
+			if (request.Kind == StagedKind.Enter)
+			{
+				result = Enter(request.Container, request.Occupant);
+			}
+			else
+			{
+				container = ContainerOf(request.Occupant);
+				result = Exit(request.Occupant, request.Position);
+			}
+			outcomes.Add(new StagedOutcome(tick, request.Sequence, request.Kind, container, request.Occupant, result));
+		}
+		return outcomes;
+	}
+
 	public ContainmentResult Enter(EntityId container, EntityId occupant)
 	{
-		var result = ValidateEnter(container, occupant, 0, null);
+		var result = ValidateEnter(container, occupant, 0, out var cost);
 		if (result == ContainmentResult.Ok)
 		{
-			AddOccupant(container, occupant);
+			AddOccupant(container, occupant, cost);
 			Emit(ContainmentEventKind.Entered, container, occupant);
 		}
 		return result;
@@ -188,17 +302,20 @@ public sealed class ContainmentRegistry
 	public ContainmentResult[] EnterBatch(EntityId container, IReadOnlyList<EntityId> occupants, bool allOrNothing = false)
 	{
 		var results = new ContainmentResult[occupants.Count];
-		var pending = new List<EntityId>(occupants.Count);
+		var pending = new List<(EntityId Occupant, int Cost)>(occupants.Count);
+		var pendingSlots = 0;
 		var seen = new HashSet<EntityId>();
 		var failed = false;
 		for (var i = 0; i < occupants.Count; i++)
 		{
+			var cost = 0;
 			results[i] = seen.Add(occupants[i])
-				? ValidateEnter(container, occupants[i], pending.Count, pending)
+				? ValidateEnter(container, occupants[i], pendingSlots, out cost)
 				: ContainmentResult.DuplicateInBatch;
 			if (results[i] == ContainmentResult.Ok)
 			{
-				pending.Add(occupants[i]);
+				pending.Add((occupants[i], cost));
+				pendingSlots += cost;
 			}
 			else
 			{
@@ -216,45 +333,54 @@ public sealed class ContainmentRegistry
 			}
 			return results;
 		}
-		foreach (var occupant in pending)
+		foreach (var (occupant, cost) in pending)
 		{
-			AddOccupant(container, occupant);
+			AddOccupant(container, occupant, cost);
 			Emit(ContainmentEventKind.Entered, container, occupant);
 		}
 		return results;
 	}
 
-	/// <summary>A voluntary exit. Returns <see cref="ContainmentResult.NotContained"/> when the entity is not inside anything.</summary>
-	public ContainmentResult Exit(EntityId occupant)
+	/// <summary>
+	/// A voluntary exit at <paramref name="exitPosition"/>. Returns <see cref="ContainmentResult.NotContained"/> when the
+	/// entity is not inside anything and <see cref="ContainmentResult.ExitBlocked"/> (occupant stays inside) when the
+	/// host rejects the position. On success the occupant is spatial again and the event carries the position.
+	/// </summary>
+	public ContainmentResult Exit(EntityId occupant, Vector3 exitPosition)
 	{
 		if (!_containerOf.TryGetValue(occupant, out var container))
 		{
 			return ContainmentResult.NotContained;
 		}
+		if (!_containers[container].Rules.ValidateExit(container, occupant, exitPosition))
+		{
+			return ContainmentResult.ExitBlocked;
+		}
 		RemoveOccupant(container, occupant);
-		Emit(ContainmentEventKind.Exited, container, occupant);
+		Emit(ContainmentEventKind.Exited, container, occupant, exitPosition);
 		return ContainmentResult.Ok;
 	}
 
-	public ContainmentResult[] ExitBatch(IReadOnlyList<EntityId> occupants)
+	public ContainmentResult[] ExitBatch(IReadOnlyList<ExitRequest> requests)
 	{
-		var results = new ContainmentResult[occupants.Count];
-		for (var i = 0; i < occupants.Count; i++)
+		var results = new ContainmentResult[requests.Count];
+		for (var i = 0; i < requests.Count; i++)
 		{
-			results[i] = Exit(occupants[i]);
+			results[i] = Exit(requests[i].Occupant, requests[i].Position);
 		}
 		return results;
 	}
 
-	/// <summary>Forced ejection of one occupant (host request). Same state change as <see cref="Exit"/>, reported as <see cref="ContainmentEventKind.Ejected"/>.</summary>
+	/// <summary>Forced ejection of one occupant (host request). Same state change as <see cref="Exit"/> without the host veto; the host-suggested position (if valid) rides on the <see cref="ContainmentEventKind.Ejected"/> event.</summary>
 	public ContainmentResult Eject(EntityId occupant)
 	{
 		if (!_containerOf.TryGetValue(occupant, out var container))
 		{
 			return ContainmentResult.NotContained;
 		}
+		var position = EjectPositionFor(container, occupant);
 		RemoveOccupant(container, occupant);
-		Emit(ContainmentEventKind.Ejected, container, occupant);
+		Emit(ContainmentEventKind.Ejected, container, occupant, position);
 		return ContainmentResult.Ok;
 	}
 
@@ -284,14 +410,14 @@ public sealed class ContainmentRegistry
 		{
 			return ContainmentResult.AlreadyContained;
 		}
-		var result = ValidateEnter(destination, occupant, 0, null, ignoreMembership: true);
+		var result = ValidateEnter(destination, occupant, 0, out var cost, ignoreMembership: true);
 		if (result != ContainmentResult.Ok)
 		{
 			return result;
 		}
 		RemoveOccupant(source, occupant);
-		AddOccupant(destination, occupant);
-		_events.Add(new ContainmentEvent(ContainmentEventKind.Transferred, source, occupant, destination));
+		AddOccupant(destination, occupant, cost);
+		AddEvent(new ContainmentEvent(ContainmentEventKind.Transferred, source, occupant, destination));
 		return ContainmentResult.Ok;
 	}
 
@@ -321,10 +447,14 @@ public sealed class ContainmentRegistry
 			}
 			foreach (var occupant in state.Occupants)
 			{
-				Emit(lose ? ContainmentEventKind.OccupantLost : ContainmentEventKind.Ejected, id, occupant);
 				if (lose)
 				{
+					Emit(ContainmentEventKind.OccupantLost, id, occupant);
 					NotifyDestroyed(occupant);
+				}
+				else
+				{
+					Emit(ContainmentEventKind.Ejected, id, occupant, EjectPositionFor(state, id, occupant));
 				}
 			}
 			known = true;
@@ -361,8 +491,9 @@ public sealed class ContainmentRegistry
 		return removed;
 	}
 
-	private ContainmentResult ValidateEnter(EntityId container, EntityId occupant, int pendingCount, List<EntityId>? pending, bool ignoreMembership = false)
+	private ContainmentResult ValidateEnter(EntityId container, EntityId occupant, int pendingSlots, out int cost, bool ignoreMembership = false)
 	{
+		cost = 0;
 		if (!_containers.TryGetValue(container, out var state))
 		{
 			return ContainmentResult.UnknownContainer;
@@ -387,7 +518,12 @@ public sealed class ContainmentRegistry
 		{
 			return ContainmentResult.WouldCreateCycle;
 		}
-		if (state.Occupants.Count + pendingCount >= state.Rules.Capacity)
+		cost = state.Rules.SlotsFor(container, occupant);
+		if (cost < 1)
+		{
+			return ContainmentResult.Rejected;
+		}
+		if ((long)state.UsedSlots + pendingSlots + cost > state.Rules.Capacity)
 		{
 			return ContainmentResult.CapacityExceeded;
 		}
@@ -409,18 +545,45 @@ public sealed class ContainmentRegistry
 		return false;
 	}
 
-	private void AddOccupant(EntityId container, EntityId occupant)
+	private Vector3? EjectPositionFor(EntityId container, EntityId occupant) =>
+		EjectPositionFor(_containers[container], container, occupant);
+
+	private static Vector3? EjectPositionFor(Container state, EntityId container, EntityId occupant)
 	{
-		_containers[container].Occupants.Add(occupant);
+		var position = state.Rules.EjectPosition(container, occupant);
+		return position.HasValue && state.Rules.ValidateExit(container, occupant, position.Value) ? position : null;
+	}
+
+	private void AddOccupant(EntityId container, EntityId occupant, int cost)
+	{
+		var state = _containers[container];
+		state.Occupants.Add(occupant);
+		state.Cost[occupant] = cost;
+		state.UsedSlots += cost;
 		_containerOf[occupant] = container;
 	}
 
 	private void RemoveOccupant(EntityId container, EntityId occupant)
 	{
-		_containers[container].Occupants.Remove(occupant);
+		var state = _containers[container];
+		state.Occupants.Remove(occupant);
+		if (state.Cost.Remove(occupant, out var cost))
+		{
+			state.UsedSlots -= cost;
+		}
 		_containerOf.Remove(occupant);
 	}
 
-	private void Emit(ContainmentEventKind kind, EntityId container, EntityId occupant) =>
-		_events.Add(new ContainmentEvent(kind, container, occupant, EntityId.Invalid));
+	private void Emit(ContainmentEventKind kind, EntityId container, EntityId occupant, Vector3? position = null) =>
+		AddEvent(new ContainmentEvent(kind, container, occupant, EntityId.Invalid, position));
+
+	private void AddEvent(ContainmentEvent e)
+	{
+		if (_events.Count >= _maxEvents)
+		{
+			DroppedEvents++;
+			return;
+		}
+		_events.Add(e);
+	}
 }

@@ -2,6 +2,7 @@ namespace RTSFramework.Tests;
 
 using System.Collections.Generic;
 using System.Linq;
+using Godot;
 using GdUnit4;
 using RTSFramework.Core;
 using RTSFramework.Gameplay;
@@ -121,8 +122,8 @@ public class ContainmentTest
 	{
 		var r = Make();
 		r.Enter(Bunker, A);
-		AssertThat(r.Exit(A)).IsEqual(ContainmentResult.Ok);
-		AssertThat(r.Exit(A)).IsEqual(ContainmentResult.NotContained);
+		AssertThat(r.Exit(A, Vector3.Zero)).IsEqual(ContainmentResult.Ok);
+		AssertThat(r.Exit(A, Vector3.Zero)).IsEqual(ContainmentResult.NotContained);
 		AssertThat(r.Events.Count(e => e.Kind == ContainmentEventKind.Exited)).IsEqual(1);
 		AssertThat(r.Enter(Truck, A)).IsEqual(ContainmentResult.Ok);
 	}
@@ -194,7 +195,7 @@ public class ContainmentTest
 		AssertThat(snap.Occupants.Count).IsEqual(1);
 		AssertThat(r.IsSuspended(A)).IsTrue();
 		AssertThat(r.IsSuspended(C)).IsFalse();
-		r.Exit(A);
+		r.Exit(A, Vector3.Zero);
 		AssertThat(r.IsSuspended(A)).IsFalse();
 	}
 
@@ -207,5 +208,141 @@ public class ContainmentTest
 		AssertThat(r.EjectAll(Bunker)).IsEqual(2);
 		AssertThat(r.Events[0].Occupant == B && r.Events[1].Occupant == A).IsTrue();
 		AssertThat(r.Events.All(e => e.Kind == ContainmentEventKind.Ejected)).IsTrue();
+	}
+
+	[TestCase]
+	public void StagedContentionForLastSlotHasSameWinnerInBothStagingOrders()
+	{
+		foreach (var aFirst in new[] { true, false })
+		{
+			var r = Make(1);
+			if (aFirst)
+			{
+				r.StageEnter(7, Bunker, A);
+				r.StageEnter(7, Bunker, B);
+			}
+			else
+			{
+				r.StageEnter(7, Bunker, B);
+				r.StageEnter(7, Bunker, A);
+			}
+			var outcomes = r.Commit(10);
+			AssertThat(r.ContainerOf(A) == Bunker).IsTrue();
+			AssertThat(r.IsContained(B)).IsFalse();
+			AssertThat(outcomes[0].Occupant == A && outcomes[0].Result == ContainmentResult.Ok).IsTrue();
+			AssertThat(outcomes[1].Result).IsEqual(ContainmentResult.CapacityExceeded);
+			AssertThat(r.PendingCount).IsEqual(0);
+		}
+	}
+
+	[TestCase]
+	public void LowerCommandSequenceWinsBeforePackedIdBreaksTies()
+	{
+		var r = Make(1);
+		r.StageEnter(2, Bunker, A);
+		r.StageEnter(1, Bunker, B);
+		r.Commit(1);
+		AssertThat(r.ContainerOf(B) == Bunker).IsTrue();
+		AssertThat(r.IsContained(A)).IsFalse();
+	}
+
+	[TestCase]
+	public void StagedExitFreesSlotForLaterSequenceInSameCommit()
+	{
+		var r = Make(1);
+		r.Enter(Bunker, A);
+		r.StageEnter(2, Bunker, B);
+		r.StageExit(1, A, new Vector3(1, 0, 1));
+		var outcomes = r.Commit(3);
+		AssertThat(outcomes[0].Kind).IsEqual(StagedKind.Exit);
+		AssertThat(outcomes[0].Container == Bunker).IsTrue();
+		AssertThat(r.ContainerOf(B) == Bunker).IsTrue();
+	}
+
+	[TestCase]
+	public void SlotCostsCountAgainstCapacity()
+	{
+		var r = new ContainmentRegistry();
+		r.RegisterContainer(Bunker, new ContainmentRules { Capacity = 3, Slots = (_, o) => o == A ? 2 : 1 });
+		AssertThat(r.Enter(Bunker, A)).IsEqual(ContainmentResult.Ok);
+		AssertThat(r.FreeSlots(Bunker)).IsEqual(1);
+		AssertThat(r.Snapshot(Bunker)!.UsedSlots).IsEqual(2);
+		AssertThat(r.Enter(Bunker, B)).IsEqual(ContainmentResult.Ok);
+		AssertThat(r.Enter(Bunker, C)).IsEqual(ContainmentResult.CapacityExceeded);
+		r.Exit(A, Vector3.Zero);
+		AssertThat(r.FreeSlots(Bunker)).IsEqual(2);
+	}
+
+	[TestCase]
+	public void SlotCostsApplyToBatchesAndNonPositiveCostIsRejected()
+	{
+		var r = new ContainmentRegistry();
+		r.RegisterContainer(Bunker, new ContainmentRules { Capacity = 3, Slots = (_, o) => o == C ? 0 : 2 });
+		var results = r.EnterBatch(Bunker, new[] { A, B, C });
+		AssertThat(results[0]).IsEqual(ContainmentResult.Ok);
+		AssertThat(results[1]).IsEqual(ContainmentResult.CapacityExceeded);
+		AssertThat(results[2]).IsEqual(ContainmentResult.Rejected);
+	}
+
+	[TestCase]
+	public void ContainedEntitiesAreNonSpatialUntilTheyExit()
+	{
+		var r = Make();
+		AssertThat(r.IsSpatial(A)).IsTrue();
+		r.Enter(Bunker, A);
+		AssertThat(r.IsSpatial(A)).IsFalse();
+		AssertThat(r.IsSpatial(Bunker)).IsTrue();
+		r.Exit(A, Vector3.Zero);
+		AssertThat(r.IsSpatial(A)).IsTrue();
+	}
+
+	[TestCase]
+	public void ExitIsValidatedAndBlockedExitKeepsOccupantInside()
+	{
+		var r = new ContainmentRegistry();
+		r.RegisterContainer(Bunker, new ContainmentRules { Capacity = 2, ExitValidator = (_, _, p) => p.X >= 0 });
+		r.Enter(Bunker, A);
+		r.ClearEvents();
+		AssertThat(r.Exit(A, new Vector3(-1, 0, 0))).IsEqual(ContainmentResult.ExitBlocked);
+		AssertThat(r.IsContained(A)).IsTrue();
+		AssertThat(r.Events.Count).IsEqual(0);
+		AssertThat(r.Exit(A, new Vector3(2, 0, 3))).IsEqual(ContainmentResult.Ok);
+		AssertThat(r.Events[0].Position == new Vector3(2, 0, 3)).IsTrue();
+	}
+
+	[TestCase]
+	public void EjectionCarriesOnlyValidatedHostPositions()
+	{
+		var r = new ContainmentRegistry();
+		r.RegisterContainer(Bunker, new ContainmentRules
+		{
+			Capacity = 2,
+			EjectPlacement = (_, o) => o == A ? new Vector3(1, 0, 1) : new Vector3(-5, 0, 0),
+			ExitValidator = (_, _, p) => p.X >= 0,
+		});
+		r.EnterBatch(Bunker, new[] { A, B });
+		r.ClearEvents();
+		r.NotifyDestroyed(Bunker);
+		AssertThat(r.Events[1].Position == new Vector3(1, 0, 1)).IsTrue();
+		AssertThat(r.Events[2].Position.HasValue).IsFalse();
+	}
+
+	[TestCase]
+	public void EventBufferIsBoundedAndCountsDrops()
+	{
+		var r = new ContainmentRegistry(null, 2);
+		r.RegisterContainer(Bunker, new ContainmentRules { Capacity = 5 });
+		r.EnterBatch(Bunker, new[] { A, B, C });
+		AssertThat(r.Events.Count).IsEqual(2);
+		AssertThat(r.DroppedEvents).IsEqual(1);
+		AssertThat(r.Snapshot(Bunker)!.Occupants.Count).IsEqual(3);
+	}
+
+	[TestCase]
+	public void NullRulesAreRefused()
+	{
+		var r = new ContainmentRegistry();
+		AssertThat(r.RegisterContainer(Bunker, null!)).IsFalse();
+		AssertThat(r.IsContainer(Bunker)).IsFalse();
 	}
 }
