@@ -56,6 +56,18 @@ stateDiagram-v2
   </Boundary>
 </Diagram>
 
+## Height-aware line of sight
+
+By default elevation never affects visibility. Turn on `height_aware` on the Vision manager to let terrain and
+walls with height block or allow sight: feed ground elevations with `set_cell_elevations` and wall tops with
+`set_occluder_tops` (world units on the Y axis), and viewers look from `viewer_eye_height` above their cell's
+ground. A viewer on low ground cannot see behind a tall ridge; a viewer on a hill sees over it. A ray exactly
+at an occluder's top passes. A blocked cell without a top height occludes `default_blocker_height` above its
+ground, never infinitely. The model is 2.5D: one ground height and one top per cell, so overhangs, tunnels and
+stacked surfaces are not supported. Fog, minimap and the batched events work as before. `trace_ray` and the
+`VisionRayDebug3D` overlay show which cell blocked a sight line and at what heights. The native backend stays
+on the flat rule.
+
 ## Parity and debugging
 
 The same grid, viewers, and walls run in 2D and 3D and give the same visible and explored cells; the

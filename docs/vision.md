@@ -20,8 +20,10 @@ its blocked cells as sight blockers. The backend keeps its own visibility state 
 the world, so navigation revisions are untouched. `SyncBlockers(world)` re-reads only chunks whose
 revision changed; a blocker change recomputes visibility on the next `Compute`.
 
-The grid is 2D in both modes (the plane is (x, z) in 3D). **Height rule:** elevation never affects
-visibility; only blocked cells occlude. Per-unit Area3D shapes are not used.
+The grid is 2D in both modes (the plane is (x, z) in 3D). **Height rule (default, policy `Flat`):**
+elevation never affects visibility; only blocked cells occlude. An opt-in `HeightAware2_5D` policy
+(M8-07) changes that; see [Height-aware line of sight](#height-aware-line-of-sight-m8-07). Per-unit
+Area3D shapes are not used.
 
 ## Rules (the parity contract)
 
@@ -48,6 +50,56 @@ ascending) and the count of newly explored cells; entity IDs in ascending packed
 tracked with `UpdateTargets` and are revealed when their cell is visible to a team. If nothing was
 pushed since the last call the batch is empty and no work is done. Events are returned, not raised;
 the GDScript signals arrive with M5-03.
+
+## Height-aware line of sight (M8-07)
+
+`GridVisionBackend.EnableHeightAware(options)` switches the backend from `Flat` to `HeightAware2_5D`;
+`DisableHeightAware()` switches back. **Without the opt-in nothing changes**: the flat Bresenham path,
+its corner rule and its tests are untouched, and the C++ backend stays `Flat` (no native height-aware
+tier; a native tier needs ADR-026 benchmark evidence first).
+
+**Units and coordinates.** All heights are world units on the Y axis of 3D (the 2D XY / 3D XZ plane
+mapping of the grid is unchanged; cell mapping and negative/boundary rules are still C-08).
+
+| Datum | Source |
+|---|---|
+| ground elevation per cell | `NavigationWorld` cell elevation, read by `SyncBlockers` (absolute Y) |
+| occluder top per cell (optional) | `SetOccluderTop(cell, topY)`, absolute Y; `NaN` clears it |
+| viewer eye | `VisionViewer.EyeHeight`: offset **above** the ground of the viewer's cell (absolute eye = ground + offset) |
+| target point | the target cell's occluder top if it has one above its ground (walls are seen by their top), else ground + `CellSampleHeight` |
+
+A cell occludes up to `max(ground, explicit top)`; a blocked cell **without** an explicit top occludes up to
+`ground + DefaultBlockerHeight` (default 2). Missing height data is therefore a finite wall, never an
+infinite one, and a ground cell with no data simply occludes as terrain.
+
+**Rule.** The ray runs from the viewer's eye above its cell centre to the target point above the target
+cell centre; its height is linear in distance. A supercover walk (exact integer comparisons) visits every
+cell the centre-to-centre segment crosses and samples the ray at the projection of that cell's centre. A cell
+occludes when `ray < top - 1e-6` (so a ray exactly at a top, or on a straight ramp, passes: boundary
+inclusive for the viewer). The viewer cell and the target cell are never tested, so same-cell targets are
+visible, walls are visible, and an out-of-grid viewer sees nothing. A segment through an exact cell corner
+is blocked only when both cells beside the corner occlude (the height-aware counterpart of the flat
+no-corner-cutting rule); otherwise it passes. Range, facing cone, per-team state and explored cells work as
+before.
+
+**Updates.** Elevation changes arrive with `SyncBlockers` (chunk revisions) and top changes with
+`SetOccluderTop`; both are staged and take effect at the next `Compute`, which still emits one E-07
+`VisionChanged` / `EntityRevealed` / `EntityHidden` per team with the existing ordering. Entities are
+revealed when their *cell* is visible, so entity reveal, fog and minimap consume the same state as before.
+
+**Limitations (2.5D).** One ground height and one occluder top per cell: no overhangs, tunnels, bridges
+with a walkable layer below, or several vertical surfaces per cell. A cell is sampled at its centre, so a
+ridge narrower than a cell is only as good as the elevation written to the cell. Targets are looked at as
+cells (not at an individual entity height); viewers in the same team do not share eye heights.
+
+**Debug.** `GridVisionBackend.TraceRay` (`VisionGrid.trace_ray`, `VisionManager.trace_ray`) returns every
+sampled cell with ray height, occluder top and the first blocking cell, from the same kernel as `Compute`.
+`VisionRayDebug3D.show_trace` draws it: blue eye-to-target line, green bar where the ray clears a cell,
+red where it is occluded, yellow cross on the first blocker.
+
+Manager: `height_aware`, `default_blocker_height`, `cell_sample_height`, `viewer_eye_height`;
+`set_cell_elevations`, `set_occluder_tops`. Tests: `tests/csharp/GridVisionHeightTest.cs`,
+`tests/gdscript/test_vision_height.gd`.
 
 ## Native backend (M5-02)
 

@@ -16,7 +16,7 @@ namespace RTSFramework.Vision;
 [GlobalClass]
 public partial class VisionGrid : RefCounted
 {
-	private readonly IVisionBackend _backend = new GridVisionBackend();
+	private readonly GridVisionBackend _backend = new();
 	private NavigationWorld? _world;
 
 	public int width_cells => _backend.WidthCells;
@@ -67,7 +67,17 @@ public partial class VisionGrid : RefCounted
 	/// Like <see cref="update_viewers"/> with a facing vector and a full cone angle (radians) per viewer;
 	/// a cone of 0 sees all around (M5-05, so the overlay and the parity tests can use cones).
 	/// </summary>
-	public int update_viewers_cone(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones)
+	public int update_viewers_cone(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones) =>
+		PushViewers(ids, teams, positions, radii, facings, cones, null);
+
+	/// <summary>
+	/// <see cref="update_viewers_cone"/> plus one eye height per viewer (world units above the ground elevation of
+	/// its cell); only the height-aware policy reads it. A size mismatch accepts none.
+	/// </summary>
+	public int update_viewers_3d(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones, float[] eye_heights) =>
+		eye_heights.Length != ids.Length ? 0 : PushViewers(ids, teams, positions, radii, facings, cones, eye_heights);
+
+	private int PushViewers(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones, float[]? eyeHeights)
 	{
 		if (_world == null || ids.Length != teams.Length || ids.Length != positions.Length || ids.Length != radii.Length
 			|| ids.Length != facings.Length || ids.Length != cones.Length)
@@ -80,7 +90,7 @@ public partial class VisionGrid : RefCounted
 			// A negative team maps to ushort.MaxValue, which the backend rejects.
 			var team = teams[i] < 0 ? ushort.MaxValue : (ushort)Math.Min(teams[i], ushort.MaxValue);
 			viewers[i] = new VisionViewer(EntityId.FromGodot(ids[i]), team, positions[i].X, positions[i].Y, radii[i],
-				facings[i].X, facings[i].Y, cones[i]);
+				facings[i].X, facings[i].Y, cones[i], EyeHeight: eyeHeights?[i] ?? 0f);
 		}
 		return _backend.UpdateViewers(viewers);
 	}
@@ -89,6 +99,99 @@ public partial class VisionGrid : RefCounted
 	public bool is_blocked(Vector2I cell) =>
 		_world != null && cell.X >= 0 && cell.Y >= 0 && cell.X < _world.WidthCells && cell.Y < _world.HeightCells
 		&& _world.GetCell(new CellCoord(cell.X, cell.Y)).Blocked;
+
+	/// <summary>Opts in to the height-aware 2.5D policy (M8-07); false on a negative or non-finite height or before configure.</summary>
+	public bool enable_height_aware(float default_blocker_height, float cell_sample_height)
+	{
+		if (_world == null || !float.IsFinite(default_blocker_height) || default_blocker_height < 0f || !float.IsFinite(cell_sample_height))
+		{
+			return false;
+		}
+		_backend.EnableHeightAware(new HeightAwareOptions(default_blocker_height, cell_sample_height));
+		return true;
+	}
+
+	/// <summary>Back to the default flat policy.</summary>
+	public void disable_height_aware()
+	{
+		if (_world != null)
+		{
+			_backend.DisableHeightAware();
+		}
+	}
+
+	public bool is_height_aware() => _backend.Policy == VisionPolicy.HeightAware2_5D;
+
+	/// <summary>Sets ground elevations (world units, the 3D Y of the terrain) for cells; parallel arrays, out-of-grid cells ignored. Returns how many were applied.</summary>
+	public int set_elevations(Vector2[] cells, float[] elevations)
+	{
+		if (_world == null || cells.Length != elevations.Length)
+		{
+			return 0;
+		}
+		var applied = 0;
+		for (var i = 0; i < cells.Length; i++)
+		{
+			if (float.IsFinite(elevations[i]) && _world.SetElevation(new CellCoord((int)MathF.Floor(cells[i].X), (int)MathF.Floor(cells[i].Y)), elevations[i]))
+			{
+				applied++;
+			}
+		}
+		_backend.SyncBlockers(_world);
+		return applied;
+	}
+
+	/// <summary>Sets absolute occluder tops (world Y) for cells, or clears them with NaN; staged until the next compute. Returns how many were applied.</summary>
+	public int set_occluder_tops(Vector2[] cells, float[] tops)
+	{
+		if (_world == null || cells.Length != tops.Length)
+		{
+			return 0;
+		}
+		var applied = 0;
+		for (var i = 0; i < cells.Length; i++)
+		{
+			if (_backend.SetOccluderTop(new CellCoord((int)MathF.Floor(cells[i].X), (int)MathF.Floor(cells[i].Y)), tops[i]))
+			{
+				applied++;
+			}
+		}
+		return applied;
+	}
+
+	/// <summary>
+	/// Debug: explains one height-aware sight line. Returns <c>in_bounds</c>, <c>visible</c>, <c>eye_height</c>,
+	/// <c>target_height</c>, <c>first_blocker</c> (cell or Vector2I(-1, -1)) and <c>samples</c>: one Dictionary per
+	/// sampled cell with <c>cell</c>, <c>t</c>, <c>ray_height</c>, <c>occluder_top</c> and <c>occludes</c>.
+	/// </summary>
+	public Godot.Collections.Dictionary trace_ray(Vector2I viewer_cell, float eye_height, Vector2I target_cell)
+	{
+		var trace = _world == null
+			? new VisionRayTrace(false, false, 0, 0, Array.Empty<VisionRaySample>())
+			: _backend.TraceRay(new CellCoord(viewer_cell.X, viewer_cell.Y), eye_height, new CellCoord(target_cell.X, target_cell.Y));
+		var samples = new Godot.Collections.Array();
+		foreach (var s in trace.Samples)
+		{
+			samples.Add(new Godot.Collections.Dictionary
+			{
+				["cell"] = new Vector2I(s.Cell.X, s.Cell.Y),
+				["t"] = s.T,
+				["ray_height"] = s.RayHeight,
+				["occluder_top"] = s.OccluderTop,
+				["occludes"] = s.Occludes,
+			});
+		}
+		var first = trace.FirstBlocker;
+		return new Godot.Collections.Dictionary
+		{
+			["in_bounds"] = trace.InBounds,
+			["visible"] = trace.Visible,
+			["eye_height"] = trace.EyeHeight,
+			["target_height"] = trace.TargetHeight,
+			["first_blocker"] = first.HasValue ? new Vector2I(first.Value.Cell.X, first.Value.Cell.Y) : new Vector2I(-1, -1),
+			["samples"] = samples,
+		};
+	}
 
 	public void remove_viewers(long[] ids)
 	{

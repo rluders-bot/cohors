@@ -60,6 +60,21 @@ var _texture_units_per_world_unit: int = 2
 ## Side of one visibility cell in world units. The fog texture keeps texture_units_per_world_unit, so a
 ## cell covers cell_size * texture_units_per_world_unit pixels.
 @export_range(0.25, 16.0, 0.25, "suffix:m") var grid_cell_size : float = 1.0
+## Opt-in 2.5D height-aware line of sight (M8-07). Off: elevation never affects visibility (the flat
+## 2D rule, unchanged). On: terrain elevation and occluder tops fed through `set_cell_elevations` /
+## `set_occluder_tops` can block or permit sight. See docs/vision.md "Height-aware line of sight".
+@export var height_aware : bool = false:
+	set(value):
+		height_aware = value
+		if _grid != null:
+			_apply_height_policy()
+## Height above its ground at which a blocked cell with no explicit occluder top occludes (world units).
+## Finite on purpose: missing height data is never an infinite wall.
+@export_range(0.0, 1000.0, 0.1, "suffix:m") var default_blocker_height : float = 2.0
+## Height above ground at which an ordinary cell is looked at (world units).
+@export_range(-100.0, 100.0, 0.1, "suffix:m") var cell_sample_height : float = 0.0
+## Eye height above the ground of every viewer's cell (world units); read only when `height_aware`.
+@export_range(0.0, 100.0, 0.1, "suffix:m") var viewer_eye_height : float = 1.6
 ## Where E-07 events go as GameEvents (vision_changed, entity_revealed, entity_hidden); optional.
 @export var events : EventChannel
 ## Optional simulation (C-12): its units are viewers of `simulation_team` with `simulation_sight_range`.
@@ -82,6 +97,8 @@ var _tick : int = 0
 var _fog_dirty : bool = true
 var _own_ids : Dictionary = {}      # id -> true, tracked entities of observing_team last tick
 var _blocked : Dictionary = {}      # Vector2i -> true, wall cells kept across a reconfigure
+var _elevations : Dictionary = {}   # Vector2i -> float, ground elevations kept across a reconfigure
+var _occluder_tops : Dictionary = {} # Vector2i -> float, occluder tops kept across a reconfigure
 var _viewer_ids : Dictionary = {}   # id -> true, viewers pushed last tick
 var _target_ids : Dictionary = {}   # id -> true, targets pushed last tick
 # Viewers pushed last tick as packed arrays; get_viewers() builds dictionaries only when asked.
@@ -197,6 +214,51 @@ func set_blocked_cells(cells : Array[Vector2i], blocked : bool = true) -> int:
 	return _grid.set_blocked(points, blocked)
 
 
+## Sets ground elevations (world Y of the terrain) for cells (Vector2i); parallel arrays. Only read when
+## `height_aware`. Returns how many cells changed.
+func set_cell_elevations(cells : Array[Vector2i], elevations : PackedFloat32Array) -> int:
+	if _grid == null or cells.size() != elevations.size():
+		return 0
+	var points := PackedVector2Array()
+	for i in cells.size():
+		points.append(Vector2(cells[i]))
+		_elevations[cells[i]] = elevations[i]
+	_fog_dirty = true
+	return _grid.set_elevations(points, elevations)
+
+
+## Sets absolute occluder tops (world Y) for cells, e.g. a wall's top; NAN clears one. Staged: visibility
+## changes at the next backend step. Only read when `height_aware`.
+func set_occluder_tops(cells : Array[Vector2i], tops : PackedFloat32Array) -> int:
+	if _grid == null or cells.size() != tops.size():
+		return 0
+	var points := PackedVector2Array()
+	for i in cells.size():
+		points.append(Vector2(cells[i]))
+		if is_nan(tops[i]):
+			_occluder_tops.erase(cells[i])
+		else:
+			_occluder_tops[cells[i]] = tops[i]
+	_fog_dirty = true
+	return _grid.set_occluder_tops(points, tops)
+
+
+## Debug: why can (or can't) a viewer in `viewer_cell` at `eye_height` see `target_cell`? Returns the
+## VisionGrid.trace_ray() Dictionary (samples, first_blocker). Empty on the legacy path.
+func trace_ray(viewer_cell : Vector2i, eye_height : float, target_cell : Vector2i) -> Dictionary:
+	if _grid == null:
+		return {}
+	return _grid.trace_ray(viewer_cell, eye_height, target_cell)
+
+
+func _apply_height_policy() -> void:
+	if height_aware:
+		_grid.enable_height_aware(default_blocker_height, cell_sample_height)
+	else:
+		_grid.disable_height_aware()
+	_fog_dirty = true
+
+
 ## The explored layer of the fog as an image (one pixel per cell): shroud color where the observing
 ## team has seen the cell. Null without the backend.
 func get_explored_image() -> Image:
@@ -287,6 +349,22 @@ func _configure_grid() -> bool:
 		for cell in _blocked:
 			walls.append(Vector2(cell))
 		_grid.set_blocked(walls, true)
+	if not _elevations.is_empty():
+		var cells := PackedVector2Array()
+		var heights := PackedFloat32Array()
+		for cell in _elevations:
+			cells.append(Vector2(cell))
+			heights.append(_elevations[cell])
+		_grid.set_elevations(cells, heights)
+	if not _occluder_tops.is_empty():
+		var top_cells := PackedVector2Array()
+		var tops := PackedFloat32Array()
+		for cell in _occluder_tops:
+			top_cells.append(Vector2(cell))
+			tops.append(_occluder_tops[cell])
+		_grid.set_occluder_tops(top_cells, tops)
+	if height_aware:
+		_apply_height_policy()
 	_fog_dirty = true
 	return true
 
@@ -372,7 +450,13 @@ func _feed_backend() -> void:
 	_own_ids = own_now
 	_drop_vanished(_viewer_ids, v_ids, false)
 	_drop_vanished(_target_ids, t_ids, true)
-	_grid.update_viewers_cone(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones)
+	if height_aware:
+		var eyes := PackedFloat32Array()
+		eyes.resize(v_ids.size())
+		eyes.fill(viewer_eye_height)
+		_grid.update_viewers_3d(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones, eyes)
+	else:
+		_grid.update_viewers_cone(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones)
 	_info_ids = v_ids
 	_info_teams = v_teams
 	_info_pos = v_pos
