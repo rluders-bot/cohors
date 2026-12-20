@@ -25,6 +25,7 @@ cohors/
 │   │   ├── dotnet/Core/          # C# interop probe (M0-02), EntityId (M1-01)
 │   │   ├── dotnet/Navigation/    # navigation backends, grid world, pathfinding (M2)
 │   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01), native switch (M3-05)
+│   │   ├── dotnet/Tasks/         # generic task lifecycle and scheduler, TaskSchedulerModel (M8-01)
 │   │   ├── plugin.cfg
 │   │   ├── plugin_types.gd       # the only list of registered node types (M0-07, C-21)
 │   │   ├── editor/               # EditorModule table, shared validation, module graph, validate_project.gd (M7-01)
