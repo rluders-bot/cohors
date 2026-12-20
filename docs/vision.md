@@ -161,16 +161,13 @@ facade over `GridVisionBackend`. No circle or shape node is created per unit.
 - **Events (E-07).** Signals `vision_changed`, `entity_revealed`, `entity_hidden` and, with an
   `events` channel, `GameEvents.VISION_CHANGED / ENTITY_REVEALED / ENTITY_HIDDEN`: one per team and
   tick, never per cell or viewer.
-- **`revealed_units` group.** The old manager scanned this group, which the sandbox scene set by hand
-  on one soldier only (so the other units never revealed anything). The backend path never reads it;
-  the sandbox scene still sets it on one soldier (`Soldier3`) for the legacy comparison. It is read
-  only with `legacy_vision`.
-- **`legacy_vision`** (default off) keeps the old per-unit path for comparison, and is the fallback
-  when the C# backend cannot load. `dynamic_circle_2d`, `visibility_shape_3d` and `UnitVisionData`
-  stay until the flag is removed in M5-05 or later. With the backend `get_vision_data()` is empty; the
-  minimap does not use it (see Minimap below).
-- **Cost.** The node count is constant (two layer nodes) at any unit count; the legacy path adds a
-  fog circle, a shroud circle and a shape per unit (`test_vision_manager.gd` checks 1,000 units).
+- **`revealed_units` group and `legacy_vision`.** Both are gone (M5-05). The old manager scanned the
+  group and created a fog circle, a shroud circle and an `Area3D` shape per unit; those scenes and
+  scripts (`dynamic_circle_2d`, `visibility_shape_3d`, `UnitVisionData`, the `VisibilityField` node,
+  `get_vision_data()`) are deleted, so no per-unit vision node path exists. Without the C# backend (no
+  .NET build) the manager warns and does nothing: there is no fallback.
+- **Cost.** The node count is constant (two layer nodes) at any unit count
+  (`test_vision_manager.gd` checks 1,000 units).
 
 Measured at 1,000 units (headless Godot 4.8 .NET on the shared build VM, 1,000 bare `BaseEntity`
 units on a 40 × 40 fog, three `_physics_process` frames, `Performance` monitors before and after
@@ -178,7 +175,7 @@ adding the units; the delta includes the 1,000 unit nodes themselves):
 
 | Path | Nodes added | Static memory added |
 |---|---:|---:|
-| `legacy_vision` | 4,000 (1,000 units + 3,000 vision nodes) | 10.5 MB |
+| Old per-unit path (measured in M5-03, since removed) | 4,000 (1,000 units + 3,000 vision nodes) | 10.5 MB |
 | Backend | 1,000 (the units only) | 2.6 MB |
 
 Indicative only (one run; the shared VM adds noise).
@@ -203,3 +200,53 @@ unit.
 - `get_marker_count()`, `get_marker_ids()`, `get_marker_color(id)` and `is_marker_selected(id)` expose the
   last refresh for tests. The sandbox is the only demo with a vision manager (3D); the logic is shared
   with 2D entities and tested for both.
+
+## 2D/3D parity and the overlay (M5-05)
+
+**Visibility rules.** One 2D grid decides everything. A 3D node projects to the plane (x, z) and a 2D
+node uses (x, y), so the same rules apply in both: a cell is visible to a team when it is inside a
+viewer's radius, in line of sight (walls block; the wall cell itself is seen), and inside the viewer's
+facing cone if it has one. Explored cells stay explored. Elevation, camera and screen position are not
+inputs. Facing cones are fed through the optional entity properties `vision_facing` (plane `Vector2`)
+and `vision_cone_angle` (full angle, radians); without them a viewer sees all around.
+
+**Parity tests** (`tests/gdscript/test_vision_parity.gd`). The same grid (32 × 32, 1 m cells), walls,
+three viewers (one with a 90° cone) and tracked enemies are built in a `Node2D` world and a `Node3D`
+world; the 3D units sit at different heights on purpose, which must not matter. The tests assert equal
+visible and explored cells for both teams, equal per-entity visibility, and that each unit's `visible`
+flag equals the grid result in 2D and in 3D (the 3D visual reveal).
+
+**Overlay** (`debug/vision_overlay_2d.gd`, `vision_overlay_3d.gd`, shared `vision_overlay_model.gd`).
+Add `VisionOverlay2D` or `VisionOverlay3D`, set `manager_path` to the `VisionManager`, then toggle:
+
+| Property | Shows |
+|---|---|
+| `enabled_at_runtime` (off by default) | master switch; off draws nothing, frees the 3D mesh and stops processing |
+| `show_hidden` / `show_explored` / `show_visible` | cells the observing team has not seen / saw before / sees now |
+| `show_blocked` | walls (sight blockers); a wall is always drawn as blocked |
+| `show_radii` | each viewer's radius outline |
+| `show_cones` | the facing cone of viewers that have one (off: they show the plain radius circle) |
+| `max_cells`, `height` (3D) | draw budget (a window around the first viewer) and drawing height |
+
+Cells come from the backend itself (one batched `get_overlay_bytes` call per redraw), not from the fog
+texture, so the overlay shows exactly what the rules decided. It draws immediate-mode in one node (2D)
+or one internal `MeshInstance3D` (3D), never creates a node per cell or viewer, and reads the manager
+without writing to it; both join the group `cohors_vision_overlay`, which the debug dock
+([debug-dock.md](debug-dock.md)) uses for its overlay switch; toggling it leaves the node count unchanged (tested). The demo
+`demo/vision/vision_overlay_{2d,3d}.tscn` binds keys to the toggles (`O`, `1`–`6`).
+
+**Performance check (1,000 viewers, 128 × 128 grid, both dimensions).** The test times one manager
+step (feed from the registry, compute, apply the batch; fog repaint excluded). Median on the shared
+6-vCPU VM, Godot 4.8 .NET: about 28 ms in 3D in a quiet run, 44–71 ms in 2D and up to 154 ms in 3D
+under load, of which roughly 60 % is the GDScript feed. Vision's frozen share is 20 % of the 30 Hz
+tick, 6.7 ms ([performance-budgets](../website/content/docs/reference/performance-budgets.mdx)), so
+**this is a miss**, and the test prints the figures (`MISS`). It asserts only a loose 250 ms regression
+ceiling because the VM swings 3×. The cost is the per-frame GDScript feed and the C# tier; the C++
+backend (M5-02) and feeding from simulation snapshots instead of nodes are the ways to close it, and
+are outside this task.
+
+**`legacy_vision` removed.** M5-04 moved the minimap off the per-unit data, so the flag and the legacy
+path are deleted here instead of being extended; the zero-node requirement of M5-03 is now
+unconditional (`test_no_legacy_vision_path_remains`).
+
+Tests: `tests/gdscript/test_vision_parity.gd`, `tests/gdscript/test_vision_manager.gd`.
