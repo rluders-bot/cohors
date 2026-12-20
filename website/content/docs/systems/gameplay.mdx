@@ -157,6 +157,19 @@ simulation tick and maps `Result` to the task's terminal state.
 - **Events.** `HarvestEvent` (`NodeAssigned`, `Gathered`, `Delivered`, `Finished`) is buffered for the host; node
   collection and depletion are the existing E-05 events from `ResourceEconomy`.
 
+Minimal use (a complete host and policy are in
+[`HarvestWorkflowTest.cs`](https://github.com/rluders/cohors/blob/main/godot/tests/csharp/HarvestWorkflowTest.cs)):
+
+```csharp
+var flow = new HarvestWorkflow(collectorId, economy, host, policy); // host: IHarvestHost, policy: IHarvestPolicy
+// once per simulation tick, for example from a task's update:
+if (!flow.Step())
+{
+    // flow.Result is Completed, Cancelled, NoNodeAvailable, NodeUnreachable or NoDropOffAvailable
+}
+```
+
+The collector's load is a finite-capacity cargo `ResourceStock` filled through `ResourceEconomy.CollectInto`.
 The workflow does not depend on the task scheduler (#214, not yet merged); it exposes `Step`/`Result` so a task
 can wrap it once that lands. `HarvestWorkflowTest` covers the loop with two collectors and several nodes through
 public APIs only; it has no 2D/3D code, so both dimensions share it.

@@ -89,7 +89,10 @@ public sealed class HarvestWorkflow
 	private readonly HashSet<EntityId> _badNodes = new();
 	private readonly HashSet<EntityId> _badDropOffs = new();
 	private readonly List<HarvestEvent> _events = new();
+	private readonly ResourceStock _cargo;
 	private bool _moving;
+	// A node assigned while a load of another type had to be delivered first; resumed after that delivery.
+	private EntityId _assigned = EntityId.Invalid;
 	// Set when no node is left but a load must still be delivered; the workflow then ends with this result.
 	private HarvestResult _pendingEnd = HarvestResult.None;
 
@@ -99,6 +102,7 @@ public sealed class HarvestWorkflow
 		_economy = economy;
 		_host = host;
 		_policy = policy;
+		_cargo = new ResourceStock(System.Math.Max(policy.Capacity(collector), 0));
 	}
 
 	public EntityId Collector { get; }
@@ -108,8 +112,10 @@ public sealed class HarvestWorkflow
 	public EntityId Node { get; private set; } = EntityId.Invalid;
 	public EntityId DropOff { get; private set; } = EntityId.Invalid;
 
-	/// <summary>What the collector holds, taken from a node and not yet in a stock.</summary>
-	public int Carried { get; private set; }
+	/// <summary>What the collector holds, taken from a node and not yet in a stock. It lives in a finite-capacity cargo <see cref="ResourceStock"/>.</summary>
+	public int Carried => CarriedType.Length == 0 ? 0 : _cargo.Amount(CarriedType);
+
+	/// <summary>The resource type of the load, or "" when empty.</summary>
 	public string CarriedType { get; private set; } = "";
 	public int Deliveries { get; private set; }
 
@@ -134,22 +140,30 @@ public sealed class HarvestWorkflow
 			return false;
 		}
 		_badNodes.Clear();
+		_badDropOffs.Clear();
 		_pendingEnd = HarvestResult.None;
 		SetNode(node);
 		_moving = false;
-		Phase = Carried > 0 && CarriedType != _economy.TypeOf(node) ? HarvestPhase.MovingToDropOff : HarvestPhase.MovingToNode;
+		var deliverFirst = Carried > 0 && CarriedType != _economy.TypeOf(node);
+		_assigned = deliverFirst ? node : EntityId.Invalid;
+		Phase = deliverFirst ? HarvestPhase.MovingToDropOff : HarvestPhase.MovingToNode;
 		return true;
 	}
 
 	/// <summary>Stops the workflow. The load stays in <see cref="Carried"/>: nothing is deposited or dropped.</summary>
-	public void Cancel() => Finish(HarvestResult.Cancelled);
+	public void Cancel()
+	{
+		if (!IsDone)
+		{
+			Finish(HarvestResult.Cancelled);
+		}
+	}
 
 	/// <summary>Hands the load to the caller (for example to drop it elsewhere) and empties it.</summary>
 	public int TakeCarried(out string type)
 	{
 		type = CarriedType;
-		var amount = Carried;
-		Carried = 0;
+		var amount = type.Length == 0 ? 0 : _cargo.Withdraw(type, _cargo.Amount(type));
 		CarriedType = "";
 		return amount;
 	}
@@ -166,6 +180,7 @@ public sealed class HarvestWorkflow
 		_badNodes.Clear();
 		_badDropOffs.Clear();
 		_pendingEnd = HarvestResult.None;
+		_assigned = EntityId.Invalid;
 		_moving = false;
 	}
 
@@ -205,7 +220,12 @@ public sealed class HarvestWorkflow
 	{
 		// A node the policy offers but that is depleted or destroyed is skipped, not an unreachable one.
 		var skipped = new HashSet<EntityId>(_badNodes);
-		var node = _policy.SelectNode(Collector, CarriedType, skipped);
+		var node = _assigned;
+		_assigned = EntityId.Invalid;
+		if (!node.IsValid || !IsGatherable(node))
+		{
+			node = _policy.SelectNode(Collector, CarriedType, skipped);
+		}
 		while (node.IsValid && !skipped.Contains(node) && !IsGatherable(node))
 		{
 			skipped.Add(node);
@@ -261,15 +281,27 @@ public sealed class HarvestWorkflow
 			Phase = HarvestPhase.Selecting;
 			return;
 		}
-		var room = _policy.Capacity(Collector) - Carried;
-		var got = room > 0 ? _economy.Collect(Node, System.Math.Min(_policy.CollectAmount(Collector, Node), room), Collector) : 0;
+		if (!_host.InRange(Collector, Node, _policy.InteractionRange(Collector, Node)))
+		{
+			_moving = false;
+			Phase = HarvestPhase.MovingToNode;
+			return;
+		}
+		// Read the type first: a depletion handler may remove the node before Collect returns.
+		var type = _economy.TypeOf(Node);
+		var room = _cargo.Room(type);
+		var got = room > 0 ? _economy.CollectInto(Node, _cargo, System.Math.Min(_policy.CollectAmount(Collector, Node), room), Collector) : 0;
 		if (got > 0)
 		{
-			CarriedType = _economy.TypeOf(Node);
-			Carried += got;
-			_events.Add(new HarvestEvent(HarvestEventKind.Gathered, Collector, Node, EntityId.Invalid, CarriedType, got, HarvestResult.None));
+			CarriedType = type;
+			_events.Add(new HarvestEvent(HarvestEventKind.Gathered, Collector, Node, EntityId.Invalid, type, got, HarvestResult.None));
 		}
-		if (_policy.Capacity(Collector) - Carried <= 0)
+		if (IsDone)
+		{
+			// A collection handler cancelled the workflow: the units stay in the cargo, nothing else happens.
+			return;
+		}
+		if (_cargo.Room(CarriedType.Length == 0 ? type : CarriedType) <= 0)
 		{
 			_moving = false;
 			Phase = HarvestPhase.MovingToDropOff;
@@ -289,9 +321,16 @@ public sealed class HarvestWorkflow
 		}
 		if (!DropOff.IsValid || _badDropOffs.Contains(DropOff) || _policy.StockOf(DropOff, CarriedType) == null)
 		{
-			DropOff = _policy.SelectDropOff(Collector, CarriedType, _badDropOffs);
+			// A candidate with no valid stock is skipped, and the policy is asked again.
+			var skipped = new HashSet<EntityId>(_badDropOffs);
+			DropOff = _policy.SelectDropOff(Collector, CarriedType, skipped);
+			while (DropOff.IsValid && !skipped.Contains(DropOff) && _policy.StockOf(DropOff, CarriedType) == null)
+			{
+				skipped.Add(DropOff);
+				DropOff = _policy.SelectDropOff(Collector, CarriedType, skipped);
+			}
 			_moving = false;
-			if (!DropOff.IsValid || _badDropOffs.Contains(DropOff) || _policy.StockOf(DropOff, CarriedType) == null)
+			if (!DropOff.IsValid || skipped.Contains(DropOff))
 			{
 				DropOff = EntityId.Invalid;
 				Finish(HarvestResult.NoDropOffAvailable);
@@ -316,6 +355,13 @@ public sealed class HarvestWorkflow
 
 	private void Deliver()
 	{
+		if (Carried <= 0)
+		{
+			// The load was taken away (TakeCarried): not a delivery.
+			_moving = false;
+			Phase = HarvestPhase.MovingToDropOff;
+			return;
+		}
 		var stock = _policy.StockOf(DropOff, CarriedType);
 		if (stock == null)
 		{
@@ -324,10 +370,17 @@ public sealed class HarvestWorkflow
 			Phase = HarvestPhase.MovingToDropOff;
 			return;
 		}
-		var accepted = stock.Deposit(CarriedType, Carried);
+		if (!_host.InRange(Collector, DropOff, _policy.InteractionRange(Collector, DropOff)))
+		{
+			_moving = false;
+			Phase = HarvestPhase.MovingToDropOff;
+			return;
+		}
+		// Withdraw exactly what the stock accepts, so nothing is lost or duplicated.
+		var accepted = System.Math.Min(Carried, stock.Room(CarriedType));
 		if (accepted > 0)
 		{
-			Carried -= accepted;
+			stock.Deposit(CarriedType, _cargo.Withdraw(CarriedType, accepted));
 			_events.Add(new HarvestEvent(HarvestEventKind.Delivered, Collector, Node, DropOff, CarriedType, accepted, HarvestResult.None));
 		}
 		if (Carried > 0)

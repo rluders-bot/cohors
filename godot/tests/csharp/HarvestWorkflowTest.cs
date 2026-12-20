@@ -251,4 +251,126 @@ public class HarvestWorkflowTest
 		}
 		AssertThat(Trace()).IsEqual(Trace());
 	}
+
+	[TestCase]
+	public void CancelOnAFinishedWorkflowKeepsTheFirstResult()
+	{
+		var (economy, host, policy) = Make();
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		Run(flow);
+		var finished = flow.Events.Count(e => e.Kind == HarvestEventKind.Finished);
+		flow.Cancel();
+		AssertThat(flow.Result).IsEqual(HarvestResult.Completed);
+		AssertThat(flow.Events.Count(e => e.Kind == HarvestEventKind.Finished)).IsEqual(finished);
+	}
+
+	[TestCase]
+	public void LoadKeepsItsTypeWhenADepletionHandlerRemovesTheNode()
+	{
+		var (economy, host, policy) = Make(mine1: 4, mine2: 0);
+		economy.Depleted += e => economy.RemoveNode(e.Node);
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		Run(flow);
+		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(4);
+		AssertThat(flow.Carried).IsEqual(0);
+	}
+
+	[TestCase]
+	public void CancelInsideACollectionHandlerStopsTheWorkflow()
+	{
+		var (economy, host, policy) = Make(mine1: 10, mine2: 0);
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		economy.Depleted += _ => flow.Cancel();
+		Run(flow);
+		AssertThat(flow.Result).IsEqual(HarvestResult.Cancelled);
+		AssertThat(flow.IsDone).IsTrue();
+		AssertThat(flow.Carried).IsEqual(10);
+		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(0);
+	}
+
+	[TestCase]
+	public void InvalidFirstDropOffDoesNotHideAValidOne()
+	{
+		var (economy, host, policy) = Make();
+		policy.Stocks.Clear();
+		policy.Stocks[Base2] = new ResourceStock();
+		var flow = new HarvestWorkflow(WorkerA, economy, host, new FirstListedDropOff(policy, Base1, Base2));
+		Run(flow);
+		AssertThat(flow.Result).IsEqual(HarvestResult.Completed);
+		AssertThat(policy.Stocks[Base2].Amount("gold")).IsEqual(10);
+	}
+
+	// Offers an invalid drop-off first, ignoring none but the excluded ones.
+	private sealed class FirstListedDropOff : IHarvestPolicy
+	{
+		private readonly Policy _inner;
+		private readonly EntityId[] _order;
+		public FirstListedDropOff(Policy inner, params EntityId[] order) { _inner = inner; _order = order; }
+		public EntityId SelectNode(EntityId c, string t, ISet<EntityId> x) => _inner.SelectNode(c, t, x);
+		public int Capacity(EntityId c) => _inner.Capacity(c);
+		public int CollectAmount(EntityId c, EntityId n) => _inner.CollectAmount(c, n);
+		public float InteractionRange(EntityId c, EntityId t) => 1f;
+		public EntityId SelectDropOff(EntityId c, string t, ISet<EntityId> x) => _order.FirstOrDefault(d => !x.Contains(d));
+		public ResourceStock? StockOf(EntityId d, string t) => _inner.StockOf(d, t);
+		public bool ShouldContinue(EntityId c, int n) => _inner.ShouldContinue(c, n);
+	}
+
+	[TestCase]
+	public void ReassignmentToAnotherTypeIsResumedAfterTheDelivery()
+	{
+		var (economy, host, policy) = Make();
+		var iron = new EntityId(3, 1);
+		economy.AddNode(iron, "iron", 50);
+		policy.MaxDeliveries = 2;
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		for (var i = 0; i < 6 && flow.Carried < 4; i++) { flow.Step(); }
+		AssertThat(flow.Assign(iron)).IsTrue();
+		Run(flow);
+		AssertThat(policy.Stocks[Base1].Amount("iron")).IsEqual(10);
+		AssertThat(economy.Remaining(iron)).IsEqual(40);
+	}
+
+	[TestCase]
+	public void AssignClearsDropOffExclusions()
+	{
+		var (economy, host, policy) = Make();
+		var full = new ResourceStock(4);
+		policy.Stocks[Base1] = full;
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		// Deliver 4 into the small stock; the remaining 6 find it full, so it is excluded.
+		for (var i = 0; i < 50 && !(full.Amount("gold") == 4 && flow.Phase == HarvestPhase.MovingToDropOff); i++) { flow.Step(); }
+		AssertThat(flow.Carried).IsEqual(6);
+		policy.Stocks[Base1] = new ResourceStock();
+		AssertThat(flow.Assign(Mine2)).IsTrue();
+		Run(flow);
+		AssertThat(flow.Result).IsEqual(HarvestResult.Completed);
+		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(10);
+	}
+
+	[TestCase]
+	public void LeavingRangeSendsTheCollectorBackBeforeTransfer()
+	{
+		var (economy, host, policy) = Make();
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		while (flow.Phase != HarvestPhase.Gathering) { flow.Step(); }
+		host.At.Remove(WorkerA);
+		flow.Step();
+		AssertThat(economy.Remaining(Mine1)).IsEqual(100);
+		AssertThat(flow.Phase).IsEqual(HarvestPhase.MovingToNode);
+
+		Run(flow);
+		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(10);
+	}
+
+	[TestCase]
+	public void TakingTheLoadBeforeDeliveryIsNotADelivery()
+	{
+		var (economy, host, policy) = Make();
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		while (flow.Phase != HarvestPhase.Delivering) { flow.Step(); }
+		flow.TakeCarried(out _);
+		flow.Step();
+		AssertThat(flow.Deliveries).IsEqual(0);
+		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(0);
+	}
 }
