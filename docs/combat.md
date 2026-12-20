@@ -85,4 +85,36 @@ tests are in `tests/csharp/SquadRegistryTest.cs`.
   (`DamageSystem`, economy, commands) and register it under an effect id in `AbilityLibrary`.
   `DamageBoltEffect` is the one shipped example. Buffs, auras and scripting are out of scope.
 
-Ability tests: `tests/csharp/SquadAbilityTest.cs`.
+## Ability runtime (M10-02)
+
+`AbilityRuntime` (`Gameplay/AbilityRuntime.cs`) extends the C-19 model into a tick-owned runtime; `Ability.TryUse`
+stays as the caller-driven baseline and `AbilitySpec.FromDefinition` converts an `AbilityDefinition` once.
+
+- **Definition vs state:** `AbilitySpec` is immutable (stable id, target kind, rule, range, tick timings, opaque
+  `Cost` and `Payload`). Each owner holds slots with their own cooldown, charges and cast. A second slot of the
+  same ability needs `Grant(..., allowDuplicate: true)`.
+- **Staging:** `Submit` only queues. `Tick(tick)` advances timers (cooldown, charge recharge), completes casts
+  due, then resolves staged requests ordered by submission sequence, then owner id. Duplicate requests are not
+  deduplicated; the later one meets the state the earlier left. Call `Tick` once per simulation tick.
+- **Units:** cooldowns, cast delays and charges are integer ticks. Seconds convert once, rounded up
+  (`AbilitySpec.SecondsToTicks`). A use at tick T with cooldown N is allowed again at tick T+N.
+- **Validation order** (first failure wins, nothing consumed): slot, passive, owner, availability hook, busy,
+  cooldown, charges, target kind, target exists/alive/team rule, range (inclusive; `Range <= 0` is unlimited), cost.
+  Target kinds: `None`, `Self`, `Entity`, `GroundPoint` (areas: a point plus a payload radius).
+- **Atomicity:** the cost is reserved (`IAbilityCostPolicy`), the handler runs, then the cost is committed and
+  cooldown/charge used. A handler rejection or exception releases the cost and starts no cooldown.
+- **Casts** (`CastTicks > 0`) hold the reservation until completion, then re-check owner and target.
+  `Cancel`/`Interrupt` end the cast (`Cancelled`/`Interrupted`), a vanished target ends it as `TargetInvalidated`,
+  `RemoveOwner` as `OwnerDestroyed`; each releases the cost, starts no cooldown and never retries.
+- **Events:** every request ends in exactly one `AbilityResult` (outcome, reason, handler payload), emitted after
+  the cost was committed or released (`Results` / `ClearResults`).
+- **Passives:** `IAbilityHandler.Grant/Revoke` apply and remove effects through public contracts (attributes
+  and modifiers when M10-01 lands); there is no separate stat pipeline.
+- **Availability:** `AbilityRuntime.Availability` lets game policy (for example M8-05 research) gate abilities.
+- **GDScript:** `AbilityRuntimeBridge` takes definitions as Dictionaries and handlers as Callables, a packed
+  target table per tick (`SetTargetStates`) and returns results as one array (`DrainResults`). The handler runs
+  only on accepted activations. Tests: `tests/gdscript/test_ability_runtime_bridge.gd`.
+- **Examples** (in `tests/csharp/AbilityRuntimeTest.cs`): an entity ability (bolt via `AbilityEffectHandler`) and a
+  player-level ability (ground-point scan owned by a player id, spending through the cost seam, no position needed).
+
+Tests: `tests/csharp/SquadAbilityTest.cs`, `tests/csharp/AbilityRuntimeTest.cs`.
