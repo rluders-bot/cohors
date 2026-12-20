@@ -74,7 +74,7 @@ public sealed record SimulationConfig
 	public int MaxQueuedOrders { get; init; } = 8;
 	/// <summary>What a failed active order does to the pending ones.</summary>
 	public OrderFailurePolicy OrderFailure { get; init; } = OrderFailurePolicy.SkipFailed;
-	/// <summary>Order events kept until drained; past it the oldest are dropped and counted in <see cref="SimulationWorld.DroppedOrderEvents"/>.</summary>
+	/// <summary>Order events kept until drained; past it the oldest are dropped (the latest kept) and counted in <see cref="SimulationWorld.DroppedOrderEvents"/>.</summary>
 	public int MaxBufferedOrderEvents { get; init; } = 65_536;
 }
 

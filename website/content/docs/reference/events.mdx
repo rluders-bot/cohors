@@ -36,6 +36,7 @@ requirement is rejected by the channel.
 | `SELECTION_CHANGED` | `selection_changed` | `payload.selected`: Array of `EntityId` (may be empty) |
 | `ORDER_ISSUED`, `ORDER_COMPLETED` | `order_issued`, `order_completed` | valid `subject` (the recipient) |
 | `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_CANCELLED` | `order_queued`, `order_started`, `order_cancelled` | valid `subject`; `payload.order_id`, `payload.sequence`; CANCELLED also `payload.reason` |
+| `ORDER_EXECUTION_FAILED` | `order_execution_failed` | valid `subject`; `payload.reason`: String; an accepted order that could not run |
 | `ORDER_FAILED` | `order_failed` | `payload.reason`: String; `subject` when the order had a recipient |
 | `MODULE_REGISTERED` | `module_registered` | `payload.module`: String |
 | `MODULE_WARNING` | `module_warning` | `payload.module` and `payload.message`: String |

@@ -79,7 +79,7 @@ public sealed class SimulationWorld
 	private readonly SimRandom _random;
 	private ulong _nextOrderId = 1;
 	private ulong _commandSequence;
-	private readonly List<OrderEvent> _orderEvents = new();
+	private readonly Queue<OrderEvent> _orderEvents = new();
 
 	public SimulationWorld(SimulationConfig? config = null)
 	{
@@ -105,6 +105,10 @@ public sealed class SimulationWorld
 		}
 		_spatial = new SpatialHash(_config.SpatialCellSize, _config.MaxQueryResults);
 		_queryBuffer = new long[_config.MaxQueryResults];
+		if (_config.MaxBufferedOrderEvents < 1)
+		{
+			throw new ArgumentException("max buffered order events must be at least 1", nameof(config));
+		}
 		_firstIndex = _config.FirstIndex;
 		_steeringKernel = _config.SteeringKernel;
 		_pathKernel = _config.Navigation == null ? null : _config.PathKernel;
@@ -570,10 +574,11 @@ public sealed class SimulationWorld
 	{
 		if (_orderEvents.Count >= _config.MaxBufferedOrderEvents)
 		{
+			// Keep the latest: a game that never drains must not lose every current event.
+			_orderEvents.Dequeue();
 			DroppedOrderEvents++;
-			return;
 		}
-		_orderEvents.Add(new OrderEvent(Tick, kind, entity, orderId, sequence, command, reason));
+		_orderEvents.Enqueue(new OrderEvent(Tick, kind, entity, orderId, sequence, command, reason));
 	}
 
 	private void PlanPaths()

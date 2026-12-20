@@ -8,12 +8,13 @@ func _ready() -> void:
 	$MeshInstance3D.material_override = material
 
 func _on_command_issued(command: String, target: Variant, context: Dictionary) -> void:
-	var data : MoveData = MoveData.new()
-	data.target_position = target
 	match command:
 		"move":
+			var data : MoveData = MoveData.new()
+			data.target_position = target
 			state_machine.transition_to("move", data)
-		"idle":
+		# STOP (M8-02) is the idle transition: leaving the move state ends the movement.
+		"idle", "stop":
 			state_machine.transition_to("idle")
 		_:
 			push_warning("Unknown command: %s" % command)

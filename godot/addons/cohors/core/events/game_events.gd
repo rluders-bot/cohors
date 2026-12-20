@@ -10,6 +10,8 @@ extends RefCounted
 ##                          ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED      subject required; payload.order_id,
 ##                                                                            payload.sequence (M8-02); CANCELLED
 ##                                                                            also payload.reason
+##                          ORDER_EXECUTION_FAILED                            subject, payload.reason, order_id,
+##                                                                            sequence: an accepted order failed
 ##                          ORDER_FAILED                                      payload.reason: String; subject
 ##                                                                            when the order had a recipient
 ## E-04 combat             DAMAGE_APPLIED                                    subject (target) required;
@@ -43,6 +45,8 @@ const ORDER_COMPLETED := &"order_completed"
 const ORDER_QUEUED := &"order_queued"
 const ORDER_STARTED := &"order_started"
 const ORDER_CANCELLED := &"order_cancelled"
+## An accepted order that could not be carried out (e.g. no route). ORDER_FAILED stays "refused".
+const ORDER_EXECUTION_FAILED := &"order_execution_failed"
 const ORDER_FAILED := &"order_failed"
 const DAMAGE_APPLIED := &"damage_applied"
 const ENTITY_DESTROYED := &"entity_destroyed"
@@ -61,7 +65,7 @@ const MODULE_WARNING := &"module_warning"
 const DOMAINS := {
 	&"entity": [ENTITY_SPAWNED, ENTITY_DESPAWNED],
 	&"selection": [ENTITY_SELECTED, ENTITY_DESELECTED, SELECTION_CHANGED],
-	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED],
+	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED, ORDER_EXECUTION_FAILED],
 	&"combat": [DAMAGE_APPLIED, ENTITY_DESTROYED],
 	&"economy": [RESOURCE_COLLECTED, RESOURCE_DEPLETED],
 	&"production": [PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED],
@@ -71,7 +75,7 @@ const DOMAINS := {
 
 const _NEEDS_SUBJECT: Array[StringName] = [
 	ENTITY_SPAWNED, ENTITY_DESPAWNED, ENTITY_SELECTED, ENTITY_DESELECTED,
-	ORDER_ISSUED, ORDER_COMPLETED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED, DAMAGE_APPLIED, ENTITY_DESTROYED,
+	ORDER_ISSUED, ORDER_COMPLETED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED, ORDER_EXECUTION_FAILED, DAMAGE_APPLIED, ENTITY_DESTROYED,
 	RESOURCE_COLLECTED, RESOURCE_DEPLETED,
 	PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,
 ]
@@ -93,7 +97,7 @@ static func check_requirements(event: GameEvent) -> String:
 		return "%s needs payload.selected (Array of EntityId)" % event.name
 	if event.name == DAMAGE_APPLIED and not event.payload.get("amount") is int:
 		return "%s needs payload.amount (int)" % event.name
-	if event.name == ORDER_FAILED and not event.payload.get("reason") is String:
+	if event.name in [ORDER_FAILED, ORDER_EXECUTION_FAILED] and not event.payload.get("reason") is String:
 		return "%s needs payload.reason (String)" % event.name
 	if event.name in [RESOURCE_COLLECTED, RESOURCE_DEPLETED] and not event.payload.get("resource_type") is String:
 		return "%s needs payload.resource_type (String)" % event.name

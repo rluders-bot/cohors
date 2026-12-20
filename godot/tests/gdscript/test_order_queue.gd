@@ -117,3 +117,19 @@ func test_an_invalid_policy_is_refused_and_a_stale_unit_gets_no_orders() -> void
 	bad.policy = 7
 	assert_str(commands.validator.validate(bad, commands._view())).is_equal(CommandValidator.REASON_INVALID_POLICY)
 	assert_array(sim.get_orders(EntityId.INVALID)).is_empty()
+
+
+func test_an_undefined_policy_is_rejected_by_the_world_and_keeps_the_queue() -> void:
+	var ids := sim.create_units(PackedVector2Array([Vector2.ZERO]))
+	sim.submit_move_orders(PackedInt64Array([ids[0]]), PackedInt32Array([0, 1]), PackedVector2Array([Vector2(6, 0)]))
+	_step(1)
+	sim.drain_order_events()
+	for bad in [-1, 3]:
+		sim.submit_move_orders(PackedInt64Array([ids[0]]), PackedInt32Array([0, 1]), PackedVector2Array([Vector2(0, 6)]),
+			PackedInt32Array([bad]))
+		_step(1)
+		# Not turned into REPLACE: the active order is still the first one.
+		assert_array(_targets(sim.get_orders(ids[0]))).is_equal([Vector2(6, 0)])
+		var batch := sim.drain_order_events()
+		assert_array(Array(batch["kinds"])).is_equal([SimulationFacade.EVENT_REJECTED])
+		assert_array(Array(batch["reasons"])).is_equal(["invalid_order"])

@@ -80,17 +80,36 @@ never waits on a task.
 | Queued | `ORDER_QUEUED` | accepted behind an active order |
 | Started | `ORDER_STARTED` | became active |
 | Completed | `ORDER_COMPLETED` | existing event, now sent for simulated units |
-| Failed | `ORDER_FAILED` | `payload.reason` (`unroutable`) |
-| Rejected | `ORDER_FAILED` | `payload.reason` (`queue_full`, `stale_recipient`, `invalid_order`) |
+| Failed | `ORDER_EXECUTION_FAILED` | `payload.reason` (`unroutable`); an accepted order that could not run |
+| Rejected | `ORDER_FAILED` (as at ingress: refused) | `payload.reason` (`queue_full`, `stale_recipient`, `invalid_order`) |
 | Cancelled | `ORDER_CANCELLED` | `payload.reason` (`replaced`, `interrupted`, `stopped`, `queue_stopped`) |
 
 `ORDER_ISSUED` and the ingress `ORDER_FAILED` of `CommandManager` are unchanged. The world keeps at most
-`MaxBufferedOrderEvents` (65,536) undrained events and counts the rest in `DroppedOrderEvents`.
+`MaxBufferedOrderEvents` (65,536) undrained events; past it the oldest are dropped (the latest kept) and counted in `DroppedOrderEvents`.
 
 ## Limits
 
 Only Move and Wander are orders; ATTACK and FOLLOW keep their feature boundaries (M6). Stop on a Node
-entity is delivered as `_on_command_issued("stop", ...)`. Queue overhead at 1k/5k/10k units was not
-benchmarked in this change.
+entity is delivered as `_on_command_issued("stop", ...)`; the demo `soldier.gd` maps it to its `idle` transition, which ends the move. Queue overhead is measured below.
+
+## Cost
+
+`tests/csharp/OrderQueueBenchmarkTest.cs` (C# world only, no navigation, no native kernels, no rendering;
+unit grid at 2-unit spacing; all units walk far away for the whole run; 20 warm-up and 120 measured ticks;
+seed 1; one run on the shared 6-vCPU build VM, so timings are indicative, not a baseline). "pending" is the
+number of appended orders per unit; 0 means no queue state beyond the active order.
+
+| Units | Pending | Tick p95 (ms) | Tick mean (ms) | Allocated per tick |
+|---|---|---|---|---|
+| 1,000 | 0 | 0.888 | 0.879 | 72,504 B |
+| 1,000 | 4 | 1.704 | 1.233 | 72,660 B |
+| 5,000 | 0 | 6.677 | 4.782 | 360,504 B |
+| 5,000 | 4 | 7.003 | 6.293 | 361,133 B |
+| 10,000 | 0 | 10.676 | 9.833 | 720,504 B |
+| 10,000 | 4 | 14.761 | 13.173 | 721,690 B |
+
+Queued orders add well under 1% allocation per tick (the ~72 B per unit is the existing step). The time
+difference between 0 and 4 pending is within this VM's run-to-run noise at 5k and visible at 10k; a
+`docs/performance/baseline/` comparison on a quiet machine was not done.
 
 Tests: `tests/csharp/OrderQueueTest.cs`, `tests/gdscript/test_order_queue.gd`.

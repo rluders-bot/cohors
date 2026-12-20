@@ -102,14 +102,14 @@ func drain_order_events() -> Dictionary:
 
 
 ## Drains the order lifecycle events into `channel` as E-03 events (ORDER_QUEUED, ORDER_STARTED,
-## ORDER_COMPLETED, ORDER_FAILED, ORDER_CANCELLED), each with payload order_id, sequence and tick, and
-## reason where there is one. A rejected order (stale unit, full queue) is an ORDER_FAILED with its reason.
+## ORDER_COMPLETED, ORDER_EXECUTION_FAILED, ORDER_CANCELLED), each with payload order_id, sequence and tick, and
+## reason where there is one. An accepted order that fails is ORDER_EXECUTION_FAILED; only a refused one (stale unit, full queue) is ORDER_FAILED, as at ingress.
 ## Returns the number emitted.
 func emit_order_events(channel: EventChannel) -> int:
 	var batch := drain_order_events()
 	var kinds: PackedInt32Array = batch["kinds"]
-	var names := [GameEvents.ORDER_QUEUED, GameEvents.ORDER_STARTED, GameEvents.ORDER_COMPLETED, GameEvents.ORDER_FAILED,
-		GameEvents.ORDER_CANCELLED, GameEvents.ORDER_FAILED]
+	var names := [GameEvents.ORDER_QUEUED, GameEvents.ORDER_STARTED, GameEvents.ORDER_COMPLETED,
+		GameEvents.ORDER_EXECUTION_FAILED, GameEvents.ORDER_CANCELLED, GameEvents.ORDER_FAILED]
 	for i in kinds.size():
 		var payload := {"order_id": batch["order_ids"][i], "sequence": batch["sequences"][i], "tick": batch["ticks"][i]}
 		var reason: String = batch["reasons"][i]

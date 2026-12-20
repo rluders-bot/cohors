@@ -1,4 +1,5 @@
 #pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
+using System;
 using Godot;
 using RTSFramework.Core;
 using RTSFramework.Simulation.Hosting;
@@ -211,7 +212,7 @@ public partial class SimulationDriver : Node
 	/// batch submits nothing and returns false. Returns true when the whole batch was queued; stale IDs are
 	/// dropped by the world per recipient (see <see cref="get_rejected_commands"/>).
 	/// <paramref name="policies"/> holds one <see cref="OrderPolicy"/> value per order (0 Replace, 1 Append,
-	/// 2 Interrupt, M8-02); empty means Replace for all, any other length submits nothing and returns false.
+	/// 2 Interrupt, M8-02); an undefined value is rejected by the world as an invalid order, never turned into Replace; empty means Replace for all, any other length submits nothing and returns false.
 	/// </summary>
 	public bool submit_move_orders(long[] ids, int[] offsets, Vector2[] targets, int[] policies)
 	{
@@ -227,7 +228,7 @@ public partial class SimulationDriver : Node
 		var commands = new SimCommand[targets.Length];
 		for (var k = 0; k < commands.Length; k++)
 		{
-			var policy = policies.Length == 0 ? OrderPolicy.Replace : (OrderPolicy)(byte)Math.Clamp(policies[k], 0, 255);
+			var policy = policies.Length == 0 ? OrderPolicy.Replace : (OrderPolicy)(policies[k] is >= 0 and <= 254 ? (byte)policies[k] : (byte)255);
 			commands[k] = SimCommand.Move(Recipients(ids, offsets[k], offsets[k + 1]), new Vec2(targets[k].X, targets[k].Y), policy);
 		}
 		World.SubmitCommands(commands);

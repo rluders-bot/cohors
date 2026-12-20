@@ -276,12 +276,15 @@ public class OrderQueueTest
 	}
 
 	[TestCase]
-	public void UndrainedEventsAreCappedAndCounted()
+	public void UndrainedEventsAreCappedKeepingTheLatest()
 	{
-		var (world, id) = One(new SimulationConfig { MaxBufferedOrderEvents = 2 });
+		var (world, id) = One(new SimulationConfig { MaxBufferedOrderEvents = 3 });
 		world.SubmitCommands(new[] { SimCommand.Move(id, A), SimCommand.Move(id, B), SimCommand.Move(id, C) });
 		world.Step();
-		AssertThat(Events(world).Count).IsEqual(2);
-		AssertThat(world.DroppedOrderEvents > 0).IsTrue();
+		// Started 1, then Cancelled 1 + Started 2, then Cancelled 2 + Started 3: five events, the last three kept.
+		var events = Events(world);
+		AssertThat(events.Select(e => (e.Kind, e.OrderId)).ToArray())
+			.IsEqual(new[] { (OrderEventKind.Started, 2UL), (OrderEventKind.Cancelled, 2UL), (OrderEventKind.Started, 3UL) });
+		AssertThat(world.DroppedOrderEvents).IsEqual(2L);
 	}
 }

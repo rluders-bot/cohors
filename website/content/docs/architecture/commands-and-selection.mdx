@@ -189,7 +189,7 @@ The simulation owns the queues, one per unit, bounded by `SimulationConfig.MaxQu
 `SimulationFacade.get_orders(id)` (C#: `SimulationWorld.TryGetOrders`). A failed order (no path) skips to the
 next one by default, or cancels the rest with `OrderFailurePolicy.StopQueue`. Publish the lifecycle with
 `SimulationFacade.emit_order_events(channel)`: `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_COMPLETED`,
-`ORDER_FAILED` and `ORDER_CANCELLED`. Details and trade-offs: `docs/orders.md` in the repository.
+`ORDER_EXECUTION_FAILED` (an accepted order that could not run) and `ORDER_CANCELLED`; `ORDER_FAILED` stays "refused". Details and trade-offs: `docs/orders.md` in the repository.
 
 ## Where commands execute
 
