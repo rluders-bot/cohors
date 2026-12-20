@@ -90,7 +90,7 @@ func follow_simulation(driver: Node) -> void:
 	if driver == null:
 		return
 	_driver = driver
-	_step_seconds = 1.0 / float(driver.TickRate)
+	_step_seconds = float(driver.get_step_seconds())
 	driver.connect(&"Stepped", _on_simulation_stepped)
 	set_physics_process(false)
 
