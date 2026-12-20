@@ -217,6 +217,22 @@ public class HarvestWorkflowTest
 	}
 
 	[TestCase]
+	public void GatheredEventReportsTheNodeCollectedFromWhenAHandlerReassigns()
+	{
+		var (economy, host, policy) = Make();
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		var reassigned = false;
+		economy.Collected += _ =>
+		{
+			if (!reassigned) { reassigned = true; flow.Assign(Mine2); }
+		};
+		for (var i = 0; i < 6 && !flow.Events.Any(e => e.Kind == HarvestEventKind.Gathered); i++) { flow.Step(); }
+		var gathered = flow.Events.First(e => e.Kind == HarvestEventKind.Gathered);
+		AssertThat(reassigned).IsTrue();
+		AssertThat(gathered.Node).IsEqual(Mine1);
+	}
+
+	[TestCase]
 	public void AssignRejectsDepletedNodes()
 	{
 		var (economy, host, policy) = Make(mine2: 0);

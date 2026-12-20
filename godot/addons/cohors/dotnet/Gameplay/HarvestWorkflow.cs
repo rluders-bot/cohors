@@ -51,6 +51,7 @@ public interface IHarvestPolicy
 	EntityId SelectNode(EntityId collector, string carriedType, ISet<EntityId> excluded);
 
 	/// <summary>The most the collector carries.</summary>
+	/// <remarks>Read once when the workflow is constructed; later changes are not applied to a running workflow.</remarks>
 	int Capacity(EntityId collector);
 
 	/// <summary>How much to take in one step; the workflow bounds it by free capacity and by the node.</summary>
@@ -288,13 +289,15 @@ public sealed class HarvestWorkflow
 			return;
 		}
 		// Read the type first: a depletion handler may remove the node before Collect returns.
-		var type = _economy.TypeOf(Node);
+		// Capture the node too: a collection handler may call Assign and change Node before the event is built.
+		var node = Node;
+		var type = _economy.TypeOf(node);
 		var room = _cargo.Room(type);
-		var got = room > 0 ? _economy.CollectInto(Node, _cargo, System.Math.Min(_policy.CollectAmount(Collector, Node), room), Collector) : 0;
+		var got = room > 0 ? _economy.CollectInto(node, _cargo, System.Math.Min(_policy.CollectAmount(Collector, node), room), Collector) : 0;
 		if (got > 0)
 		{
 			CarriedType = type;
-			_events.Add(new HarvestEvent(HarvestEventKind.Gathered, Collector, Node, EntityId.Invalid, type, got, HarvestResult.None));
+			_events.Add(new HarvestEvent(HarvestEventKind.Gathered, Collector, node, EntityId.Invalid, type, got, HarvestResult.None));
 		}
 		if (IsDone)
 		{
