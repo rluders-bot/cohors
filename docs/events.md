@@ -54,7 +54,7 @@ Use the constants; never write the names as raw strings.
 | E-01 | `ENTITY_SPAWNED`, `ENTITY_DESPAWNED` | valid `subject` |
 | E-02 | `ENTITY_SELECTED`, `ENTITY_DESELECTED` | valid `subject` |
 | E-02 | `SELECTION_CHANGED` | `payload.selected`: `Array` of `EntityId` (may be empty) |
-| E-03 | `ORDER_ISSUED`, `ORDER_COMPLETED` | valid `subject` (the recipient) |
+| E-03 | `ORDER_ISSUED`, `ORDER_COMPLETED`, `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_CANCELLED` | valid `subject` (the recipient); the last three carry `payload.order_id`, `sequence` (M8-02, see [orders.md](orders.md)); CANCELLED adds `payload.reason` |
 | E-06 | `PRODUCTION_QUEUED`, `PRODUCTION_STARTED`, `PRODUCTION_PROGRESS`, `PRODUCTION_COMPLETED` | valid `subject` (the producer); `payload.kind`; QUEUED `index`, PROGRESS `progress` (0..1), COMPLETED `scene` |
 | E-03 | `ORDER_FAILED` | `payload.reason`: `String`; `subject` is the first recipient when there is one |
 | E-04 | `DAMAGE_APPLIED` | valid `subject` (the target); `payload.amount`: `int` health removed, plus `payload.overkill` and `payload.remaining`; `other` is the attacker |

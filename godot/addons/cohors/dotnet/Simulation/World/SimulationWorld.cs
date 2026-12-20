@@ -43,6 +43,10 @@ public sealed class SimulationWorld
 		public int Cursor;
 		public bool HasIntent;
 		public Vec2 IntentTarget;
+		/// <summary>The unit's persistent orders (M8-02); null until it receives its first Move or Wander.</summary>
+		public OrderQueue? Orders;
+		/// <summary>The active order's path search found no route; the order fails at the end of the step.</summary>
+		public bool PathFailed;
 	}
 
 	private readonly SimulationConfig _config;
@@ -73,6 +77,9 @@ public sealed class SimulationWorld
 	private readonly StageTimings _totalTimings = new();
 	private bool _stepping;
 	private readonly SimRandom _random;
+	private ulong _nextOrderId = 1;
+	private ulong _commandSequence;
+	private readonly List<OrderEvent> _orderEvents = new();
 
 	public SimulationWorld(SimulationConfig? config = null)
 	{
@@ -159,6 +166,49 @@ public sealed class SimulationWorld
 
 	/// <summary>Move orders that found no path (blocked or unreachable target, or over the search budget).</summary>
 	public long UnroutableCommands { get; private set; }
+
+	/// <summary>Order events dropped because <see cref="SimulationConfig.MaxBufferedOrderEvents"/> were waiting undrained.</summary>
+	public long DroppedOrderEvents { get; private set; }
+
+	/// <summary>
+	/// Moves the order lifecycle events recorded since the last call into <paramref name="into"/> (appended, in
+	/// the order they happened) and clears the buffer. Events carry the tick of the step that produced them.
+	/// </summary>
+	public int DrainOrderEvents(List<OrderEvent> into)
+	{
+		var count = _orderEvents.Count;
+		into.AddRange(_orderEvents);
+		_orderEvents.Clear();
+		return count;
+	}
+
+	/// <summary>
+	/// The unit's orders as of the last step boundary or command stage: the active one first, then the pending
+	/// ones in execution order. Appends to <paramref name="into"/>; false for an unknown or stale ID. A unit with
+	/// no orders is live and yields none.
+	/// </summary>
+	public bool TryGetOrders(EntityId id, List<OrderInfo> into)
+	{
+		if (!TrySlot(id, out var slot))
+		{
+			return false;
+		}
+		if (_units[slot].Orders is { } queue)
+		{
+			if (queue.HasActive)
+			{
+				into.Add(Describe(queue.Active, OrderState.Active));
+			}
+			for (var i = 0; i < queue.PendingCount; i++)
+			{
+				into.Add(Describe(queue.PendingAt(i), OrderState.Queued));
+			}
+		}
+		return true;
+	}
+
+	private static OrderInfo Describe(Order order, OrderState state) =>
+		new(order.Id, order.Sequence, order.Kind, state, order.Target, order.Radius);
 
 	/// <summary>Per-stage time of the last step.</summary>
 	public StageTimings LastTimings => _lastTimings;
@@ -381,18 +431,24 @@ public sealed class SimulationWorld
 		_pending.Clear();
 		foreach (var command in _applying)
 		{
+			var sequence = _commandSequence++;
 			var recipients = command.Recipients ?? Array.Empty<EntityId>();
 			var finiteTarget = float.IsFinite(command.Target.X) && float.IsFinite(command.Target.Y);
+			var validPolicy = command.Policy <= OrderPolicy.Interrupt;
 			var valid = command.Kind switch
 			{
-				SimCommandKind.Move => finiteTarget,
-				SimCommandKind.Wander => finiteTarget && float.IsFinite(command.Radius) && command.Radius >= 0f,
+				SimCommandKind.Move => finiteTarget && validPolicy,
+				SimCommandKind.Wander => finiteTarget && validPolicy && float.IsFinite(command.Radius) && command.Radius >= 0f,
 				SimCommandKind.Stop => true,
 				_ => false,
 			};
 			if (!valid)
 			{
 				RejectedCommands += Math.Max(recipients.Length, 1);
+				foreach (var recipient in recipients)
+				{
+					Emit(OrderEventKind.Rejected, recipient, 0, sequence, command.Kind, OrderReasons.InvalidOrder);
+				}
 				continue;
 			}
 			foreach (var recipient in recipients)
@@ -401,28 +457,123 @@ public sealed class SimulationWorld
 				if (!TrySlot(recipient, out var slot))
 				{
 					RejectedCommands++;
+					Emit(OrderEventKind.Rejected, recipient, 0, sequence, command.Kind, OrderReasons.StaleRecipient);
 					continue;
 				}
 				ref var unit = ref _units[slot];
-				switch (command.Kind)
+				if (command.Kind == SimCommandKind.Stop)
 				{
-					case SimCommandKind.Move:
-						unit.HasIntent = true;
-						unit.IntentTarget = command.Target;
-						break;
-					case SimCommandKind.Wander:
-						unit.HasIntent = true;
-						unit.IntentTarget = command.Target + _random.NextInDisc(command.Radius);
-						break;
-					default:
-						unit.HasIntent = false;
-						unit.Path = null;
-						unit.Cursor = 0;
-						break;
+					CancelActive(ref unit, recipient, OrderReasons.Stopped);
+					CancelPending(ref unit, recipient, OrderReasons.Stopped);
+					unit.HasIntent = false;
+					unit.PathFailed = false;
+					unit.Path = null;
+					unit.Cursor = 0;
+					continue;
 				}
+				ApplyOrder(ref unit, recipient, command, sequence);
 			}
 		}
 		_applying.Clear();
+	}
+
+	/// <summary>Queue transitions of one Move or Wander for one live unit, by policy (see <see cref="OrderPolicy"/>).</summary>
+	private void ApplyOrder(ref Unit unit, EntityId id, SimCommand command, ulong sequence)
+	{
+		var queue = unit.Orders ??= new OrderQueue();
+		if (command.Policy == OrderPolicy.Append && queue.HasActive)
+		{
+			var pending = new Order(_nextOrderId, sequence, command.Kind, command.Target, command.Radius);
+			if (!queue.TryEnqueue(pending, _config.MaxQueuedOrders))
+			{
+				RejectedCommands++;
+				Emit(OrderEventKind.Rejected, id, 0, sequence, command.Kind, OrderReasons.QueueFull);
+				return;
+			}
+			_nextOrderId++;
+			Emit(OrderEventKind.Queued, id, pending.Id, sequence, command.Kind, OrderReasons.None);
+			return;
+		}
+		if (command.Policy == OrderPolicy.Replace)
+		{
+			CancelActive(ref unit, id, OrderReasons.Replaced);
+			CancelPending(ref unit, id, OrderReasons.Replaced);
+		}
+		else if (command.Policy == OrderPolicy.Interrupt)
+		{
+			CancelActive(ref unit, id, OrderReasons.Interrupted);
+		}
+		Start(ref unit, id, new Order(_nextOrderId++, sequence, command.Kind, command.Target, command.Radius));
+	}
+
+	/// <summary>
+	/// Makes <paramref name="order"/> the unit's active order and hands it to the movement executor: the
+	/// order becomes a path intent that the next navigation stage plans. A Wander draws its point here, at
+	/// activation, from the world RNG, so the draw order follows command and queue order.
+	/// </summary>
+	private void Start(ref Unit unit, EntityId id, Order order)
+	{
+		unit.Orders!.Activate(order);
+		unit.PathFailed = false;
+		unit.HasIntent = true;
+		unit.IntentTarget = order.Kind == SimCommandKind.Wander ? order.Target + _random.NextInDisc(order.Radius) : order.Target;
+		Emit(OrderEventKind.Started, id, order.Id, order.Sequence, order.Kind, OrderReasons.None);
+	}
+
+	private void CancelActive(ref Unit unit, EntityId id, string reason)
+	{
+		if (unit.Orders is { HasActive: true } queue)
+		{
+			Emit(OrderEventKind.Cancelled, id, queue.Active.Id, queue.Active.Sequence, queue.Active.Kind, reason);
+			queue.ClearActive();
+		}
+	}
+
+	private void CancelPending(ref Unit unit, EntityId id, string reason)
+	{
+		if (unit.Orders is not { } queue)
+		{
+			return;
+		}
+		while (queue.TryDequeue(out var order))
+		{
+			Emit(OrderEventKind.Cancelled, id, order.Id, order.Sequence, order.Kind, reason);
+		}
+	}
+
+	/// <summary>
+	/// Ends the active order of unit <paramref name="index"/> and advances its queue: the next pending order
+	/// starts (taking effect in the next step's navigation stage), unless a failure under
+	/// <see cref="OrderFailurePolicy.StopQueue"/> cancels the rest.
+	/// </summary>
+	private void FinishActive(int index, OrderEventKind outcome, string reason)
+	{
+		ref var unit = ref _units[index];
+		var queue = unit.Orders!;
+		var id = _ids[index];
+		var order = queue.Active;
+		Emit(outcome, id, order.Id, order.Sequence, order.Kind, reason);
+		queue.ClearActive();
+		unit.PathFailed = false;
+		if (outcome == OrderEventKind.Failed && _config.OrderFailure == OrderFailurePolicy.StopQueue)
+		{
+			CancelPending(ref unit, id, OrderReasons.QueueStopped);
+			return;
+		}
+		if (queue.TryDequeue(out var next))
+		{
+			Start(ref unit, id, next);
+		}
+	}
+
+	private void Emit(OrderEventKind kind, EntityId entity, ulong orderId, ulong sequence, SimCommandKind command, string reason)
+	{
+		if (_orderEvents.Count >= _config.MaxBufferedOrderEvents)
+		{
+			DroppedOrderEvents++;
+			return;
+		}
+		_orderEvents.Add(new OrderEvent(Tick, kind, entity, orderId, sequence, command, reason));
 	}
 
 	private void PlanPaths()
@@ -475,6 +626,7 @@ public sealed class SimulationWorld
 	private void SetPath(ref Unit unit, Vec2[]? path)
 	{
 		unit.Path = path;
+		unit.PathFailed = path == null;
 		if (path == null)
 		{
 			UnroutableCommands++;
@@ -688,6 +840,23 @@ public sealed class SimulationWorld
 			}
 			_positions[i] = unit.Position;
 			_velocities[i] = unit.Velocity;
+		}
+		// Orders end after every unit has moved, in unit order. A started order has been planned by now
+		// (HasIntent is cleared), so no path means it either arrived or found no route.
+		for (var i = 0; i < UnitCount; i++)
+		{
+			ref var unit = ref _units[i];
+			if (unit.Orders is { HasActive: true } && !unit.HasIntent && unit.Path == null)
+			{
+				if (unit.PathFailed)
+				{
+					FinishActive(i, OrderEventKind.Failed, OrderReasons.Unroutable);
+				}
+				else
+				{
+					FinishActive(i, OrderEventKind.Completed, OrderReasons.None);
+				}
+			}
 		}
 		SyncSpatial(0);
 		Tick++;

@@ -10,7 +10,8 @@ no `call_group` and no selection group.
 
 | Field | Meaning |
 |---|---|
-| `type` | `Command.MOVE`, `Command.ATTACK`, or `Command.FOLLOW` |
+| `type` | `Command.MOVE`, `Command.ATTACK`, `Command.FOLLOW`, or `Command.STOP` |
+| `policy` | how a MOVE meets the recipients' queued orders: `POLICY_REPLACE` (default), `POLICY_APPEND`, `POLICY_INTERRUPT` (see [orders.md](orders.md)) |
 | `team` | the issuing team |
 | `recipients` | recipient IDs in selection order, captured when the command is built |
 | `target_id` | the target entity (ATTACK, FOLLOW), or `EntityId.INVALID` |
@@ -63,6 +64,9 @@ Subclass it for game rules and call `super.validate()` first.
   - each recorded recipient that is still alive and owned gets
     `_on_command_issued(type, target, context)`, where `target` is the position or the target entity;
   - rejected commands emit `ORDER_FAILED` with the reason and are never dispatched.
+- **Queued orders (M8-02):** MOVE carries a `policy` and `STOP` cancels the recipients' orders; both reach
+  simulated units in the same batched call (one MOVE batch and one STOP batch per run, in queue order).
+  The simulation owns the queues: [orders.md](orders.md).
 - **Clearing:** the queue clears when the selection becomes empty or the team changes.
 
 Tests: `tests/gdscript/test_command_queue.gd`, including an end-to-end move in the 3D sandbox.

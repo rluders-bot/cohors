@@ -14,6 +14,7 @@ const REASON_TARGET_KIND := "invalid_target_kind"
 const REASON_OUT_OF_BOUNDS := "out_of_bounds"
 ## A simulated unit received an order the simulation cannot execute yet (only MOVE; ATTACK and FOLLOW wait for M6).
 const REASON_UNSUPPORTED_FOR_SIMULATED := "unsupported_for_simulated"
+const REASON_INVALID_POLICY := "invalid_policy"
 
 ## Playable area on the ground plane: (x, z) in 3D, (x, y) in 2D. An empty rect means unbounded.
 var map_bounds := Rect2()
@@ -26,6 +27,8 @@ func validate(command: Command, world: EntityRegistryView) -> String:
 		return REASON_UNKNOWN_TYPE
 	if command.recipients.is_empty():
 		return REASON_NO_RECIPIENTS
+	if command.policy < Command.POLICY_REPLACE or command.policy > Command.POLICY_INTERRUPT:
+		return REASON_INVALID_POLICY
 	world.prefetch(command.recipients)
 	var first_problem := ""
 	var usable := 0
@@ -63,7 +66,7 @@ func recipient_problem(command: Command, id: int, world: EntityRegistryView) -> 
 	var entity := world.resolve(id)
 	if entity == null and world.is_simulated(id):
 		# A simulated unit belongs to the issuing manager's team (it has no Node, so no `team` property).
-		return "" if command.type == Command.MOVE else REASON_UNSUPPORTED_FOR_SIMULATED
+		return "" if command.type in [Command.MOVE, Command.STOP] else REASON_UNSUPPORTED_FOR_SIMULATED
 	if entity == null:
 		return REASON_RECIPIENT_MISSING
 	if not "team" in entity or entity.team != command.team:

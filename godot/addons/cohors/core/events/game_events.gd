@@ -7,6 +7,9 @@ extends RefCounted
 ##                          SELECTION_CHANGED                                 payload.selected: Array of
 ##                                                                            EntityId (may be empty)
 ## E-03 orders              ORDER_ISSUED, ORDER_COMPLETED                     subject (recipient) required
+##                          ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED      subject required; payload.order_id,
+##                                                                            payload.sequence (M8-02); CANCELLED
+##                                                                            also payload.reason
 ##                          ORDER_FAILED                                      payload.reason: String; subject
 ##                                                                            when the order had a recipient
 ## E-04 combat             DAMAGE_APPLIED                                    subject (target) required;
@@ -37,6 +40,9 @@ const ENTITY_DESELECTED := &"entity_deselected"
 const SELECTION_CHANGED := &"selection_changed"
 const ORDER_ISSUED := &"order_issued"
 const ORDER_COMPLETED := &"order_completed"
+const ORDER_QUEUED := &"order_queued"
+const ORDER_STARTED := &"order_started"
+const ORDER_CANCELLED := &"order_cancelled"
 const ORDER_FAILED := &"order_failed"
 const DAMAGE_APPLIED := &"damage_applied"
 const ENTITY_DESTROYED := &"entity_destroyed"
@@ -55,7 +61,7 @@ const MODULE_WARNING := &"module_warning"
 const DOMAINS := {
 	&"entity": [ENTITY_SPAWNED, ENTITY_DESPAWNED],
 	&"selection": [ENTITY_SELECTED, ENTITY_DESELECTED, SELECTION_CHANGED],
-	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED],
+	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED],
 	&"combat": [DAMAGE_APPLIED, ENTITY_DESTROYED],
 	&"economy": [RESOURCE_COLLECTED, RESOURCE_DEPLETED],
 	&"production": [PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED],
@@ -65,7 +71,7 @@ const DOMAINS := {
 
 const _NEEDS_SUBJECT: Array[StringName] = [
 	ENTITY_SPAWNED, ENTITY_DESPAWNED, ENTITY_SELECTED, ENTITY_DESELECTED,
-	ORDER_ISSUED, ORDER_COMPLETED, DAMAGE_APPLIED, ENTITY_DESTROYED,
+	ORDER_ISSUED, ORDER_COMPLETED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED, DAMAGE_APPLIED, ENTITY_DESTROYED,
 	RESOURCE_COLLECTED, RESOURCE_DEPLETED,
 	PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,
 ]
