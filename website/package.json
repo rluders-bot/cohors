@@ -9,6 +9,7 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
+    "test": "node --experimental-strip-types --test 'lib/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

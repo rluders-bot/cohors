@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { githubReleases } from '@fumadocs/changelog/github';
+import { loadReleases } from '@/lib/changelog';
 
 export const revalidate = false;
 
@@ -10,7 +10,7 @@ export default async function ChangelogPage({
 }) {
   const { lang } = await params;
   const portuguese = lang === 'pt-br';
-  const { entries } = await githubReleases({ owner: 'rluders', repo: 'cohors', perPage: 100 });
+  const entries = await loadReleases();
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12 md:py-16">
