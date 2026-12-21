@@ -68,8 +68,14 @@ command layer or a test double), so each member keeps its own validation and sim
 - Selecting a squad means selecting its snapshot's member IDs through the normal by-ID selection path,
   so individual selection and command paths are unchanged.
 
+## GDScript and despawn
+
+`SquadBridge` is the GDScript face: one squad on a private `SquadRegistry`. The one-squad-per-entity rule
+therefore holds inside a bridge only; hosts that need it across squads share one `SquadRegistry` from C#.
+`bind_entity_events(channel)` is the despawn adapter: it subscribes to the `EventChannel` of the
+`EntityRegistry` and removes a member on `entity_despawned`. A member marked down with `set_alive(false)` is
+not live to the registry: it cannot join and is skipped in leader succession.
+
 ## Not included yet
 
-- A GDScript face for `SquadRegistry` and the `EntityRegistry` despawn adapter. The skirmish demo
-  still keeps its own array of IDs.
-- Squad demos in 2D and 3D (slice 5).
+- Squad demos in 2D and 3D (slice 5). The skirmish demo still keeps its own array of IDs.

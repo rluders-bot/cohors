@@ -390,4 +390,18 @@ public class SquadRegistryTest
 		SquadOrders.Attack(registry.Get(squad)!, registry.IsLive, sink, Enemy);
 		AssertThat(sink.Attacks.Select(a => a.Item1).SequenceEqual(new[] { A, C })).IsTrue();
 	}
+
+	[TestCase]
+	public void LeaderSuccessionSkipsMembersThatAreNotLive()
+	{
+		var dead = new HashSet<EntityId>();
+		var registry = Make(dead);
+		var squad = Filled(registry, A, B, C);
+		dead.Add(B);
+		AssertThat(registry.Remove(squad, A).Applied).IsTrue();
+		AssertThat(registry.Get(squad)!.Leader).IsEqual(C);
+		dead.Add(C);
+		AssertThat(registry.Remove(squad, C).Applied).IsTrue();
+		AssertThat(registry.Get(squad)!.Leader).IsEqual(EntityId.Invalid);
+	}
 }

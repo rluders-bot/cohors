@@ -118,7 +118,7 @@ public sealed class SquadSnapshot
 public interface ISquadLeaderPolicy
 {
 	/// <summary>
-	/// A member of <paramref name="members"/> (never empty, join order) or <see cref="EntityId.Invalid"/>
+	/// A member of <paramref name="members"/> (live members only, never empty, join order) or <see cref="EntityId.Invalid"/>
 	/// for no leader. An ID that is not in the list is treated as no choice and falls back to the earliest member.
 	/// </summary>
 	EntityId Elect(SquadId squad, IReadOnlyList<SquadMember> members);
@@ -431,7 +431,8 @@ public sealed class SquadRegistry
 				{
 					return SquadFailure.SameSquad;
 				}
-				// Add first so an EmptySquadPolicy.Dissolve source cannot dissolve before the member lands.
+				// Leave the source without dissolving it, join the target, then dissolve an empty source (EmptySquadPolicy.Dissolve),
+				// so the member always lands before its old squad can end.
 				RemoveIn(state, change.Member, SquadRemovalReason.Transferred, events, dissolveIfEmpty: false);
 				var source = state.Slots[from];
 				AddTo(state, change.Squad, target, change.Member, events);
@@ -572,8 +573,14 @@ public sealed class SquadRegistry
 		{
 			return EntityId.Invalid;
 		}
-		var chosen = _leaderPolicy.Elect(squad, data.Members);
-		return data.Members.Exists(m => m.Id == chosen) ? chosen : data.Members[0].Id;
+		// Only live members can lead; the policy sees them in join order. None live means no leader.
+		var live = data.Members.FindAll(m => _isLive(m.Id));
+		if (live.Count == 0)
+		{
+			return EntityId.Invalid;
+		}
+		var chosen = _leaderPolicy.Elect(squad, live);
+		return live.Exists(m => m.Id == chosen) ? chosen : live[0].Id;
 	}
 
 	private static SquadSnapshot Snapshot(SquadId id, SquadData data) =>

@@ -11,6 +11,9 @@ using RTSFramework.Formation;
 /// succession and fan-out rules stay in <see cref="SquadRegistry"/> and <see cref="SquadOrders"/>; this class
 /// converts IDs and positions and turns the registry's membership events into signals. Orders are delivered as
 /// <c>move_requested</c> / <c>attack_requested</c> signals (one per live member), so the host decides how a member obeys.
+/// Each bridge owns a private registry, so the one-squad-per-entity rule holds inside one bridge only: two bridges
+/// may hold the same entity. Hosts with several squads share one <see cref="SquadRegistry"/> from C#. A member
+/// marked down by <c>set_alive</c> cannot lead and cannot join.
 /// </summary>
 [GlobalClass]
 public partial class SquadBridge : RefCounted
@@ -25,10 +28,49 @@ public partial class SquadBridge : RefCounted
 
 	private readonly HashSet<EntityId> _down = new();
 	private SquadRegistry _registry = new();
+	private GodotObject? _channel;
+	private Callable _listener;
 	private SquadId _squad;
 	private int _id;
 
-	public SquadBridge() => Reset(0);
+	public SquadBridge()
+	{
+		_listener = Callable.From<GodotObject>(OnEntityEvent);
+		Reset(0);
+	}
+
+	/// <summary>
+	/// Despawn adapter: subscribes to an <c>EventChannel</c> (the one assigned to <c>EntityRegistry.events</c>) and
+	/// removes a member when <c>entity_despawned</c> names it, so a despawned entity never leaves a stale membership.
+	/// Returns false when the channel is null or refuses the subscription.
+	/// </summary>
+	public bool bind_entity_events(GodotObject channel)
+	{
+		unbind_entity_events();
+		if (channel == null || !(bool)channel.Call("subscribe", _listener))
+		{
+			return false;
+		}
+		_channel = channel;
+		return true;
+	}
+
+	public void unbind_entity_events()
+	{
+		if (_channel != null && GodotObject.IsInstanceValid(_channel))
+		{
+			_channel.Call("unsubscribe", _listener);
+		}
+		_channel = null;
+	}
+
+	private void OnEntityEvent(GodotObject gameEvent)
+	{
+		if ((StringName)gameEvent.Get("name") == "entity_despawned")
+		{
+			notify_destroyed((long)gameEvent.Get("subject"));
+		}
+	}
 
 	private sealed class SignalSink : ISquadOrderSink
 	{
@@ -51,7 +93,7 @@ public partial class SquadBridge : RefCounted
 	private void Reset(int id)
 	{
 		_id = id;
-		_registry = new SquadRegistry();
+		_registry = new SquadRegistry(IsAlive);
 		_squad = _registry.Create();
 		_registry.DrainEvents();
 	}
