@@ -54,6 +54,12 @@ public interface IHarvestPolicy
 	/// <remarks>Read once when the workflow is constructed; later changes are not applied to a running workflow.</remarks>
 	int Capacity(EntityId collector);
 
+	/// <summary>
+	/// The resource type the collector takes from <paramref name="node"/> (a source may hold several), or ""
+	/// when it should take nothing from it. The workflow gathers one type per trip.
+	/// </summary>
+	string ResourceType(EntityId collector, EntityId node);
+
 	/// <summary>How much to take in one step; the workflow bounds it by free capacity and by the node.</summary>
 	int CollectAmount(EntityId collector, EntityId node);
 
@@ -208,28 +214,10 @@ public sealed class HarvestWorkflow
 		return !IsDone;
 	}
 
-	/// <summary>
-	/// The type this workflow takes from <paramref name="node"/>: the type already carried when the node still
-	/// holds it, otherwise the node's first non-empty type; "" for an unknown or depleted node.
-	/// </summary>
-	private string TypeOf(EntityId node)
-	{
-		if (CarriedType.Length > 0 && Carried > 0 && _economy.Remaining(node, CarriedType) > 0)
-		{
-			return CarriedType;
-		}
-		foreach (var type in _economy.TypesOf(node))
-		{
-			if (_economy.Remaining(node, type) > 0)
-			{
-				return type;
-			}
-		}
-		return "";
-	}
+	private string TypeOf(EntityId node) => _policy.ResourceType(Collector, node) ?? "";
 
 	private bool IsGatherable(EntityId node) =>
-		node.IsValid && _economy.HasNode(node) && !_economy.IsDepleted(node) && _host.IsAlive(node);
+		node.IsValid && _economy.HasNode(node) && _economy.Remaining(node, TypeOf(node)) > 0 && _host.IsAlive(node);
 
 	private void SetNode(EntityId node)
 	{
@@ -312,6 +300,13 @@ public sealed class HarvestWorkflow
 		// Capture the node too: a collection handler may call Assign and change Node before the event is built.
 		var node = Node;
 		var type = TypeOf(node);
+		if (type.Length == 0 || (Carried > 0 && CarriedType != type))
+		{
+			// The load is of another type (the node's first type ran out): deliver it before taking this one.
+			_moving = false;
+			Phase = type.Length == 0 ? HarvestPhase.Selecting : HarvestPhase.MovingToDropOff;
+			return;
+		}
 		var room = _cargo.Room(type);
 		var got = room > 0 ? _economy.ExtractInto(node, type, _cargo, System.Math.Min(_policy.CollectAmount(Collector, node), room), Collector) : 0;
 		if (got > 0)

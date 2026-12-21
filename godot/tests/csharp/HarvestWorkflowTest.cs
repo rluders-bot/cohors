@@ -45,6 +45,9 @@ public class HarvestWorkflowTest
 
 		public EntityId SelectNode(EntityId collector, string carriedType, ISet<EntityId> excluded) =>
 			Nodes.FirstOrDefault(n => !excluded.Contains(n) && !Economy.IsDepleted(n) && Economy.HasNode(n));
+		public string? OnlyType;
+		public string ResourceType(EntityId collector, EntityId node) =>
+			Economy.TypesOf(node).FirstOrDefault(t => (OnlyType == null || t == OnlyType) && Economy.Remaining(node, t) > 0) ?? "";
 		public int Capacity(EntityId collector) => Cap;
 		public int CollectAmount(EntityId collector, EntityId node) => Chunk;
 		public float InteractionRange(EntityId collector, EntityId target) => 1f;
@@ -81,6 +84,45 @@ public class HarvestWorkflowTest
 		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(10);
 		AssertThat(economy.Remaining(Mine1)).IsEqual(90);
 		AssertThat(flow.Carried).IsEqual(0);
+	}
+
+	[TestCase]
+	public void DrainsAMultiTypeSourceThroughExtractInto()
+	{
+		var (economy, host, policy) = Make();
+		var mixed = new EntityId(7, 1);
+		economy.AddSource(mixed, new[] { new ResourceQuantity("gold", 6), new ResourceQuantity("wood", 5) });
+		policy.Nodes.Clear();
+		policy.Nodes.Add(mixed);
+		policy.MaxDeliveries = 10;
+		var collected = new List<ResourceCollected>();
+		economy.Collected += collected.Add;
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		Run(flow);
+		AssertThat(flow.Result).IsEqual(HarvestResult.NoNodeAvailable);
+		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(6);
+		AssertThat(policy.Stocks[Base1].Amount("wood")).IsEqual(5);
+		AssertThat(economy.Remaining(mixed)).IsEqual(0);
+		AssertThat(flow.Carried).IsEqual(0);
+		AssertThat(collected.Sum(c => c.Amount)).IsEqual(11);
+		AssertThat(collected.All(c => c.Node == mixed && c.Collector == WorkerA)).IsTrue();
+	}
+
+	[TestCase]
+	public void TakesOnlyTheTypeThePolicyNames()
+	{
+		var (economy, host, policy) = Make();
+		var mixed = new EntityId(7, 1);
+		economy.AddSource(mixed, new[] { new ResourceQuantity("gold", 6), new ResourceQuantity("wood", 5) });
+		policy.Nodes.Clear();
+		policy.Nodes.Add(mixed);
+		policy.OnlyType = "wood";
+		policy.MaxDeliveries = 10;
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		Run(flow);
+		AssertThat(policy.Stocks[Base1].Amount("wood")).IsEqual(5);
+		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(0);
+		AssertThat(economy.Remaining(mixed, "gold")).IsEqual(6);
 	}
 
 	[TestCase]
@@ -323,6 +365,7 @@ public class HarvestWorkflowTest
 		private readonly EntityId[] _order;
 		public FirstListedDropOff(Policy inner, params EntityId[] order) { _inner = inner; _order = order; }
 		public EntityId SelectNode(EntityId c, string t, ISet<EntityId> x) => _inner.SelectNode(c, t, x);
+		public string ResourceType(EntityId c, EntityId n) => _inner.ResourceType(c, n);
 		public int Capacity(EntityId c) => _inner.Capacity(c);
 		public int CollectAmount(EntityId c, EntityId n) => _inner.CollectAmount(c, n);
 		public float InteractionRange(EntityId c, EntityId t) => 1f;
