@@ -118,6 +118,8 @@ Source: `addons/cohors/dotnet/Presentation/MultiMeshFeed.cs`. Contracts and even
 The node that hosts a `SimulationWorld` and is the only place that knows frame time; it feeds a fixed-step accumulator and runs whole ticks.
 Source: `addons/cohors/dotnet/Simulation/Hosting/SimulationDriver.cs`. Contracts and events: C-12.
 
+- **Exports:** `TickRate` (1 to 240 Hz), `MaxCatchUpSteps` (1 to 30), `Paused`, `FirstIndex`
+
 - **Signals:** `Stepped(tick: int, stepsRun: int, droppedSteps: int)`, emitted after each frame's batch of fixed steps.
 
 - **Methods:** `prepare(profile)`, `prepare_navigation(widthCells, heightCells, cellSize, blocked)`, `get_native_steering()`, `get_native_paths()`, `step_once()`, `get_tick()`, `get_unit_count()`, `get_alpha()`, `get_last_dropped_steps()`, `get_total_dropped_steps()`, `get_rejected_commands()`, `get_stage_milliseconds()`, `create_units(positions)`, `submit_moves(ids, targets)`, `submit_stops(ids)`, `submit_move_orders(ids, offsets, targets, policies)` (`policies` holds one `OrderPolicy` value per order: 0 Replace, 1 Append, 2 Interrupt; empty means Replace for all, any other length submits nothing and returns false), `submit_stop_orders(ids, offsets)`, `get_orders(id) -> Array[Dictionary]`, `drain_order_events() -> Dictionary`, `contains(id)`, `filter_live(ids)`, `get_positions(ids)`, `get_position(id)`, `query_rect(rect)`, `query_circle(center, radius, max)`, `get_last_query_truncated()`, `get_snapshot() -> Dictionary`, `get_step_seconds()`
@@ -133,6 +135,8 @@ Source: `addons/cohors/dotnet/Simulation/SimulationTickBenchmark.cs`.
 
 The GDScript facade over the spatial index: the native C++ index when the extension is loaded, else the C# `SpatialHash`.
 Source: `addons/cohors/dotnet/Spatial/SpatialHashIndex.cs`. Contracts and events: C-10.
+
+- **Exports:** `Implementation`, `CellSize`, `MaxResults`
 
 - **Methods:** `get_implementation()`, `insert(id, position)`, `update(id, position)`, `remove(id)`, `has(id)`, `clear()`, `get_count()`, `set_positions(ids, positions)`, `remove_many(ids)`, `query_radius(center, radius, exclude_id)`, `get_last_total()`, `query_radius_batch(centers, radii, exclude_ids)`, `query_neighbors(ids, radius)`, `get_memory_bytes()`, `get_stats()`, `get_boundary_calls()`
 

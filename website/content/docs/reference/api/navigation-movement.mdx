@@ -76,6 +76,8 @@ These are Godot classes: create them with `load("res://addons/cohors/dotnet/<pat
 A navigation backend over the chunked grid: A* or Dijkstra, flow fields, caching, and runtime obstacle updates. Works in 2D and 3D.
 Source: `addons/cohors/dotnet/Navigation/GridNavigationBackend.cs`. Contracts and events: C-07, C-08.
 
+- **Exports:** `Runtime` (a `NavigationGridRuntime`; wins over `Grid` when set), `Grid` (a baked `NavigationGridResource`), `Implementation`, `Algorithm`, `MaxExpansions`, `FlowCacheMaxEntries`, `FlowCacheMaxBytes`
+
 - **Methods:** `get_implementation()`, `get_last_query()`, `get_flow_direction(goal, position)`, `get_flow_directions(goal, positions)`, `get_flow_cache_stats()`, `clear_flow_cache()`
 
 #### `MovementBackend`
@@ -99,12 +101,16 @@ Source: `addons/cohors/dotnet/Navigation/NavigationBackend.cs`. Contracts and ev
 A baked `NavigationWorld` grid saved as a Resource: size, cell size, and per-cell cost, elevation, and blocked flag.
 Source: `addons/cohors/dotnet/Navigation/NavigationGridResource.cs`. Contracts and events: C-08.
 
+- **Exports:** `Data` (the serialized grid bytes; set by the baker, not by hand)
+
 - **Methods:** `set_cells(width, height, cellSize, chunkSize, origin, cost, elevation, blocked)`, `has_grid()`, `width_cells()`, `height_cells()`, `cell_size()`, `chunk_size()`, `chunk_of(cell)`, `chunk_revision(chunk)`, `origin()`, `is_blocked(x, y)`, `cost_at(x, y)`, `world_to_cell(point)`, `blocked_count()`, `content_hash()`
 
 #### `NavigationGridRuntime`
 
 The runtime grid: owns a working copy of a baked `NavigationGridResource` and lets gameplay block, unblock, or clear areas, bumping chunk revisions.
 Source: `addons/cohors/dotnet/Navigation/NavigationGridRuntime.cs`. Contracts and events: C-08.
+
+- **Exports:** `Grid` (the baked `NavigationGridResource` it copies; assign it before calling any update method, otherwise updates report that the runtime has no baked grid)
 
 - **Signals:** `chunks_changed(chunks: Array[Vector2i], revision: int)`, emitted once per block, unblock, or clear call (or batch) with every chunk it changed.
 

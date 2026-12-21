@@ -11,7 +11,7 @@ Squads and abilities reach GDScript through `SquadBridge`, `AbilityBridge`, and 
 
 ### `AttackComponent`
 
-The node facade over the C# attack rules: range, cooldown, and target checks. Needs a 3D `BaseEntity` owner. Emits `attack_failed`.
+The node facade over the C# attack rules: range, cooldown, and target checks. Works for 2D and 3D owners: range is measured on the ground plane, (x, z) for a `Node3D` and (x, y) for a `Node2D`. Emits `attack_failed`.
 
 Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons/cohors/features/combat/attack_component.gd`.
 
@@ -26,6 +26,8 @@ Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons
 A shared target handle for attackers: an entity or a fixed point, with `has_target()`.
 
 Extends `Resource`. Contracts and events: C-16. Source: `addons/cohors/features/combat/attack_target.gd`.
+
+- **Properties:** `target` (writable: assign a `UnitEntity` for an entity target or a `Vector3` for a fixed point), `target_type` (read-only)
 
 - **Methods:** `get_target_position() -> Vector3`, `has_target() -> bool`, `get_target_unit() -> UnitEntity`
 
@@ -43,7 +45,7 @@ Extends `BaseComponent`. Contracts and events: C-17, E-05. Source: `addons/cohor
 
 ### `DamageableComponent`
 
-The node facade over the C# damage model: maximum and current health, damage, repair, and death once. Needs a 3D `BaseEntity` owner. Emits `on_damage` and `on_destroyed`.
+The node facade over the C# damage model: maximum and current health, damage, repair, and death once. The owner must expose `entity_id` and `team`: a `BaseEntity`, or any 2D or 3D node that meets that minimal contract. Emits `on_damage` and `on_destroyed`.
 
 Extends `BaseComponent`. Contracts and events: C-16, E-04. Source: `addons/cohors/features/combat/damageable_component.gd`.
 
@@ -93,7 +95,7 @@ Extends `PresentationAdapter3D`. Source: `addons/cohors/features/combat/presenta
 
 ### `ProjectileAttackComponent`
 
-A ranged attacker: validates the target and cooldown through the shared rules, then spawns a projectile. Emits `projectile_launched`.
+A ranged attacker: validates the target and cooldown through the shared rules, then spawns a projectile. Emits `projectile_launched`. Pass an `AttackTarget` holding a unit to `launch` to get the range, team, and cooldown checks and to start the cooldown; a point target is refused (`target_missing`). Calling it with only `target_id` skips those checks and only spawns the projectile.
 
 Extends `AttackComponent`. Source: `addons/cohors/features/combat/projectile_attack_component.gd`.
 
@@ -101,7 +103,7 @@ Extends `AttackComponent`. Source: `addons/cohors/features/combat/projectile_att
 
 - **Signals:** `projectile_launched`
 
-- **Methods:** `launch(simulation, target_id, target) -> bool`
+- **Methods:** `launch(simulation, target_id, target = null) -> bool`
 
 ### `ProjectileData`
 
@@ -192,7 +194,7 @@ Source: `addons/cohors/dotnet/Gameplay/SquadBridge.cs`. Contracts and events: C-
 
 - **Signals:** `member_added(squad, member)`, `member_removed(squad, member)`, `leader_changed(squad, leader)` (the leader is invalid when the squad has none), `order_issued(squad, kind: String, recipients: int)`, `move_requested(member, destination: Vector2)`, `attack_requested(member, target)`
 
-- **Methods:** `configure(id)`, `set_alive(member, alive)`, `get_id()`, `get_leader()`, `get_size()`, `contains(member)`, `get_members()` (join order), `add(member) -> bool`, `remove(member) -> bool`, `notify_destroyed(member) -> bool`, `issue_move(anchor, slots, positions) -> int` (members without a slot go to `anchor`; `positions` maps member ID to its ground `Vector2`), `issue_attack(target) -> int` (both return the recipients)
+- **Methods:** `configure(id)`, `bind_entity_events(channel) -> bool` (removes a member when `entity_despawned` names it), `unbind_entity_events()`, `set_alive(member, alive)`, `get_id()`, `get_leader()`, `get_size()`, `contains(member)`, `get_members()` (join order), `add(member) -> bool`, `remove(member) -> bool`, `notify_destroyed(member) -> bool`, `issue_move(anchor, slots, positions) -> int` (members without a slot go to `anchor`; `positions` maps member ID to its ground `Vector2`), `issue_attack(target) -> int` (both return the recipients)
 
 #### `ProductionModel`
 
@@ -245,7 +247,6 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `IAbilityEffect` | interface | The extension point for game-specific abilities: implement it with public contracts only (damage, economy, commands) and register it by id with AbilityLibrary. |  |
 | `IProjectileDamageSink` | interface | Where a hit goes: the damage model. | C-16 |
 | `IProjectileTargetView` | interface | Reads where a projectile's target is. |  |
-| `ISquad` | interface | A squad: a grouping layer over entity IDs. | C-19 |
 | `ISquadOrderSink` | interface | Where a squad delivers one member's share of an order (the command layer, C-06, or a test double). | C-06 |
 | `ITargetSource` | interface | Where the attack rules read target position, team and liveness (the simulation, or a Node-side adapter). |  |
 | `ProductionEventSink` | delegate | Where a production queue sends E-06 events: called synchronously, in order, with each `ProductionEvent`. | E-06 |
@@ -261,15 +262,30 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `ProjectileSimulation` | class | The projectile simulation: spawn, travel, hit test, timeout and resolution through the damage sink. | C-16 |
 | `ProjectileSpec` | record struct | The data that defines a projectile. | C-16 |
 | `ProjectileState` | record struct | One live projectile as presentation reads it: this tick and the previous one, for interpolation. |  |
+| `EarliestJoinLeaderPolicy` | class | The default leader policy: the earliest surviving join. | C-19 |
+| `EmptySquadPolicy` | enum | What a squad does when its last member leaves: stay empty (`Keep`) or dissolve at once. | C-19 |
+| `ISquadLeaderPolicy` | interface | Your extension point for choosing a squad's leader when the current one leaves or an election is requested. | C-19 |
+| `ResourceQuantity` | record struct | An amount of one resource type: a source's yield or a quantity it holds. Types are game-authored strings. | C-17 |
+| `SquadBatchResult` | class | The outcome of a batch of squad changes. When `Applied` is false nothing changed and no event was produced; rejected changes are listed by index. | C-19 |
+| `SquadChange` | record struct | One membership change of a batch: `Add`, `Remove`, `Transfer`, or `SetLeader`, built with the static factories. | C-19 |
+| `SquadChangeFailure` | record struct | One rejected change of a batch: its index and a `SquadFailure`. | C-19 |
+| `SquadChangeKind` | enum | The kind of a squad change: add, remove, transfer, set leader. | C-19 |
+| `SquadEvent` | record struct | A membership transition, numbered in one sequence across the registry so a replay yields the same events. | C-19 |
+| `SquadEventKind` | enum | `Created`, `Dissolved`, `MemberAdded`, `MemberRemoved`, `LeaderChanged`. | C-19 |
+| `SquadFailure` | enum | Why a squad change was rejected: unknown or stale squad, invalid or stale entity, already in a squad, not a member, same squad. | C-19 |
+| `SquadId` | record struct | A squad's identity: slot index plus generation, so the ID of a dissolved squad never resolves to a later one. | C-19 |
+| `SquadMember` | record struct | A member with its join sequence; members are ordered by it. | C-19 |
+| `SquadOrderMemberResult` | record struct | A member that got no order, with a `SquadOrderRejection`. | C-19 |
+| `SquadOrderRejection` | enum | Why a member got no order: `NotLive` (the sink was not asked) or `Refused` (the sink refused). | C-19 |
+| `SquadOrderResult` | class | The outcome of one squad order: the accepted members and the rejected ones, so a partial order is never reported as complete. | C-19 |
+| `SquadOrders` | static class | Squad orders as batch intents: `Issue` expands any order over the live members with a callback you supply, and `Move` and `Attack` are the two built-in ones, delivering through an `ISquadOrderSink`. | C-19, C-11 |
+| `SquadRegistry` | class | The squad membership kernel for one world: persistent groups of entity IDs, atomic batches, one leader per squad, one squad per entity. | C-19 |
+| `SquadRemovalReason` | enum | Why a member left a squad: left, transferred, despawned, or dissolved. | C-19 |
+| `SquadSnapshot` | class | An immutable copy of one squad at one moment: members in join order and the leader. | C-19 |
 | `ResourceCollected` | record struct | E-05: a collector took Amount from a node. | E-05 |
 | `ResourceDepleted` | record struct | E-05: a resource node reached zero. Raised exactly once per node. | E-05 |
 | `ResourceEconomy` | class | the authoritative amounts of resource nodes, keyed by EntityId. | C-17 |
 | `ResourceStock` | class | A stockpile or player wallet: amounts per resource type behind an optional capacity. | C-17 |
-| `Squad` | class | The default `ISquad`: members keep join order, so the leader after a death is the earliest remaining member. |  |
-| `SquadLeaderChanged` | record struct | The squad's leader changed; the leader is invalid when the squad has none. |  |
-| `SquadMemberAdded` | record struct | An entity joined a squad. |  |
-| `SquadMemberRemoved` | record struct | An entity left a squad. |  |
-| `SquadOrderIssued` | record struct | An order fanned out to Recipients live members. |  |
 | `TargetState` | record struct | What a target looks like to the attack rules, read fresh on every check. |  |
 
 ### Construction (C#)
@@ -301,3 +317,22 @@ Building placement and construction sites. A placement is a transaction: a previ
 | `PlacementValidator` | class | Read-only placement validation. |  |
 | `PlacementViolation` | record struct | One reason a placement is not allowed. |  |
 | `ReservationToken` | record struct | An opaque handle to the occupancy an `IPlacementWorld` reserved. |  |
+
+### Containment (C#)
+
+An explicit container-to-occupant relationship over entity IDs, separate from squads (M9-02). It owns membership only: it never touches the simulation world, positions, ownership, or Nodes. Every operation validates before it mutates, so enter, exit, and transfer are atomic. See `docs/` in the repository for the garrison rules.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `ContainerDestroyedOutcome` | enum | What happens to the occupants when their container is destroyed: eject them alive, or lose them with it. |  |
+| `ContainerSnapshot` | record | An immutable copy of one container: capacity, used slots, occupant mode, and occupants in join order. |  |
+| `ContainmentEvent` | record struct | A transition, emitted once and buffered for the host to drain. |  |
+| `ContainmentEventKind` | enum | The transitions a registry reports: entered, exited, ejected, transferred, container destroyed, occupant destroyed. |  |
+| `ContainmentRegistry` | class | Containers and occupants, with direct `Enter`/`Exit`/`Eject`/`Transfer` calls and staged requests applied by `Commit(tick)` in command-sequence order. |  |
+| `ContainmentResult` | enum | The outcome of one call, such as ok, capacity exceeded, would create a cycle, exit blocked, or batch aborted. |  |
+| `ContainmentRules` | class | The default `IContainmentRules`: fixed values plus optional callbacks. |  |
+| `ExitRequest` | record struct | One occupant and the position it leaves at, for `ExitBatch`. |  |
+| `IContainmentRules` | interface | Your extension point for one container: capacity in slots, who is accepted, slots per occupant, exit validation, and where an ejected occupant is placed. |  |
+| `OccupantMode` | enum | What the host wants an occupant to be while inside: still simulated, or skipped by the host's systems. |  |
+| `StagedKind` | enum | Whether a staged request is an enter or an exit. |  |
+| `StagedOutcome` | record struct | The outcome of one staged request applied by `Commit`. |  |

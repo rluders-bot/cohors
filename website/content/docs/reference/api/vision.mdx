@@ -59,11 +59,11 @@ Drives fog and visibility for the entities of a registry from a `VisionGrid`, pa
 
 Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/features/vision/vision_manager.gd`.
 
-- **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`, `editor_only_circle_color`, `editor_only_circle_radius`, `editor_only_circle_position`
+- **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`
 
 - **Signals:** `vision_changed(batch: Dictionary)`, `entity_revealed(team: int, ids: PackedInt64Array)`, `entity_hidden(team: int, ids: PackedInt64Array)`
 
-- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_vision_data() -> Dictionary`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `get_viewers() -> Array[Dictionary]`, `get_tick() -> int`, `step_backend() -> void`
+- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `get_viewers() -> Array[Dictionary]`, `get_tick() -> int`, `step_backend() -> void`
 
 ## C# types
 

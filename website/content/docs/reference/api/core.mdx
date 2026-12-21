@@ -83,7 +83,7 @@ Extends `Resource`. Contracts and events: C-01, C-04. Source: `addons/cohors/cor
 
 The event name constants (`GameEvents.ORDER_ISSUED`, `GameEvents.SELECTION_CHANGED`, and so on), what each requires, and the domains that group them. Use the constants, never raw strings.
 
-Extends `RefCounted`. Contracts and events: C-04, E-01, E-02, E-03, E-04, E-05, E-06, E-07, E-10. Source: `addons/cohors/core/events/game_events.gd`.
+Extends `RefCounted`. Contracts and events: C-04, E-01, E-02, E-03, E-04, E-05, E-06, E-07, E-10, E-11. Source: `addons/cohors/core/events/game_events.gd`.
 
 - **Methods:** `all() -> Array[StringName]`, `check_requirements(event) -> String`
 
@@ -108,6 +108,52 @@ Extends `Resource`. Contracts and events: C-05. Source: `addons/cohors/core/modu
 - **Exports:** `id`, `display_name`, `description`, `inputs`, `outputs`, `dependencies`, `backends`, `backend`, `enabled`, `config`
 
 - **Methods:** `create(module_id, deps, module_inputs, module_outputs) -> ModuleSpec` (static)
+
+### `Ownership`
+
+The canonical owner identity and the structured reason codes of an ownership change. An owner is a team id: a plain int, the same value as `BaseEntity.team`. `Ownership.NEUTRAL` (`-1`) is the explicit unowned owner; whether it is hostile is game policy.
+
+Extends `RefCounted`. Source: `addons/cohors/core/ownership/ownership.gd`.
+
+- **Constants:** `NEUTRAL`, `MAX_TEAM`, and the reason codes `REASON_NULL_REQUEST`, `REASON_INVALID_OWNER`, `REASON_TARGET_MISSING`, `REASON_NOT_OWNABLE`, `REASON_ACTOR_MISSING`, `REASON_UNCHANGED`, `REASON_OWNER_MISMATCH`, `REASON_REVISION_MISMATCH`, `REASON_CONFLICT`, `REASON_BATCH_ABORTED`, `REASON_POLICY`
+
+- **Methods:** `is_valid_owner(owner_id) -> bool` (static), `is_neutral(owner_id) -> bool` (static)
+
+### `OwnershipPolicy`
+
+The game's seam for who may change what. Subclass it and override `check(request, current_owner, world)`, which returns `""` to allow or a game-defined code to refuse; the code is reported in `OwnershipResult.detail`. It must not mutate anything. The default allows every change.
+
+Extends `RefCounted`. Source: `addons/cohors/core/ownership/ownership_policy.gd`.
+
+- **Methods:** `check(request, current_owner, world) -> String`
+
+### `OwnershipRequest`
+
+One ask to change who owns an entity. Core checks identity and basic invariants; whether the change is allowed is your `OwnershipPolicy`.
+
+Extends `RefCounted`. Source: `addons/cohors/core/ownership/ownership_request.gd`.
+
+- **Properties:** `actor` (the entity that causes the change, or `EntityId.INVALID`), `target`, `new_owner`, `expected_owner` (default `ANY_OWNER`), `expected_revision` (default `ANY_REVISION`), `payload` (opaque, passed to the policy and the event)
+
+### `OwnershipResult`
+
+The outcome of one request, returned by `commit()` and `commit_atomic()` in submission order.
+
+Extends `RefCounted`. Source: `addons/cohors/core/ownership/ownership_result.gd`.
+
+- **Properties:** `accepted`, `reason` (an `Ownership.REASON_*` code), `detail`, `target`, `actor`, `previous_owner`, `new_owner`, `tick`
+
+### `OwnershipService`
+
+Validates and commits ownership changes of a world's entities. Requests are queued with `submit` and applied at a simulation tick boundary by `commit()` (per-request) or `commit_atomic()` (all or nothing). The first request for a target wins; a later one in the same commit is rejected as a conflict. After each accepted write the service increments `revision`, sends `OWNERSHIP_CHANGED` (E-11) on `events`, and emits `ownership_changed`.
+
+Extends `RefCounted`. Source: `addons/cohors/core/ownership/ownership_service.gd`.
+
+- **Properties:** `events` (optional `EventChannel`), `policy` (optional `OwnershipPolicy`), `tick`, `revision`
+
+- **Signals:** `ownership_changed(result: OwnershipResult)`
+
+- **Methods:** `submit(request) -> void`, `pending_count() -> int`, `owner_of(id) -> Variant` (a team id, `NEUTRAL`, or null when not ownable), `revision_of(id) -> int`, `commit() -> Array[OwnershipResult]`, `commit_atomic() -> Array[OwnershipResult]`
 
 ### `Picking`
 

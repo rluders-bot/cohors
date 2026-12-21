@@ -28,9 +28,9 @@ raised by the C# `SnapshotBuffer`, and E-08 is a node-local signal on `StateMach
 ## Implemented events
 
 Use the constants on `GameEvents`; their values are snake_case `StringName`s. An event that misses a
-requirement is rejected by the channel.
+requirement the channel enforces is rejected. The enforced checks are the valid `subject` where the table asks for one, `selected`, `amount` (`damage_applied`, and greater than 0 for `resource_collected`), `reason` (the failed-order events), `resource_type`, the vision `tick` and `team`, the ownership fields, and the module payload strings. Everything else in the table (`payload.order_id`, `sequence`, `remaining`, the production payload, `other`, and the batching rules) describes what the framework emits and is not checked by the channel, so do not rely on it for events you send yourself.
 
-| Constant | Value | Requires |
+| Constant | Value | Requires or carries |
 |---|---|---|
 | `ENTITY_SPAWNED`, `ENTITY_DESPAWNED` | `entity_spawned`, `entity_despawned` | valid `subject` |
 | `ENTITY_SELECTED`, `ENTITY_DESELECTED` | `entity_selected`, `entity_deselected` | valid `subject` |

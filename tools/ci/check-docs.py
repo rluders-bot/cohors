@@ -62,8 +62,11 @@ def check_reference() -> None:
     for name, source in sorted(types.items()):
         if name not in documented:
             problems.append(f"reference: `{name}` ({source}) is not in website/content/docs/reference/api/")
+    # Signals must appear on a "Signals:" line, not merely anywhere in the text.
+    signal_lines = re.findall(r"^- \*\*Signals[^\n]*", text, re.M)
+    documented_signals = set(re.findall(r"`(\w+)[`(]", "\n".join(signal_lines)))
     for name, source in sorted(public_signals().items()):
-        if name not in documented:
+        if name not in documented_signals:
             problems.append(f"reference: signal `{name}` ({source}) is not in website/content/docs/reference/api/")
     # A heading or table row that documents a type that does not exist (renamed or deleted).
     listed = set(re.findall(r"^#{3,4} `(\w+)`", text, re.M)) | set(re.findall(r"^\| `(\w+)` \|", text, re.M))

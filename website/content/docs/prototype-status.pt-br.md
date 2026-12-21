@@ -18,7 +18,7 @@ O addon em `main` é um protótipo inicial em GDScript. Ele é **substituído, n
 | Combate | `features/combat/` | substituído pelos módulos C# de dano, ataque e projétil (M6-01 a M6-03); acertos de projéteis não causam dano até o host ligar um destino de dano com `SetDamageSink`, e nada o liga ainda ao `DamageableComponent` | — |
 | Recursos | `features/resource/` | substituídos pelo módulo de economia (M6-04) | — |
 | Fila de construção | `features/construction/` | substituída pelo `ProductionComponent` e pelo módulo de produção (M6-05) | — |
-| Visão e minimapa | `features/vision/` | substituídos pelo backend de visão (M5-01 a M5-04); o caminho por unidade continua atrás de `legacy_vision` até ser removido | M5-05 |
+| Visão e minimapa | `features/vision/` | substituídos pelo backend de visão (M5-01 a M5-05); o caminho por unidade e a flag `legacy_vision` foram removidos | — |
 | Máquina de estados | `features/state_machine/` | sem parâmetros em transições ([#21](https://github.com/rluders/cohors/issues/21)) | decisão pendente antes de M3-08 |
 | Câmera | `features/camera/` | `CameraController2D` adicionado (M1-10); o rig 3D ainda é protótipo | — |
 

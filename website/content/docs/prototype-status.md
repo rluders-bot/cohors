@@ -18,7 +18,7 @@ only documentation of prototype behaviour; there is no API reference for it.
 | Combat | `features/combat/` | replaced by the C# damage, attack, and projectile modules (M6-01 to M6-03); projectile hits apply no damage until the host wires a damage sink with `SetDamageSink`, and nothing wires it to `DamageableComponent` yet | — |
 | Resources | `features/resource/` | replaced by the economy module (M6-04) | — |
 | Construction queue | `features/construction/` | replaced by `ProductionComponent` and the production module (M6-05) | — |
-| Vision and minimap | `features/vision/` | replaced by the vision backend (M5-01 to M5-04); the per-unit path remains behind `legacy_vision` until it is removed | M5-05 |
+| Vision and minimap | `features/vision/` | replaced by the vision backend (M5-01 to M5-05); the per-unit path and its `legacy_vision` flag are removed | — |
 | State machine | `features/state_machine/` | no transition parameters ([#21](https://github.com/rluders/cohors/issues/21)) | decision pending before M3-08 |
 | Camera | `features/camera/` | 2D `CameraController2D` added (M1-10); the 3D rig is still prototype | — |
 

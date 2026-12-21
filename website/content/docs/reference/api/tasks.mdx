@@ -11,7 +11,13 @@ A generic task layer between commands and game behaviour (C-23). A game register
 
 #### `TaskSchedulerModel`
 
-The GDScript handle on one `TaskScheduler`. A handler is any object with `is_eligible`, `update`, `on_interrupted`, and `on_ended` methods; a provider is any object with `publish(tick) -> Array`. Godot does not forward default arguments from GDScript, so every argument of `submit` is required.
+The GDScript handle on one `TaskScheduler`. A handler is any object with an `update` method; `is_eligible`, `on_interrupted`, and `on_ended` are optional. A provider is any object with `publish(tick) -> Array`. Handler and provider contracts:
+
+- `update(task, owner, payload, tick, ticks_running, resumed)` runs once per tick for the active task. Return `null` or `false` (or `0`) to keep running, `true` (or `1`) to complete, a `String` to fail with that reason, or `2` to fail. Any other return value fails the task as `invalid_handler_result`.
+- `is_eligible(owner, task, payload, subject) -> bool` (default: always eligible), `on_interrupted(task, owner, reason)`, and `on_ended(task, owner, state, reason)`, with `state` the lowercase `TaskState` name.
+- `publish(tick) -> Array` returns one Dictionary per offered task, with `key` (int, identifies the offer), `kind` (String), `payload` (int), `priority` (int), `subject` and `required_owner` (entity IDs, `-1` for none), and `discard_on_interrupt` (bool). Missing fields take those defaults.
+
+Godot does not forward default arguments from GDScript, so every argument of `submit` is required.
 Source: `addons/cohors/dotnet/Tasks/TaskSchedulerModel.cs`. Contracts and events: C-23.
 
 - **Signals:** `task_event(sequence, kind, task, task_kind, owner, subject, state, tick, reason)`

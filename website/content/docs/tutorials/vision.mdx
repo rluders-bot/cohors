@@ -100,7 +100,7 @@ between, and disappears when it leaves sight again.
 
 ## Using VisionManager instead
 
-`VisionManager` does the loop above for you and draws the fog. Add one as a child of the world, set
+`VisionManager` does the loop above for you and draws the fog. Instantiate `res://addons/cohors/features/vision/vision_manager.tscn` as a child of the world (a bare `VisionManager` node lacks the `Revealer` and viewport children it needs), then set
 `observing_team`, `team_count`, and `fog_size` (or `map_mesh_node` in 3D), and give your entities `team` and
 `sight_range`. `FogOfWarManager` shows the fog on a mesh and `Minimap` draws it with markers. It
 connects the same E-07 batches to the `vision_changed`, `entity_revealed`, and `entity_hidden` signals. See

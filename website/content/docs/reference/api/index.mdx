@@ -4,7 +4,7 @@ description: Every public class, Resource, signal, and event of the Cohors addon
 ---
 
 The reference lists each public type of `addons/cohors/`: what it is, which contract (C-01 to C-22) or
-event (E-01 to E-10) it serves, its exports, signals, and public methods. It is written for the behaviour
+event (E-01 to E-11) it serves, its exports, signals, and public methods. It is written for the behaviour
 on `main`; nothing is stable before `0.1.0` (see the [changelog](../../../changelog)).
 
 How to read it:
@@ -56,14 +56,14 @@ Where each contract (C-xx) lives. The [contract catalog](../contracts) has statu
 | C-16 | Combat and damage | `DamageModel`, `AttackRules`, `ProjectileSimulation`, `AttackAttributes`, components | [Gameplay](./gameplay) |
 | C-17 | Economy | `ResourceEconomy`, `ResourceStock`, `EconomyModule`, `CollectableComponent` | [Gameplay](./gameplay) |
 | C-18 | Production | `ProductionQueue`, `ProductionSystem`, `ProductionComponent` | [Gameplay](./gameplay) |
-| C-19 | Squads and abilities | `ISquad`, `Squad`, `IAbility`, `AbilityLibrary`, `AbilityDefinition` | [Gameplay](./gameplay) |
+| C-19 | Squads and abilities | `SquadRegistry`, `SquadOrders`, `IAbility`, `AbilityLibrary`, `AbilityDefinition` | [Gameplay](./gameplay) |
 | C-20 | Benchmarks | benchmark scenarios under `godot/benchmarks/` | [Performance budgets](../performance-budgets) |
 | C-21 | Editor modules | `EditorModule`, `EditorModuleRegistry` | [Editor](./editor) |
 | C-22 | Typed components | `BaseComponent`, `BaseEntity.get_component` | [Entities](./entities) |
 
 ## Event index
 
-The event names are constants on `GameEvents`. See the [event catalog](../events) for who emits each one.
+The event names are constants on `GameEvents`. E-08 is a node-local signal on `StateMachine` and E-09 is raised by the C# `SnapshotBuffer`, so neither has a `GameEvents` constant. See the [event catalog](../events) for who emits each one.
 
 | ID | Events | Where they appear in the reference |
 |---|---|---|
@@ -77,5 +77,6 @@ The event names are constants on `GameEvents`. See the [event catalog](../events
 | E-08 | `StateChanged` | `StateMachine` (signal only) |
 | E-09 | `SimulationTicked`, `SnapshotReady` | `SnapshotBuffer` |
 | E-10 | `ModuleRegistered`, `ModuleWarning` | `ModuleRegistry` |
+| E-11 | `OwnershipChanged` | `OwnershipService` |
 
 From the old `components/`, `managers/`, and `states/` paths: see [Migration](../migration).

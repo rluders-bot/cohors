@@ -1,11 +1,12 @@
 extends GdUnitTestSuite
 ## M7-03: every `gdscript title="..."` block of website/content/docs/tutorials/*.mdx is extracted and run
 ## in 2D and 3D, so a tutorial that stops working fails here. The tutorials tell readers to save scripts in
-## `res://tutorial/`; this suite writes them to `user://tutorial_test/` instead (the tutorial paths are
+## `res://tutorial/`; this suite writes them to `user://tutorial_test_<process id>/` instead (the tutorial paths are
 ## rewritten), so it never touches a developer's own `res://tutorial/` and never leaves files in the
-## project that a desktop export could pick up.
+## project that a desktop export could pick up. The folder is named after the process, so two test runs that
+## share one user-data directory never clear each other's fixtures.
 
-const TUTORIAL_DIR := "user://tutorial_test"
+var TUTORIAL_DIR := "user://tutorial_test_%d" % OS.get_process_id()
 const PROJECT_DIR := "res://tutorial/"
 const DOCS := "../website/content/docs/tutorials"
 const DIMENSIONS := [[2, "2d"], [3, "3d"]]
@@ -47,6 +48,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_clear_fixtures()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TUTORIAL_DIR))  # empty by now
 	_written.clear()
 
 
