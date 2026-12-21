@@ -1,0 +1,19 @@
+---
+title: Logistics network
+description: An optional directed graph for supply connectivity and capacity feasibility.
+---
+
+The logistics graph answers two questions for games whose supply depends on connected territory: *is B reachable from A*
+and *can this much flow fit between them*. It is independent of navigation, the resource economy, control points and the
+ownership service.
+
+- **Explicit topology.** The host adds nodes (anchored to its own entities or control points) and directed edges, each with
+  an owner, access policy, enabled flag, optional capacity and a transport cost. The graph never scans the scene.
+- **Tick-boundary commits.** Mutations are staged and applied by `Commit(tick)`. Readers use the immutable `Current`
+  snapshot; every change that matters advances the revision.
+- **Batched, pure queries.** `ConnectivityBatch` and `FlowBatch` return deterministic, structured results:
+  `Unreachable` (source blocked, target blocked, no route) and `InsufficientCapacity` (with the bottleneck edges) are different outcomes.
+- **Owners are teams.** Owner and requester are the integer team of the ownership service; `null` is neutral.
+- **No balances.** Resource transfers go through the economy.
+
+See `docs/logistics.md` in the repository for the full contract and `docs/performance/logistics/report.md` for query cost.
