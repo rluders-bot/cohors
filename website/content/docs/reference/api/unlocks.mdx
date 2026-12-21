@@ -1,0 +1,36 @@
+---
+title: Unlocks
+description: UnlockState and the owner-scoped unlock requests, results, and events.
+---
+
+Owner-scoped unlock state: which `UnlockId`s each `TeamId` has unlocked. It stores state only: no prerequisites, costs, effects, ability execution, tech tree, or research timers. Plain C#, with no Node, clock, or RNG. See `docs/unlocks.md` in the repository.
+
+## Contract
+
+- `TeamId(int)` is the owner scope and matches the integer team that combat and commands already use. Any team is accepted; teams need no registration.
+- `UnlockId(string)` is authored by the game and stable. The game passes its set of IDs to the `UnlockState` constructor; the set is copied and never changes.
+- `Submit` and `SubmitBatch` stage requests. `Step(tick)` applies them in order at the tick boundary and returns one `UnlockResult` per request, in the same order. Queries see committed state only. Each request is atomic and independent; a failure never stops later requests.
+- Check order: unknown ID, stale revision, duplicate. The revision is per team and unlock, starts at 0, and counts committed transitions. `ExpectedRevision = null` skips the check and makes the request idempotent.
+- One `UnlockEvent` is sent per committed transition (never for duplicates or failures), after the whole step committed, in request order.
+- The framework does no implicit cleanup. To reset a team, submit revokes for `GetUnlocked(team)`.
+- `StateHash()` hashes the committed state in sorted order; the same requests and ticks give the same results, events, and hash.
+
+## C# types
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `TeamId` | record struct | The owner scope of unlock state, wrapping the integer team. | — |
+| `UnlockId` | record struct | The stable, game-authored identity of one unlockable capability. An empty value is invalid. | — |
+| `UnlockRequestKind` | enum | `Unlock` or `Revoke`. | — |
+| `UnlockRequest` | record struct | A request to change one team and unlock pair, with an optional `ExpectedRevision`. Built with `Unlocking` or `Revoking`. | — |
+| `UnlockStatus` | enum | The outcome of one request: `Unlocked`, `Revoked`, `AlreadyUnlocked`, `AlreadyLocked`, `UnknownUnlock`, `StaleRevision`. Only `Unlocked` and `Revoked` change state. | — |
+| `UnlockResult` | record struct | The result of one staged request, in input order: `Index`, `Request`, `Status`, and the pair's `Revision` afterwards (the current one for `StaleRevision`). `Changed` is true for a committed transition. | — |
+| `UnlockEvent` | record struct | A committed transition: `Sequence` (from 1), `Tick`, `Team`, `Unlock`, `IsUnlocked`, `Revision`. | — |
+| `UnlockEventSink` | delegate | Where unlock transitions are sent. | — |
+| `UnlockState` | class | Holds committed state and stages requests. Not thread-safe. | — |
+
+### `UnlockState` members
+
+- **Constructor:** `UnlockState(definitions, sink = null)`
+- **Staging:** `Submit`, `SubmitBatch`, `StagedCount`, `Step(tick) -> IReadOnlyList<UnlockResult>`
+- **Queries:** `IsDefined`, `IsUnlocked(team, unlock)`, `GetRevision(team, unlock)`, `GetUnlocked(team)`, `StateHash()`
