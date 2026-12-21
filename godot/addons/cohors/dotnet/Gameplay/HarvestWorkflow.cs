@@ -145,7 +145,7 @@ public sealed class HarvestWorkflow
 		_pendingEnd = HarvestResult.None;
 		SetNode(node);
 		_moving = false;
-		var deliverFirst = Carried > 0 && CarriedType != _economy.TypeOf(node);
+		var deliverFirst = Carried > 0 && CarriedType != TypeOf(node);
 		_assigned = deliverFirst ? node : EntityId.Invalid;
 		Phase = deliverFirst ? HarvestPhase.MovingToDropOff : HarvestPhase.MovingToNode;
 		return true;
@@ -208,13 +208,33 @@ public sealed class HarvestWorkflow
 		return !IsDone;
 	}
 
+	/// <summary>
+	/// The type this workflow takes from <paramref name="node"/>: the type already carried when the node still
+	/// holds it, otherwise the node's first non-empty type; "" for an unknown or depleted node.
+	/// </summary>
+	private string TypeOf(EntityId node)
+	{
+		if (CarriedType.Length > 0 && Carried > 0 && _economy.Remaining(node, CarriedType) > 0)
+		{
+			return CarriedType;
+		}
+		foreach (var type in _economy.TypesOf(node))
+		{
+			if (_economy.Remaining(node, type) > 0)
+			{
+				return type;
+			}
+		}
+		return "";
+	}
+
 	private bool IsGatherable(EntityId node) =>
 		node.IsValid && _economy.HasNode(node) && !_economy.IsDepleted(node) && _host.IsAlive(node);
 
 	private void SetNode(EntityId node)
 	{
 		Node = node;
-		_events.Add(new HarvestEvent(HarvestEventKind.NodeAssigned, Collector, node, EntityId.Invalid, _economy.TypeOf(node), 0, HarvestResult.None));
+		_events.Add(new HarvestEvent(HarvestEventKind.NodeAssigned, Collector, node, EntityId.Invalid, TypeOf(node), 0, HarvestResult.None));
 	}
 
 	private void Select()
@@ -236,7 +256,7 @@ public sealed class HarvestWorkflow
 		{
 			SetNode(node);
 			_moving = false;
-			Phase = Carried > 0 && CarriedType != _economy.TypeOf(node) ? HarvestPhase.MovingToDropOff : HarvestPhase.MovingToNode;
+			Phase = Carried > 0 && CarriedType != TypeOf(node) ? HarvestPhase.MovingToDropOff : HarvestPhase.MovingToNode;
 			return;
 		}
 		// Nothing to gather: deliver what is held first, then end with the reason.
@@ -291,9 +311,9 @@ public sealed class HarvestWorkflow
 		// Read the type first: a depletion handler may remove the node before Collect returns.
 		// Capture the node too: a collection handler may call Assign and change Node before the event is built.
 		var node = Node;
-		var type = _economy.TypeOf(node);
+		var type = TypeOf(node);
 		var room = _cargo.Room(type);
-		var got = room > 0 ? _economy.CollectInto(node, _cargo, System.Math.Min(_policy.CollectAmount(Collector, node), room), Collector) : 0;
+		var got = room > 0 ? _economy.ExtractInto(node, type, _cargo, System.Math.Min(_policy.CollectAmount(Collector, node), room), Collector) : 0;
 		if (got > 0)
 		{
 			CarriedType = type;
