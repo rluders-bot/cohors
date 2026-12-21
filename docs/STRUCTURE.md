@@ -28,6 +28,7 @@ cohors/
 │   │   ├── dotnet/Attributes/    # attribute definitions, modifiers, deterministic evaluation (M10-01)
 │   │   ├── dotnet/Gameplay/      # ...abilities, squads, status effects and the AttributeSet sink (M10-03)
 │   │   ├── dotnet/Tasks/         # generic task lifecycle and scheduler, TaskSchedulerModel (M8-01)
+│   │   ├── dotnet/Logistics/     # optional directed logistics graph: connectivity and capacity queries (M11-05)
 │   │   ├── plugin.cfg
 │   │   ├── plugin_types.gd       # the only list of registered node types (M0-07, C-21)
 │   │   ├── editor/               # EditorModule table, shared validation, module graph, validate_project.gd (M7-01)
