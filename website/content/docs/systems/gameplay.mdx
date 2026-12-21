@@ -51,7 +51,7 @@ flowchart LR
 
 <Flow
   steps={[
-    { label: 'Resource node', note: 'entity with an amount', tone: 'data', planned: true },
+    { label: 'Resource node', note: 'entity with one or more amounts', tone: 'data', planned: true },
     { label: 'Collect', note: 'ResourceCollected', tone: 'csharp', planned: true },
     { label: 'Deposit / wallet', tone: 'csharp', planned: true },
     { label: 'Queue item', note: 'ProductionQueued', tone: 'csharp' },
@@ -61,6 +61,9 @@ flowchart LR
 />
 
 - A **resource node** (a gold mine, a tree) is different from a **stockpile or wallet** (what a player owns).
+- A node is a finite **source** holding one or more resource entries. Wreckage is an ordinary source that **your
+  game** registers (`AddSalvage`) with a yield it chooses; destroying an entity never creates one. Extraction moves
+  an exact, capacity-limited amount into a stock, and depletion is reported once per resource entry.
 - Production advances on the simulation tick, not in a node's `_process`. Each item carries its own duration;
   a full queue rejects with a warning; cancelling refunds nothing unless the policy sets a refund fraction.
   See `docs/production.md` in the repository for the contract.

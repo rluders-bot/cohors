@@ -77,7 +77,7 @@ func get_node_id() -> int:
 func collect(amount: int, collector: int = EntityId.INVALID) -> int:
 	if not _registered:
 		return 0
-	return _economy.collect(_node_id, amount, collector)
+	return _economy.extract(_node_id, resource_type, amount, collector)
 
 
 ## Moves up to `amount` into a stock (handle from EconomyModule.create_stock), limited by the stock's
@@ -85,7 +85,7 @@ func collect(amount: int, collector: int = EntityId.INVALID) -> int:
 func collect_into(stock: int, amount: int, collector: int = EntityId.INVALID) -> int:
 	if not _registered:
 		return 0
-	return _economy.collect_into(_node_id, stock, amount, collector)
+	return _economy.extract_into(_node_id, resource_type, stock, amount, collector, -1)
 
 
 ## Empties the node; emits on_collected for what it held, then on_depleted.

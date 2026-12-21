@@ -26,7 +26,7 @@ public class ResourceEconomyTest
 	public void PartialCollectionReturnsTheRequestedAmount()
 	{
 		var economy = Make();
-		AssertThat(economy.Collect(Node, 30)).IsEqual(30);
+		AssertThat(economy.Extract(Node, "gold", 30)).IsEqual(30);
 		AssertThat(economy.Remaining(Node)).IsEqual(70);
 		AssertThat(economy.IsDepleted(Node)).IsFalse();
 	}
@@ -35,7 +35,7 @@ public class ResourceEconomyTest
 	public void ExactDepletionEmptiesTheNode()
 	{
 		var economy = Make();
-		AssertThat(economy.Collect(Node, 100)).IsEqual(100);
+		AssertThat(economy.Extract(Node, "gold", 100)).IsEqual(100);
 		AssertThat(economy.Remaining(Node)).IsEqual(0);
 		AssertThat(economy.IsDepleted(Node)).IsTrue();
 	}
@@ -44,17 +44,17 @@ public class ResourceEconomyTest
 	public void OverCollectionReturnsOnlyWhatRemains()
 	{
 		var economy = Make(40);
-		AssertThat(economy.Collect(Node, 1000)).IsEqual(40);
-		AssertThat(economy.Collect(Node, 1)).IsEqual(0);
+		AssertThat(economy.Extract(Node, "gold", 1000)).IsEqual(40);
+		AssertThat(economy.Extract(Node, "gold", 1)).IsEqual(0);
 	}
 
 	[TestCase]
 	public void ZeroNegativeAndUnknownRequestsGiveNothing()
 	{
 		var economy = Make();
-		AssertThat(economy.Collect(Node, 0)).IsEqual(0);
-		AssertThat(economy.Collect(Node, -5)).IsEqual(0);
-		AssertThat(economy.Collect(Other, 5)).IsEqual(0);
+		AssertThat(economy.Extract(Node, "gold", 0)).IsEqual(0);
+		AssertThat(economy.Extract(Node, "gold", -5)).IsEqual(0);
+		AssertThat(economy.Extract(Other, "gold", 5)).IsEqual(0);
 		AssertThat(economy.Remaining(Node)).IsEqual(100);
 	}
 
@@ -67,19 +67,19 @@ public class ResourceEconomyTest
 		AssertThat(economy.AddNode(Node, "gold", -1)).IsFalse();
 		AssertThat(economy.AddNode(Node, "gold", 5)).IsTrue();
 		AssertThat(economy.AddNode(Node, "wood", 9)).IsFalse();
-		AssertThat(economy.TypeOf(Node)).IsEqual("gold");
+		AssertThat(economy.TypesOf(Node)[0]).IsEqual("gold");
 	}
 
 	[TestCase]
 	public void TwoCollectorsNeverGetTheSameUnit()
 	{
 		var economy = Make(100);
-		var a = economy.Collect(Node, 70, WorkerA);
-		var b = economy.Collect(Node, 70, WorkerB);
+		var a = economy.Extract(Node, "gold", 70, WorkerA);
+		var b = economy.Extract(Node, "gold", 70, WorkerB);
 		AssertThat(a).IsEqual(70);
 		AssertThat(b).IsEqual(30);
 		AssertThat(a + b).IsEqual(100);
-		AssertThat(economy.Collect(Node, 1, WorkerA)).IsEqual(0);
+		AssertThat(economy.Extract(Node, "gold", 1, WorkerA)).IsEqual(0);
 	}
 
 	[TestCase]
@@ -88,10 +88,10 @@ public class ResourceEconomyTest
 		var economy = Make(100, "wood");
 		var events = new List<ResourceCollected>();
 		economy.Collected += events.Add;
-		economy.Collect(Node, 30, WorkerA);
+		economy.Extract(Node, "wood", 30, WorkerA);
 		AssertThat(events.Count).IsEqual(1);
 		AssertThat(events[0]).IsEqual(new ResourceCollected(Node, "wood", 30, 70, WorkerA));
-		economy.Collect(Node, 0);
+		economy.Extract(Node, "wood", 0);
 		AssertThat(events.Count).IsEqual(1);
 	}
 
@@ -102,9 +102,9 @@ public class ResourceEconomyTest
 		var order = new List<string>();
 		economy.Collected += e => order.Add($"collected:{e.Amount}");
 		economy.Depleted += e => order.Add($"depleted:{e.Node}");
-		economy.Collect(Node, 20);
-		economy.Collect(Node, 30);
-		economy.Collect(Node, 10);
+		economy.Extract(Node, "gold", 20);
+		economy.Extract(Node, "gold", 30);
+		economy.Extract(Node, "gold", 10);
 		economy.Deplete(Node);
 		AssertThat(string.Join(",", order)).IsEqual("collected:20,collected:30,depleted:1:1");
 	}
@@ -115,7 +115,7 @@ public class ResourceEconomyTest
 		var economy = Make(0);
 		var depleted = 0;
 		economy.Depleted += _ => depleted++;
-		economy.Collect(Node, 5);
+		economy.Extract(Node, "gold", 5);
 		AssertThat(depleted).IsEqual(0);
 		AssertThat(economy.IsDepleted(Node)).IsTrue();
 	}
@@ -157,10 +157,138 @@ public class ResourceEconomyTest
 		var economy = Make(100);
 		var stock = new ResourceStock(30);
 		stock.Deposit("gold", 10);
-		AssertThat(economy.CollectInto(Node, stock, 50)).IsEqual(20);
+		AssertThat(economy.ExtractInto(Node, "gold", stock, 50)).IsEqual(20);
 		AssertThat(economy.Remaining(Node)).IsEqual(80);
 		AssertThat(stock.Amount("gold")).IsEqual(30);
-		AssertThat(economy.CollectInto(Node, stock, 50)).IsEqual(0);
+		AssertThat(economy.ExtractInto(Node, "gold", stock, 50)).IsEqual(0);
 		AssertThat(economy.Remaining(Node)).IsEqual(80);
+	}
+
+	private static readonly ResourceQuantity[] Wreck = { new("metal", 30), new("fuel", 10) };
+
+	[TestCase]
+	public void SalvageUsesTheSameAccountingPathAsANaturalNode()
+	{
+		var economy = new ResourceEconomy();
+		economy.AddNode(Node, "metal", 30);
+		economy.AddSalvage(Other, Wreck);
+		var stock = new ResourceStock(20);
+		AssertThat(economy.ExtractInto(Node, "metal", stock, 50)).IsEqual(20);
+		AssertThat(economy.ExtractInto(Other, "metal", stock, 50)).IsEqual(0);
+		AssertThat(economy.ExtractInto(Other, "fuel", stock, 50)).IsEqual(10);
+		AssertThat(stock.Amount("metal")).IsEqual(20);
+		AssertThat(economy.Remaining(Node)).IsEqual(10);
+		AssertThat(economy.Remaining(Other, "metal")).IsEqual(30);
+		AssertThat(economy.Remaining(Other)).IsEqual(30);
+	}
+
+	[TestCase]
+	public void FullStockLeavesTheSourceUntouchedAndNothingIsLost()
+	{
+		var economy = new ResourceEconomy();
+		economy.AddSalvage(Node, Wreck);
+		var stock = new ResourceStock(5);
+		var revision = economy.Revision(Node);
+		var a = economy.ExtractInto(Node, "metal", stock, 100);
+		var b = economy.ExtractInto(Node, "metal", stock, 100);
+		AssertThat(a).IsEqual(5);
+		AssertThat(b).IsEqual(0);
+		AssertThat(economy.Revision(Node)).IsEqual(revision + 1);
+		AssertThat(economy.Remaining(Node, "metal") + stock.Amount("metal")).IsEqual(30);
+	}
+
+	[TestCase]
+	public void DepletionIsPerResourceEntryAndEmitsOncePerTransition()
+	{
+		var economy = new ResourceEconomy();
+		var events = new List<string>();
+		economy.Depleted += e => events.Add(e.Type);
+		economy.AddSource(Node, new ResourceQuantity[] { new("metal", 5), new("crystal", 3) });
+		var stock = new ResourceStock();
+		economy.ExtractInto(Node, "metal", stock, 5);
+		AssertThat(events.Count).IsEqual(1);
+		AssertThat(events[0]).IsEqual("metal");
+		AssertThat(economy.IsDepleted(Node, "metal")).IsTrue();
+		AssertThat(economy.IsDepleted(Node, "crystal")).IsFalse();
+		AssertThat(economy.IsDepleted(Node)).IsFalse();
+		economy.ExtractInto(Node, "metal", stock, 5);
+		AssertThat(events.Count).IsEqual(1);
+		economy.ExtractInto(Node, "crystal", stock, 3);
+		AssertThat(events.Count).IsEqual(2);
+		AssertThat(events[1]).IsEqual("crystal");
+		AssertThat(economy.IsDepleted(Node)).IsTrue();
+	}
+
+	[TestCase]
+	public void NullYieldsAreRejected()
+	{
+		var economy = new ResourceEconomy();
+		AssertThat(economy.AddSource(Node, null)).IsFalse();
+		AssertThat(economy.AddSalvage(Node, null)).IsFalse();
+		AssertThat(economy.HasNode(Node)).IsFalse();
+	}
+
+	[TestCase]
+	public void ZeroEntryOfAMultiTypeSourceDoesNotBlockTheOthers()
+	{
+		var economy = new ResourceEconomy();
+		var depleted = 0;
+		economy.Depleted += _ => depleted++;
+		economy.AddSource(Node, new ResourceQuantity[] { new("gold", 0), new("wood", 10) });
+		AssertThat(economy.IsDepleted(Node)).IsFalse();
+		AssertThat(economy.Extract(Node, "wood", 4)).IsEqual(4);
+		AssertThat(economy.Extract(Node, "gold", 4)).IsEqual(0);
+		AssertThat(depleted).IsEqual(0);
+	}
+
+	[TestCase]
+	public void ConcurrentCollectorsSplitASourceWithoutMintingOrLosing()
+	{
+		var economy = new ResourceEconomy();
+		economy.AddSalvage(Node, Wreck);
+		var a = new ResourceStock(25);
+		var b = new ResourceStock(25);
+		var first = economy.ExtractInto(Node, "metal", a, 20, WorkerA);
+		var second = economy.ExtractInto(Node, "metal", b, 20, WorkerB);
+		AssertThat(first).IsEqual(20);
+		AssertThat(second).IsEqual(10);
+		AssertThat(a.Amount("metal") + b.Amount("metal") + economy.Remaining(Node, "metal")).IsEqual(30);
+	}
+
+	[TestCase]
+	public void StaleRevisionExtractsNothing()
+	{
+		var economy = new ResourceEconomy();
+		economy.AddSalvage(Node, Wreck);
+		var stock = new ResourceStock();
+		var seen = economy.Revision(Node);
+		economy.ExtractInto(Node, "metal", stock, 1, WorkerA);
+		AssertThat(economy.ExtractInto(Node, "metal", stock, 5, WorkerB, seen)).IsEqual(0);
+		AssertThat(economy.ExtractInto(Node, "metal", stock, 5, WorkerB, economy.Revision(Node))).IsEqual(5);
+		AssertThat(stock.Amount("metal")).IsEqual(6);
+	}
+
+	[TestCase]
+	public void SalvageNeedsAnExplicitHostCallAndAPositiveYield()
+	{
+		var economy = new ResourceEconomy();
+		AssertThat(economy.HasNode(Node)).IsFalse();
+		AssertThat(economy.AddSalvage(Node, new ResourceQuantity[] { new("metal", 0) })).IsFalse();
+		AssertThat(economy.AddSalvage(Node, new ResourceQuantity[] { new("metal", -1) })).IsFalse();
+		AssertThat(economy.AddSalvage(Node, new ResourceQuantity[] { new("metal", 0), new("fuel", 4) })).IsTrue();
+		AssertThat(economy.TypesOf(Node).Count).IsEqual(1);
+	}
+
+	[TestCase]
+	public void RemovedSourceGivesNothingAndEmitsNothing()
+	{
+		var economy = new ResourceEconomy();
+		var events = 0;
+		economy.Collected += _ => events++;
+		economy.Depleted += _ => events++;
+		economy.AddSalvage(Node, Wreck);
+		economy.RemoveNode(Node);
+		AssertThat(economy.ExtractInto(Node, "metal", new ResourceStock(), 5)).IsEqual(0);
+		AssertThat(events).IsEqual(0);
 	}
 }
