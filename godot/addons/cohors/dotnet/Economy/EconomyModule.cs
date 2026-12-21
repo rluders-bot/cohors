@@ -27,10 +27,9 @@ public partial class EconomyModule : RefCounted
 
 	public bool add_node(long id, string type, int amount) => _economy.AddNode(EntityId.FromGodot(id), type, amount);
 
-	/// <summary>Registers a multi-type source; policy is 0 finite, 1 renewable, 2 externally replenished.</summary>
-	public bool add_source(long id, string[] types, int[] amounts, int policy) =>
-		BuildQuantities(types, amounts) is { } q && Enum.IsDefined((SourcePolicy)policy)
-			&& _economy.AddSource(EntityId.FromGodot(id), q, (SourcePolicy)policy);
+	/// <summary>Registers a source holding several resource entries (parallel `types` and `amounts` arrays).</summary>
+	public bool add_source(long id, string[] types, int[] amounts) =>
+		BuildQuantities(types, amounts) is { } q && _economy.AddSource(EntityId.FromGodot(id), q);
 
 	/// <summary>Host-chosen salvage for a wreck; the core never calls this on destruction.</summary>
 	public bool add_salvage(long id, string[] types, int[] amounts) =>
@@ -40,7 +39,7 @@ public partial class EconomyModule : RefCounted
 
 	public long revision(long id) => _economy.Revision(EntityId.FromGodot(id));
 
-	public int replenish(long id, string type, int amount) => _economy.Replenish(EntityId.FromGodot(id), type, amount);
+	public bool is_depleted_of(long id, string type) => _economy.IsDepleted(EntityId.FromGodot(id), type);
 
 	public bool remove_node(long id) => _economy.RemoveNode(EntityId.FromGodot(id));
 
@@ -48,12 +47,10 @@ public partial class EconomyModule : RefCounted
 
 	public int remaining(long id) => _economy.Remaining(EntityId.FromGodot(id));
 
-	public string type_of(long id) => _economy.TypeOf(EntityId.FromGodot(id));
-
 	public bool is_depleted(long id) => _economy.IsDepleted(EntityId.FromGodot(id));
 
-	public int collect(long node, int requested, long collector) =>
-		_economy.Collect(EntityId.FromGodot(node), requested, EntityId.FromGodot(collector));
+	public int extract(long source, string type, int requested, long collector) =>
+		_economy.Extract(EntityId.FromGodot(source), type, requested, EntityId.FromGodot(collector));
 
 	public int deplete(long node, long collector) =>
 		_economy.Deplete(EntityId.FromGodot(node), EntityId.FromGodot(collector));
@@ -70,9 +67,6 @@ public partial class EconomyModule : RefCounted
 	public int deposit(int stock, string type, int amount) => Stock(stock)?.Deposit(type, amount) ?? 0;
 
 	public int withdraw(int stock, string type, int amount) => Stock(stock)?.Withdraw(type, amount) ?? 0;
-
-	public int collect_into(long node, int stock, int requested, long collector) =>
-		Stock(stock) is { } s ? _economy.CollectInto(EntityId.FromGodot(node), s, requested, EntityId.FromGodot(collector)) : 0;
 
 	/// <summary>Moves up to `requested` of `type` into a stock; `expected_revision` &lt; 0 skips the revision check.</summary>
 	public int extract_into(long source, string type, int stock, int requested, long collector, long expected_revision) =>

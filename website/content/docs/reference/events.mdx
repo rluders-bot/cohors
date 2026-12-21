@@ -17,7 +17,7 @@ Events are how modules talk without referencing each other. They travel on
 | E-02 | `EntitySelected`, `EntityDeselected`, `SelectionChanged` | selection | domain | M1 |
 | E-03 | `OrderIssued`, `OrderCompleted`, `OrderFailed` | commands | domain | M1 |
 | E-04 | `DamageApplied`, `EntityDestroyed` | combat | domain | M6 |
-| E-05 | `ResourceCollected`, `ResourceDepleted` | economy | domain | M6 |
+| E-05 | `ResourceCollected`, `ResourceDepleted` (once per resource entry that reaches zero) | economy | domain | M6 |
 | E-06 | `ProductionQueued`, `ProductionStarted`, `ProductionProgress`, `ProductionCompleted` | production | domain | M6 |
 | E-07 | `VisionChanged`, `EntityRevealed`, `EntityHidden` | vision | **batched** | M5 |
 | E-08 | `StateChanged` | state machines | node-local signal only | — |
