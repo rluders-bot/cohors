@@ -82,6 +82,11 @@ public interface IHarvestPolicy
 /// movement behind <see cref="IHarvestHost"/>. It has no scheduler dependency: a task wrapper calls
 /// <see cref="Step"/> once per simulation tick, and maps <see cref="Result"/> to its terminal state.
 /// <para>
+/// Gathering goes through <see cref="ResourceEconomy.ExtractInto"/> with the collector and the source revision
+/// read when the gather decision starts, so a source changed by game code during that decision is never
+/// extracted from on stale data. Collectors stepped one after another each see the previous one's result.
+/// </para>
+/// <para>
 /// Accounting: <see cref="Carried"/> is the only place a collected amount lives between node and stock.
 /// A deposit subtracts exactly what the stock accepted, so a collector never deposits more than it carries
 /// and a refused remainder is kept. <see cref="Cancel"/> and failures keep the load; the caller delivers it
@@ -285,6 +290,9 @@ public sealed class HarvestWorkflow
 
 	private void Gather()
 	{
+		// The revision the decision below is made against. Policy callbacks run before the extraction; if one
+		// changes the source, ExtractInto refuses the stale request (0) and the collector decides again next tick.
+		var revision = _economy.Revision(Node);
 		if (!IsGatherable(Node))
 		{
 			Phase = HarvestPhase.Selecting;
@@ -308,7 +316,7 @@ public sealed class HarvestWorkflow
 			return;
 		}
 		var room = _cargo.Room(type);
-		var got = room > 0 ? _economy.ExtractInto(node, type, _cargo, System.Math.Min(_policy.CollectAmount(Collector, node), room), Collector) : 0;
+		var got = room > 0 ? _economy.ExtractInto(node, type, _cargo, System.Math.Min(_policy.CollectAmount(Collector, node), room), Collector, revision) : 0;
 		if (got > 0)
 		{
 			CarriedType = type;
