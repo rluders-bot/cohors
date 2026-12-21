@@ -33,6 +33,9 @@ var _registry: EntityRegistry
 ## Accepted changes per target, so a request can detect "changed and changed back".
 var _target_revisions := {}
 var _pending: Array[OwnershipRequest] = []
+## Targets commit_request() changed at `_immediate_tick`; a commit at that tick treats them as already changed.
+var _immediate := {}
+var _immediate_tick := 0
 
 
 func _init(registry: EntityRegistry, channel: EventChannel = null, game_policy: OwnershipPolicy = null,
@@ -70,7 +73,7 @@ func commit() -> Array[OwnershipResult]:
 	var requests := _pending
 	_pending = []
 	var results: Array[OwnershipResult] = []
-	var changed := {}
+	var changed := _changed_this_tick()
 	for request in requests:
 		var result := _validate(request, changed)
 		if result.accepted:
@@ -89,7 +92,7 @@ func commit_atomic() -> Array[OwnershipResult]:
 	var requests := _pending
 	_pending = []
 	var results: Array[OwnershipResult] = []
-	var changed := {}
+	var changed := _changed_this_tick()
 	var all_ok := true
 	for request in requests:
 		var result := _validate(request, changed)
@@ -110,6 +113,34 @@ func commit_atomic() -> Array[OwnershipResult]:
 	for result in results:
 		_announce(result)
 	return results
+
+
+## Validates and applies one request now, outside the queue, and returns its result. For a system that
+## decides a transfer inside its own tick-boundary step and needs the outcome at once (control points,
+## M11-02). Validation, policy, revision and OWNERSHIP_CHANGED are the same as commit(); queued requests
+## are untouched. A target changed here counts as already changed for a commit() at the same `tick`, so
+## the first change of a tick still wins and a later queued request is rejected as REASON_CONFLICT (that
+## commit then forgets them). A target already changed by commit() is validated against its new owner.
+func commit_request(request: OwnershipRequest) -> OwnershipResult:
+	var changed := _changed_this_tick(false)
+	var result := _validate(request, changed)
+	if result.accepted:
+		_apply(request, result)
+		if _immediate_tick != tick:
+			_immediate = {}
+			_immediate_tick = tick
+		_immediate[request.target] = true
+		_announce(result)
+	return result
+
+
+## Targets commit_request() changed at the current tick. Called by commit(), it also clears them: that
+## commit is the tick boundary they belong to.
+func _changed_this_tick(consume := true) -> Dictionary:
+	var changed: Dictionary = _immediate.duplicate() if _immediate_tick == tick else {}
+	if consume:
+		_immediate = {}
+	return changed
 
 
 ## True for a live simulated unit that is not a Node entity of the registry.

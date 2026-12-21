@@ -293,3 +293,42 @@ func test_a_simulated_unit_can_be_captured_atomically_with_a_node_entity() -> vo
 	assert_int(sim.get_team(unit)).is_equal(0)
 	assert_int(building.team).is_equal(0)
 	sim.free()
+
+
+func test_commit_request_applies_one_request_now_and_leaves_the_queue() -> void:
+	var objective := _entity(0)
+	var other := _entity(0)
+	service.tick = 4
+	service.submit(OwnershipRequest.create(other.entity_id, 2))
+	var result := service.commit_request(OwnershipRequest.create(objective.entity_id, 1))
+	assert_bool(result.accepted).is_true()
+	assert_int(result.tick).is_equal(4)
+	assert_int(objective.team).is_equal(1)
+	assert_int(other.team).is_equal(0)  # still queued
+	assert_int(service.pending_count()).is_equal(1)
+	assert_int(service.revision_of(objective.entity_id)).is_equal(1)
+	assert_int(events.size()).is_equal(1)
+	assert_int(events[0].payload["new_owner"]).is_equal(1)
+	service.tick = 5
+	var refused := service.commit_request(OwnershipRequest.create(objective.entity_id, 1))
+	assert_str(refused.reason).is_equal(Ownership.REASON_UNCHANGED)
+	assert_int(events.size()).is_equal(1)
+
+
+func test_commit_request_wins_over_a_queued_request_of_the_same_tick() -> void:
+	var objective := _entity(0)
+	service.tick = 9
+	assert_bool(service.commit_request(OwnershipRequest.create(objective.entity_id, 1)).accepted).is_true()
+	assert_str(service.commit_request(OwnershipRequest.create(objective.entity_id, 2)).reason).is_equal(Ownership.REASON_CONFLICT)
+	service.submit(OwnershipRequest.create(objective.entity_id, 3))
+	assert_str(service.commit()[0].reason).is_equal(Ownership.REASON_CONFLICT)
+	assert_int(objective.team).is_equal(1)
+	# That commit closed the tick boundary: the next one validates normally.
+	service.submit(OwnershipRequest.create(objective.entity_id, 3))
+	assert_bool(service.commit()[0].accepted).is_true()
+	# A later tick never inherits an earlier immediate change.
+	assert_bool(service.commit_request(OwnershipRequest.create(objective.entity_id, 1)).accepted).is_true()
+	service.tick = 10
+	service.submit(OwnershipRequest.create(objective.entity_id, 2))
+	assert_bool(service.commit()[0].accepted).is_true()
+	assert_int(objective.team).is_equal(2)
