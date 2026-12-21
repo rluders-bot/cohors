@@ -17,6 +17,18 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# godot-cpp picks the MSVC runtime from GODOTCPP_USE_STATIC_CPP and GODOTCPP_DEBUG_CRT (its
+# cmake/windows.cmake), and MSVC refuses to link objects built with different runtimes (LNK2038).
+# Declare the same two options with the same defaults and build the same expression here, before any
+# target is created, so rts_core, the tests and the extension agree with godot-cpp, including when
+# either option is overridden on the command line.
+if(MSVC)
+    option(GODOTCPP_USE_STATIC_CPP "Link MinGW/MSVC C++ runtime libraries statically" ON)
+    option(GODOTCPP_DEBUG_CRT "Compile with MSVC's debug CRT (/MDd)" OFF)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY
+        "MultiThreaded$<IF:$<BOOL:${GODOTCPP_DEBUG_CRT}>,DebugDLL,$<$<NOT:$<BOOL:${GODOTCPP_USE_STATIC_CPP}>>:DLL>>")
+endif()
+
 include(FetchContent)
 # Pinned dependencies (ADR-015): tarballs checked by SHA-256, no git, cached under build/_deps.
 set(COHORS_GODOT_CPP_VERSION "10.0.1-stable")
