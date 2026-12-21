@@ -379,12 +379,7 @@ func test_3d_sandbox_soldier_walks_to_an_order_through_the_navmesh_backend() -> 
 	var soldier: UnitEntity = scene.find_children("*", "UnitEntity", true, false)[0]
 	var counts := _counter(soldier)
 	var goal := soldier.global_position + Vector3(3, 0, 2)
-	# The navmesh map serves the region's polygons a synchronization or two after the scene enters.
-	var map := soldier.get_world_3d().navigation_map
-	for i in 60:
-		if NavigationServer3D.map_get_closest_point_owner(map, goal).is_valid():
-			break
-		await get_tree().physics_frame
+	await _await_sandbox_navmesh(scene, goal)
 	soldier._on_command_issued("move", goal, {})
 	assert_str(soldier.state_machine.current_state.name).is_equal("Move")
 	for i in 600:
@@ -550,13 +545,45 @@ func _sandbox_soldier() -> Array:
 	var scene: Node = (load("res://demo/sandbox/sandbox_3d.tscn") as PackedScene).instantiate()
 	add_child(scene)
 	var soldier: UnitEntity = scene.find_children("*", "UnitEntity", true, false)[0]
-	var map := soldier.get_world_3d().navigation_map
 	var goal := soldier.global_position + Vector3(3, 0, 2)
-	for i in 60:
-		if NavigationServer3D.map_get_closest_point_owner(map, goal).is_valid():
-			break
-		await get_tree().physics_frame
+	await _await_sandbox_navmesh(scene, goal)
 	return [scene, soldier, goal]
+
+
+## Waits until the navigation map serves `scene`'s own navmesh region at `goal`; the map serves it a
+## synchronization or two after the scene enters. Any owner is not enough (#280): a sandbox freed just
+## before is still served for those synchronizations, then the map serves an iteration with neither
+## region, and an order answered then fails with `unreachable`.
+func _await_sandbox_navmesh(scene: Node, goal: Vector3) -> void:
+	var region: NavigationRegion3D = scene.find_children("*", "NavigationRegion3D", true, false)[0]
+	var map := region.get_world_3d().navigation_map
+	for i in 60:
+		if NavigationServer3D.map_get_closest_point_owner(map, goal) == region.get_rid():
+			return
+		await get_tree().physics_frame
+	fail("the navigation map never served the sandbox's navmesh region")
+
+
+func test_sandbox_navmesh_wait_returns_once_the_new_region_is_served() -> void:
+	# A sandbox freed just before the next one enters is still served for a synchronization or two.
+	var previous: Array = await _sandbox_soldier()
+	remove_child(previous[0])
+	previous[0].free()
+	var setup: Array = await _sandbox_soldier()
+	var scene: Node = setup[0]
+	var soldier: UnitEntity = setup[1]
+	var goal: Vector3 = setup[2]
+	var backend: Node = scene.get_node("NavigationBackend")
+	# From the end of the wait, every tick has a path to the goal: an order never gets `unreachable`.
+	var unreachable: Array[int] = []
+	for i in 10:
+		if (backend.find_path(soldier.global_position, goal) as PackedVector3Array).is_empty():
+			unreachable.append(i)
+		await get_tree().physics_frame
+	assert_array(unreachable).override_failure_message(
+		"no path on ticks %s after the wait" % [unreachable]).is_empty()
+	remove_child(scene)
+	scene.free()
 
 
 func _flat(point: Vector3) -> Vector2:
