@@ -164,6 +164,15 @@ Source: `addons/cohors/dotnet/Gameplay/AbilityLibraryBridge.cs`. Contracts and e
 
 - **Methods:** `register_effect(effect_id)`, `has_effect(effect_id) -> bool`
 
+#### `AbilityRuntimeBridge`
+
+The GDScript handle on one `AbilityRuntime`: tick-owned ability execution with per-owner slots, cooldowns, charges, and cast times counted in ticks. The boundary is crossed in batches: target states arrive as one packed array per tick and results leave as one Array per tick. A handler Callable runs only when an activation is accepted.
+Source: `addons/cohors/dotnet/Gameplay/AbilityRuntimeBridge.cs`. Contracts and events: C-19.
+
+- **Methods (PascalCase, as declared):** `SetCostCallables(reserve, commit, release)`, `SetTargetStates(ids, data) -> bool`, `RegisterAbility(definition, handler) -> bool`, `Grant(owner, abilityId) -> int` (the slot), `GrantDuplicate(owner, abilityId) -> int`, `RevokeSlot(owner, slot) -> bool`, `RemoveOwner(owner) -> bool`, `Submit(owner, slot, targetKind, targetEntity, x, y) -> int` (the request sequence, resolved at the next `Tick`), `CancelRequest(sequence) -> bool`, `Cancel(owner) -> bool`, `Interrupt(owner, reason) -> bool`, `Tick(tick)`, `GetCooldownRemaining(owner, slot) -> int`, `GetCharges(owner, slot) -> int`, `DrainResults() -> Array[Dictionary]`
+- **Definition keys:** `id`, `target_kind` (0 none, 1 self, 2 entity, 3 ground point), `target_rule` (0 hostile, 1 friendly, 2 any), `range`, `cooldown_ticks`, `cast_ticks`, `max_charges`, `charge_recharge_ticks`, `passive`, `cost`, `payload`.
+- **Handler:** `func(owner: int, target_kind: int, target: int, x: float, y: float, tick: int, payload) -> Dictionary`, returning `{ok: bool, reason: String, payload: Variant}`.
+
 #### `AttackBridge`
 
 The GDScript-facing handle on the attack rules for simulation or Node entities.
@@ -219,6 +228,25 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | Type | Kind | What it is | Contracts and events |
 |---|---|---|---|
 | `Ability` | class | The default `IAbility`: checks cooldown, target, liveness, team rule, and range, then runs the effect once. |  |
+| `AbilityCapabilities` | class | The public capabilities (damage, economy, commands, attribute modifiers) injected into ability handlers. No scene tree. | C-19 |
+| `AbilityEffectHandler` | class | Adapts an `IAbilityEffect` and the damage system to an `IAbilityHandler`. | C-19 |
+| `AbilityExecution` | record struct | What a handler receives when an activation is accepted: the spec, owner, target, tick, and capabilities. | C-19 |
+| `AbilityHandlerResult` | record struct | A handler's answer: success with an optional payload, or a rejection with a reason. | C-19 |
+| `AbilityOutcome` | enum | How an activation ended; every submitted request ends in exactly one outcome, such as succeeded, on cooldown, out of range, cost rejected, cancelled, or interrupted. | C-19 |
+| `AbilityResult` | record struct | The terminal event of one request, emitted after the cost was committed or released. | C-19 |
+| `AbilityRuntime` | class | Tick-owned ability execution: shared immutable specs, per-owner slots with cooldown, charges and cast state, requests staged by `Submit` and resolved inside `Tick` in submission order. Not thread-safe. | C-19 |
+| `AbilitySpec` | record | A shared, immutable ability definition: target kind and rule, range, cooldown, cast time, charges, passive flag, cost, and payload. `FromDefinition` builds one from an `AbilityDefinition`. | C-19 |
+| `AbilityTarget` | record struct | A resolved activation target: none, self, an entity, or a ground-plane point. | C-19 |
+| `AbilityTargetKind` | enum | What an ability aims at: none, self, entity, or ground point. | C-19 |
+| `HarvestEvent` | record struct | A workflow event: node assigned, gathered, delivered, or finished. Gathering and depletion are the economy's own E-05 events. | C-17 |
+| `HarvestEventKind` | enum | The kinds of harvest event. | C-17 |
+| `HarvestPhase` | enum | Where a harvest workflow is: selecting, moving to the node, gathering, moving to the drop-off, delivering, or done. | C-17 |
+| `HarvestResult` | enum | How a workflow ended: completed, cancelled, no node available, node unreachable, or no drop-off available. | C-17 |
+| `HarvestWorkflow` | class | A generic gather-and-deliver loop for one collector over `ResourceEconomy`. It moves nothing itself; it asks an `IHarvestHost` and decides through an `IHarvestPolicy`. | C-17 |
+| `IAbilityCostPolicy` | interface | Your extension point for ability costs: reserve all-or-nothing, commit, or release a reservation untouched. | C-19 |
+| `IAbilityHandler` | interface | The game-specific effect of an ability, run when an activation is accepted. A rejection or exception releases the cost and starts no cooldown. | C-19 |
+| `IHarvestHost` | interface | The movement and entity capability a harvest workflow requests: liveness, moving to a target, and proximity. | C-17 |
+| `IHarvestPolicy` | interface | Every game decision of a harvest workflow: which node, which drop-off, and whether to continue. | C-17 |
 | `AbilityContext` | record struct | What an effect receives when an ability fires. |  |
 | `AbilityFailed` | record struct | An ability was refused; carries the caster, target, ability id, and the failure reason. |  |
 | `AbilityFailure` | enum | Why an ability was refused: on cooldown, target missing or dead, invalid target team, or out of range. | E-03 |
