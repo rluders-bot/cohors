@@ -68,7 +68,11 @@ Reason codes (`Ownership.REASON_*`): `null_request`, `invalid_owner`, `target_mi
 
 ## Limits
 
-Only Node entities with a `team` property are ownable (`not_ownable` otherwise). Simulated units
-(`SimulationFacade`) are not yet: their team column in `EntityStorage` stays authoritative and the facade
-has no team setter, so a setter on the driver, routed through this service at the tick boundary, is a
-follow-up (this change is `Refs #226`, not a full close). Capture progress, rates, AI and diplomacy are game code.
+Node entities with a `team` property and simulated units are ownable (`not_ownable` otherwise). For
+simulated units, pass the `SimulationFacade` as the fourth argument of `OwnershipService.new()`: the
+service reads and writes the unit's team through `SimulationFacade.get_team()` / `set_team()`
+(`SimulationWorld.TryGetTeam` / `SetTeam`, which refuse a stale ID and any write while a step runs), so
+the same validation, ordering, revision and `OWNERSHIP_CHANGED` event apply. Simulated units start in
+team 0, and the owner is not part of the simulation state hash. Without a `simulation`, their IDs are
+`target_missing`. Call `set_team()` directly only in tests: it skips validation. The standalone
+`EntityStorage` team column is not wired to the world. Capture progress, rates, AI and diplomacy are game code.

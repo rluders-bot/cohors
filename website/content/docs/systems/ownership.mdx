@@ -35,5 +35,7 @@ when they next run. Resources and production are keyed by entity id and are unaf
 
 ## Limits
 
-Only Node entities with a `team` property can change owner. Simulated units keep their team in the
-simulation's storage and are not ownable yet.
+Node entities with a `team` property and simulated units can change owner. For simulated units, pass the
+`SimulationFacade` as the fourth argument of `OwnershipService.new()`; the service then reads and writes
+their team through the facade, with the same validation, ordering and `OWNERSHIP_CHANGED` event. Simulated
+units start in team 0.

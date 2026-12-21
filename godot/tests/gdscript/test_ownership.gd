@@ -228,3 +228,68 @@ func test_expected_revision_detects_an_owner_changed_and_changed_back() -> void:
 	assert_bool(service.commit()[0].accepted).is_true()
 	assert_int(building.team).is_equal(3)
 	assert_int(events.back().payload["target_revision"]).is_equal(3)
+
+
+func test_simulated_units_are_ownable_through_the_service() -> void:
+	var sim := SimulationFacade.new()
+	var sim_service := OwnershipService.new(registry, channel, null, sim)
+	var ids := sim.create_units(PackedVector2Array([Vector2.ZERO, Vector2(5, 0)]))
+	assert_int(sim.get_team(ids[0])).is_equal(0)
+	assert_int(sim_service.owner_of(ids[0])).is_equal(0)
+	var actor := _entity(1)
+	sim_service.tick = 4
+	sim_service.submit(OwnershipRequest.create(ids[0], 1, actor.entity_id, null, 0))
+	assert_int(sim.get_team(ids[0])).is_equal(0)  # queued, not applied
+	var result := sim_service.commit()[0]
+	assert_bool(result.accepted).is_true()
+	assert_int(result.previous_owner).is_equal(0)
+	assert_int(sim.get_team(ids[0])).is_equal(1)
+	assert_int(sim.get_team(ids[1])).is_equal(0)  # the other unit is untouched
+	assert_int(sim_service.revision_of(ids[0])).is_equal(1)
+	assert_int(events.size()).is_equal(1)
+	assert_int(events[0].subject).is_equal(ids[0])
+	assert_int(events[0].payload["new_owner"]).is_equal(1)
+	# Stale expectations and conflicts are rejected like for Node entities.
+	sim_service.submit(OwnershipRequest.create(ids[0], 2, EntityId.INVALID, null, 0))
+	assert_str(sim_service.commit()[0].reason).is_equal(Ownership.REASON_OWNER_MISMATCH)
+	sim_service.submit(OwnershipRequest.create(ids[1], Ownership.NEUTRAL))
+	sim_service.submit(OwnershipRequest.create(ids[1], 2))
+	var batch := sim_service.commit()
+	assert_bool(batch[0].accepted).is_true()
+	assert_str(batch[1].reason).is_equal(Ownership.REASON_CONFLICT)
+	assert_int(sim.get_team(ids[1])).is_equal(Ownership.NEUTRAL)
+	# A change survives stepping.
+	sim.step_once()
+	assert_int(sim.get_team(ids[0])).is_equal(1)
+	sim.free()
+
+
+func test_simulated_units_need_a_simulation_and_a_live_id() -> void:
+	var sim := SimulationFacade.new()
+	var ids := sim.create_units(PackedVector2Array([Vector2.ZERO]))
+	service.submit(OwnershipRequest.create(ids[0], 1))  # this service has no simulation
+	assert_str(service.commit()[0].reason).is_equal(Ownership.REASON_TARGET_MISSING)
+	assert_int(sim.get_team(ids[0])).is_equal(0)
+	var sim_service := OwnershipService.new(registry, channel, null, sim)
+	sim_service.submit(OwnershipRequest.create(ids[0] + 1000, 1))
+	assert_str(sim_service.commit()[0].reason).is_equal(Ownership.REASON_TARGET_MISSING)
+	sim_service.submit(OwnershipRequest.create(ids[0], 1, ids[0] + 1000))
+	assert_str(sim_service.commit()[0].reason).is_equal(Ownership.REASON_ACTOR_MISSING)
+	assert_bool(sim.set_team(ids[0], -2)).is_false()
+	assert_int(sim.get_team(ids[0])).is_equal(0)
+	assert_object(sim.get_team(ids[0] + 1000)).is_null()
+	sim.free()
+
+
+func test_a_simulated_unit_can_be_captured_atomically_with_a_node_entity() -> void:
+	var sim := SimulationFacade.new()
+	var sim_service := OwnershipService.new(registry, channel, null, sim)
+	var unit := sim.create_units(PackedVector2Array([Vector2.ZERO]))[0]
+	var building := _entity(0)
+	sim_service.submit(OwnershipRequest.create(unit, 1))
+	sim_service.submit(OwnershipRequest.create(building.entity_id, 1, EntityId.INVALID, null, 5))  # wrong expectation
+	var results := sim_service.commit_atomic()
+	assert_str(results[0].reason).is_equal(Ownership.REASON_BATCH_ABORTED)
+	assert_int(sim.get_team(unit)).is_equal(0)
+	assert_int(building.team).is_equal(0)
+	sim.free()

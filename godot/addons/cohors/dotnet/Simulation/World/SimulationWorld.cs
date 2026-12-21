@@ -47,6 +47,8 @@ public sealed class SimulationWorld
 		public OrderQueue? Orders;
 		/// <summary>The active order's path search found no route; the order fails at the end of the step.</summary>
 		public bool PathFailed;
+		/// <summary>The owner: a team id, or -1 for neutral (M9-03). Not part of the state hash; no stage reads it.</summary>
+		public int Team;
 	}
 
 	private readonly SimulationConfig _config;
@@ -301,6 +303,32 @@ public sealed class SimulationWorld
 		var start = Stopwatch.GetTimestamp();
 		body();
 		_lastTimings.Set(stage, Stopwatch.GetTimestamp() - start);
+	}
+
+	/// <summary>The owner of a unit (a team id, or -1 for neutral), or false for an unknown or stale id. New units belong to team 0.</summary>
+	public bool TryGetTeam(EntityId id, out int team)
+	{
+		if (TrySlot(id, out var slot))
+		{
+			team = _units[slot].Team;
+			return true;
+		}
+		team = 0;
+		return false;
+	}
+
+	/// <summary>
+	/// Changes a unit's owner (M9-03; the OwnershipService calls it at a tick boundary). Returns false for an
+	/// unknown or stale id, a value below -1, and while a step runs, so no stage sees two owners in one step.
+	/// </summary>
+	public bool SetTeam(EntityId id, int team)
+	{
+		if (_stepping || team < -1 || !TrySlot(id, out var slot))
+		{
+			return false;
+		}
+		_units[slot].Team = team;
+		return true;
 	}
 
 	/// <summary>True when <paramref name="id"/> names a live unit of this world (the world's read view for validation).</summary>

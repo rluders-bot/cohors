@@ -131,6 +131,18 @@ func contains(id: int) -> bool:
 	return driver.contains(id)
 
 
+## The unit's owner (a team id, Ownership.NEUTRAL), or null for an unknown or stale ID. Units start in team 0.
+func get_team(id: int) -> Variant:
+	var team: int = driver.get_team(id)
+	return team if team >= Ownership.NEUTRAL else null
+
+
+## Writes the unit's owner. Call it through OwnershipService (pass this facade as its `simulation`), which
+## validates the change, orders it and announces it; false for a stale ID or an invalid owner.
+func set_team(id: int, team: int) -> bool:
+	return driver.set_team(id, team)
+
+
 ## The unit's simulation-plane position (x, z in 3D), or Vector2.INF for an unknown or stale ID.
 func get_position(id: int) -> Vector2:
 	return driver.get_position(id)

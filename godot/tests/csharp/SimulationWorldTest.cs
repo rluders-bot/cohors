@@ -21,6 +21,40 @@ public class SimulationWorldTest
 		ids.Select(id => SimCommand.Move(id, target)).ToArray();
 
 	[TestCase]
+	public void UnitsStartInTeamZeroAndTheOwnerCanChange()
+	{
+		var world = new SimulationWorld();
+		var ids = world.CreateUnits(Grid(2));
+		AssertThat(world.TryGetTeam(ids[0], out var team) && team == 0).IsTrue();
+		AssertThat(world.SetTeam(ids[0], 3)).IsTrue();
+		AssertThat(world.SetTeam(ids[1], -1)).IsTrue();
+		AssertThat(world.TryGetTeam(ids[0], out team) && team == 3).IsTrue();
+		AssertThat(world.TryGetTeam(ids[1], out team) && team == -1).IsTrue();
+	}
+
+	[TestCase]
+	public void AnInvalidOrStaleOwnerChangeWritesNothing()
+	{
+		var world = new SimulationWorld();
+		var id = world.CreateUnits(Grid(1))[0];
+		AssertThat(world.SetTeam(id, -2)).IsFalse();
+		AssertThat(world.SetTeam(new EntityId(id.Index + 5, id.Generation), 4)).IsFalse();
+		AssertThat(world.TryGetTeam(new EntityId(id.Index + 5, id.Generation), out _)).IsFalse();
+		AssertThat(world.TryGetTeam(id, out var team) && team == 0).IsTrue();
+	}
+
+	[TestCase]
+	public void TheOwnerSurvivesSteps()
+	{
+		var world = new SimulationWorld();
+		var id = world.CreateUnits(Grid(1))[0];
+		world.SetTeam(id, 2);
+		world.Step();
+		world.Step();
+		AssertThat(world.TryGetTeam(id, out var team) && team == 2).IsTrue();
+	}
+
+	[TestCase]
 	public void CreatedUnitsAppearInTheSnapshotInOrder()
 	{
 		var world = new SimulationWorld();
