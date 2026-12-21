@@ -1,0 +1,164 @@
+namespace RTSFramework.Gameplay;
+
+using Godot;
+using Godot.Collections;
+using RTSFramework.Combat;
+using RTSFramework.Core;
+using RTSFramework.Movement;
+
+/// <summary>
+/// GDScript-facing handle on one <see cref="AbilityRuntime"/> (M10-02). GDScript authors definitions (a
+/// Dictionary) and the game-specific handler (a Callable); C# owns validation, cooldowns, charges and ordering.
+/// The boundary is crossed in batches, never per entity per frame: target states arrive as one packed array
+/// per tick (<see cref="SetTargetStates"/>), results leave as one Array per tick (<see cref="DrainResults"/>),
+/// and a handler Callable runs only when an activation is accepted.
+/// Definition keys: id, target_kind (0 none, 1 self, 2 entity, 3 ground point), target_rule (0 hostile,
+/// 1 friendly, 2 any), range, cooldown_ticks, cast_ticks, max_charges, charge_recharge_ticks, passive, cost, payload.
+/// Handler: <c>func(owner: int, target_kind: int, target: int, x: float, y: float, tick: int, payload) -> Dictionary</c>
+/// returning <c>{ok: bool, reason: String, payload: Variant}</c>.
+/// </summary>
+[GlobalClass]
+public partial class AbilityRuntimeBridge : RefCounted
+{
+	private sealed class CallableHandler : IAbilityHandler
+	{
+		private readonly Callable _callable;
+		public CallableHandler(Callable callable) => _callable = callable;
+
+		public AbilityHandlerResult Execute(in AbilityExecution e)
+		{
+			var payload = e.Spec.Payload is Variant v ? v : default;
+			var reply = _callable.Call(e.Owner.ToGodot(), (int)e.Target.Kind, e.Target.Entity.ToGodot(), e.Target.Point.X, e.Target.Point.Y, e.Tick, payload);
+			if (reply.VariantType != Variant.Type.Dictionary)
+			{
+				return AbilityHandlerResult.Reject("handler_returned_no_dictionary");
+			}
+			var d = reply.AsGodotDictionary();
+			var ok = d.TryGetValue("ok", out var okValue) && okValue.AsBool();
+			var reason = d.TryGetValue("reason", out var r) ? r.AsString() : "";
+			object? result = d.TryGetValue("payload", out var p) ? (object)p : null;
+			return new AbilityHandlerResult(ok, reason, result);
+		}
+	}
+
+	private sealed class TargetTable : ITargetSource
+	{
+		public readonly System.Collections.Generic.Dictionary<EntityId, TargetState> States = new();
+		public bool TryGetTarget(EntityId id, out TargetState state) => States.TryGetValue(id, out state);
+	}
+
+	private sealed class CallableCosts : IAbilityCostPolicy
+	{
+		public Callable Reserve, Commit, Release;
+		public bool TryReserve(EntityId owner, AbilitySpec spec, out long reservation)
+		{
+			var cost = spec.Cost is Variant v ? v : default;
+			reservation = Reserve.Call(owner.ToGodot(), spec.Id, cost).AsInt64();
+			return reservation != 0;
+		}
+		void IAbilityCostPolicy.Commit(long reservation) => Commit.Call(reservation);
+		void IAbilityCostPolicy.Release(long reservation) => Release.Call(reservation);
+	}
+
+	private readonly TargetTable _targets = new();
+	private readonly CallableCosts _costs = new();
+	private AbilityRuntime _runtime;
+
+	public AbilityRuntimeBridge()
+	{
+		_runtime = new AbilityRuntime(_targets, null, _costs);
+	}
+
+	/// <summary>Optional cost seam: reserve(owner, ability_id, cost) -> int (0 rejects), commit(id), release(id).</summary>
+	public void SetCostCallables(Callable reserve, Callable commit, Callable release)
+	{
+		_costs.Reserve = reserve;
+		_costs.Commit = commit;
+		_costs.Release = release;
+	}
+
+	/// <summary>Replaces the target table in one call: ids, and per id x, y, height, team, alive (5 floats).</summary>
+	public bool SetTargetStates(long[] ids, float[] data)
+	{
+		if (data.Length != ids.Length * 5)
+		{
+			return false;
+		}
+		_targets.States.Clear();
+		for (var i = 0; i < ids.Length; i++)
+		{
+			var o = i * 5;
+			_targets.States[EntityId.FromGodot(ids[i])] =
+				new TargetState(new Vec2(data[o], data[o + 1]), data[o + 2], (int)data[o + 3], data[o + 4] != 0f);
+		}
+		return true;
+	}
+
+	private static int Int(Dictionary d, string key, int fallback) => d.TryGetValue(key, out var v) ? v.AsInt32() : fallback;
+
+	public bool RegisterAbility(Dictionary definition, Callable handler)
+	{
+		var spec = new AbilitySpec
+		{
+			Id = definition.TryGetValue("id", out var id) ? id.AsString() : "",
+			Passive = definition.TryGetValue("passive", out var passive) && passive.AsBool(),
+			TargetKind = (AbilityTargetKind)Int(definition, "target_kind", (int)AbilityTargetKind.Entity),
+			TargetRule = (AbilityTargetRule)Int(definition, "target_rule", (int)AbilityTargetRule.Hostile),
+			Range = definition.TryGetValue("range", out var range) ? range.AsSingle() : 0f,
+			CooldownTicks = Int(definition, "cooldown_ticks", 0),
+			CastTicks = Int(definition, "cast_ticks", 0),
+			MaxCharges = Int(definition, "max_charges", 0),
+			ChargeRechargeTicks = Int(definition, "charge_recharge_ticks", 0),
+			Cost = definition.TryGetValue("cost", out var cost) && cost.VariantType != Variant.Type.Nil ? (object)cost : null,
+			Payload = definition.TryGetValue("payload", out var payload) ? (object)payload : null,
+		};
+		return _runtime.Register(spec, new CallableHandler(handler));
+	}
+
+	public int Grant(long owner, string abilityId) => _runtime.Grant(EntityId.FromGodot(owner), abilityId);
+
+	/// <summary>Grants a second slot of an ability the owner already has (the host explicitly allows duplicates).</summary>
+	public int GrantDuplicate(long owner, string abilityId) => _runtime.Grant(EntityId.FromGodot(owner), abilityId, allowDuplicate: true);
+
+	public bool RevokeSlot(long owner, int slot) => _runtime.Revoke(EntityId.FromGodot(owner), slot);
+	public bool RemoveOwner(long owner) => _runtime.RemoveOwner(EntityId.FromGodot(owner));
+
+	/// <summary>Stages an activation; returns its sequence number. Resolved at the next <see cref="Tick"/>.</summary>
+	public long Submit(long owner, int slot, int targetKind, long targetEntity, float x, float y)
+	{
+		var kind = (AbilityTargetKind)targetKind;
+		var target = new AbilityTarget(kind, EntityId.FromGodot(targetEntity), new Vec2(x, y));
+		return _runtime.Submit(EntityId.FromGodot(owner), slot, target);
+	}
+
+	public bool CancelRequest(long sequence) => _runtime.CancelRequest(sequence);
+	public bool Cancel(long owner) => _runtime.Cancel(EntityId.FromGodot(owner));
+	public bool Interrupt(long owner, string reason) => _runtime.Interrupt(EntityId.FromGodot(owner), reason);
+
+	public void Tick(long tick) => _runtime.Tick(tick);
+
+	public int GetCooldownRemaining(long owner, int slot) => _runtime.CooldownRemaining(EntityId.FromGodot(owner), slot);
+	public int GetCharges(long owner, int slot) => _runtime.Charges(EntityId.FromGodot(owner), slot);
+
+	/// <summary>All terminal results since the last call, as Dictionaries: tick, sequence, owner, slot, ability, outcome (name), reason, payload.</summary>
+	public Array<Dictionary> DrainResults()
+	{
+		var list = new Array<Dictionary>();
+		foreach (var r in _runtime.Results)
+		{
+			list.Add(new Dictionary
+			{
+				["tick"] = r.Tick,
+				["sequence"] = r.Sequence,
+				["owner"] = r.Owner.ToGodot(),
+				["slot"] = r.Slot,
+				["ability"] = r.Ability,
+				["outcome"] = r.Outcome.ToString(),
+				["reason"] = r.Reason,
+				["payload"] = r.Payload is Variant v ? v : default,
+			});
+		}
+		_runtime.ClearResults();
+		return list;
+	}
+}

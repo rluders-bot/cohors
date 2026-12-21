@@ -95,6 +95,23 @@ flowchart LR
   `ability_used` / `ability_failed`. Effects arrive as the `effect_requested` signal after
   `register_effect(effect_id)`; no GDScript `Callable` is stored on the C# side.
 
+### Ability runtime (M10-02)
+
+`AbilityRuntimeBridge` runs tick-owned abilities for any owner id (entity, squad, building or player). Register a
+definition Dictionary (`id`, `target_kind`, `target_rule`, `range`, `cooldown_ticks`, `cast_ticks`, `max_charges`,
+`charge_recharge_ticks`, `cost`, `payload`, `passive`) with a handler, `Grant` it to an owner, `Submit` requests,
+and call `Tick(tick)` once per simulation tick. Requests are validated and resolved in submission order at the
+tick boundary; read the outcomes with `DrainResults()`.
+
+- **Handler:** `func(owner: int, target_kind: int, target_entity: int, x: float, y: float, tick: int, payload) -> Dictionary`
+  returning `{"ok": bool, "reason": String, "payload": Variant}`. It runs only for accepted activations; a
+  non-Dictionary reply (for example a freed target object) is rejected as `handler_returned_no_dictionary`.
+- **Cost (optional, `set_cost_callables(reserve, commit, release)`):** `reserve(owner: int, ability_id: String, cost) -> int`
+  (`0` rejects), `commit(reservation: int)`, `release(reservation: int)`. A rejected or failed activation releases
+  the cost and starts no cooldown; if the effect ran but `commit` fails, cooldown and charge are still spent.
+- **Lifetime:** unlike `AbilityBridge`, this bridge stores the handler and cost `Callable`s on the C# side, so the
+  objects they belong to must outlive the runtime (or the abilities must be re-registered).
+
 ## Minimal entity contract
 
 `DamageableComponent`, `AttackComponent`, `ProductionComponent` and `CollectableComponent` work on any
