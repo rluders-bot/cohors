@@ -102,7 +102,9 @@ stays as the caller-driven baseline and `AbilitySpec.FromDefinition` converts an
   cooldown, charges, target kind, target exists/alive/team rule, range (inclusive; `Range <= 0` is unlimited), cost.
   Target kinds: `None`, `Self`, `Entity`, `GroundPoint` (areas: a point plus a payload radius).
 - **Atomicity:** the cost is reserved (`IAbilityCostPolicy`), the handler runs, then the cost is committed and
-  cooldown/charge used. A handler rejection or exception releases the cost and starts no cooldown.
+  cooldown/charge used. A handler rejection or exception releases the cost and starts no cooldown. If the effect ran but the
+  cost commit throws, the effect is paid for: cooldown/charge are spent and the result is `HandlerFailed`
+  (`cost_commit_failed`).
 - **Casts** (`CastTicks > 0`) hold the reservation until completion, then re-check owner and target.
   `Cancel`/`Interrupt` end the cast (`Cancelled`/`Interrupted`), a vanished target ends it as `TargetInvalidated`,
   `RemoveOwner` as `OwnerDestroyed`; each releases the cost, starts no cooldown and never retries.

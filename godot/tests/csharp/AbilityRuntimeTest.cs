@@ -51,6 +51,7 @@ public class AbilityRuntimeTest
 		public int Balance = 100;
 		public int Reserved;
 		public int Committed;
+		public bool FailCommit;
 		private readonly Dictionary<long, int> _open = new();
 		private long _next;
 		public bool TryReserve(EntityId owner, AbilitySpec spec, out long reservation)
@@ -68,6 +69,10 @@ public class AbilityRuntimeTest
 		}
 		public void Commit(long reservation)
 		{
+			if (FailCommit)
+			{
+				throw new InvalidOperationException("ledger down");
+			}
 			Balance -= _open[reservation];
 			Reserved -= _open[reservation];
 			Committed++;
@@ -299,6 +304,75 @@ public class AbilityRuntimeTest
 		AssertThat(Last(rt)).IsEqual(AbilityOutcome.Succeeded);
 		AssertThat(gold.Balance).IsEqual(70);
 		AssertThat(rt.CooldownRemaining(Owner, slot)).IsEqual(4);
+	}
+
+	[TestCase]
+	public void CostCommitFailureAfterTheEffectStillSpendsCooldownAndCharge()
+	{
+		var gold = new Gold { FailCommit = true };
+		var (rt, h, slot) = Make(Spec(cost: 30, cooldown: 4, charges: 2, recharge: 5), costs: gold);
+		rt.Submit(Owner, slot, AbilityTarget.ForEntity(Enemy));
+		rt.Tick(1);
+		AssertThat(h.Runs.Count).IsEqual(1);
+		AssertThat(Last(rt)).IsEqual(AbilityOutcome.HandlerFailed);
+		AssertThat(rt.Results[0].Reason.Contains("cost_commit_failed")).IsTrue();
+		AssertThat(rt.CooldownRemaining(Owner, slot)).IsEqual(4);
+		AssertThat(rt.Charges(Owner, slot)).IsEqual(1);
+		rt.Submit(Owner, slot, AbilityTarget.ForEntity(Enemy));
+		rt.Tick(2);
+		AssertThat(Last(rt)).IsEqual(AbilityOutcome.OnCooldown);
+		AssertThat(h.Runs.Count).IsEqual(1);
+	}
+
+	private static List<AbilityResult> Script()
+	{
+		var gold = new Gold();
+		var rt = new AbilityRuntime(World(), null, gold);
+		var bolt = Spec("bolt", cooldown: 2, charges: 2, recharge: 3, cost: 10);
+		var slow = Spec("slow", cast: 2, cost: 20);
+		rt.Register(bolt, new Handler());
+		rt.Register(slow, new Handler());
+		var b = rt.Grant(Owner, "bolt");
+		var s = rt.Grant(Owner, "slow");
+		var b2 = rt.Grant(Other, "bolt");
+		var s2 = rt.Grant(Other, "slow");
+		rt.Submit(Owner, b, AbilityTarget.ForEntity(Enemy));
+		rt.Submit(Other, b2, AbilityTarget.ForEntity(Enemy));
+		rt.Submit(Owner, b, AbilityTarget.ForEntity(Enemy));
+		rt.Tick(1);
+		rt.Submit(Owner, s, AbilityTarget.ForEntity(Enemy));
+		rt.Submit(Other, s2, AbilityTarget.ForEntity(Enemy));
+		var dropped = rt.Submit(Owner, b, AbilityTarget.ForEntity(Enemy));
+		rt.CancelRequest(dropped);
+		rt.Tick(2);
+		rt.Interrupt(Other, "stun");
+		rt.Submit(Owner, b, AbilityTarget.ForEntity(Enemy));
+		rt.Tick(3);
+		rt.Cancel(Owner);
+		rt.Submit(Owner, s, AbilityTarget.ForEntity(Enemy));
+		rt.Tick(4);
+		rt.Submit(Owner, b, AbilityTarget.ForEntity(Enemy));
+		rt.Tick(5);
+		rt.Tick(6);
+		rt.Submit(Owner, b, AbilityTarget.ForEntity(Enemy));
+		rt.Tick(7);
+		rt.Tick(8);
+		return new List<AbilityResult>(rt.Results);
+	}
+
+	[TestCase]
+	public void ScriptedReplayProducesIdenticalResults()
+	{
+		var first = Script();
+		var second = Script();
+		AssertThat(first.Count > 5).IsTrue();
+		AssertThat(first.Exists(r => r.Outcome == AbilityOutcome.Interrupted)).IsTrue();
+		AssertThat(first.Exists(r => r.Outcome == AbilityOutcome.Cancelled)).IsTrue();
+		AssertThat(first.Count).IsEqual(second.Count);
+		for (var i = 0; i < first.Count; i++)
+		{
+			AssertThat(first[i]).IsEqual(second[i]);
+		}
 	}
 
 	[TestCase]

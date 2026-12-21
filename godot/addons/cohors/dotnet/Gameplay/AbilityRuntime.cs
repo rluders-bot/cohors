@@ -50,7 +50,7 @@ public enum AbilityOutcome : byte
 	CostRejected,
 	/// <summary>The handler returned a failure.</summary>
 	HandlerRejected,
-	/// <summary>The handler (or the cost commit) threw. The cost was released.</summary>
+	/// <summary>The handler threw (cost released, nothing consumed), or the cost commit threw after the effect ran (cooldown/charge are spent).</summary>
 	HandlerFailed,
 	/// <summary>A cast in progress was cancelled by the host or the owner.</summary>
 	Cancelled,
@@ -595,6 +595,8 @@ public sealed class AbilityRuntime
 			Emit(sequence, owner, slotIndex, spec.Id, target, AbilityOutcome.HandlerRejected, result.Reason, result.Payload);
 			return;
 		}
+		// The effect already ran: it is paid for (cooldown/charge) even when the cost commit throws.
+		string? commitFailure = null;
 		if (reserved)
 		{
 			try
@@ -603,8 +605,7 @@ public sealed class AbilityRuntime
 			}
 			catch (Exception e)
 			{
-				Emit(sequence, owner, slotIndex, spec.Id, target, AbilityOutcome.HandlerFailed, "cost_commit_failed: " + e.Message, result.Payload);
-				return;
+				commitFailure = "cost_commit_failed: " + e.Message;
 			}
 		}
 		slot.Cooldown = spec.CooldownTicks;
@@ -615,6 +616,11 @@ public sealed class AbilityRuntime
 			{
 				slot.Recharge = spec.ChargeRechargeTicks;
 			}
+		}
+		if (commitFailure != null)
+		{
+			Emit(sequence, owner, slotIndex, spec.Id, target, AbilityOutcome.HandlerFailed, commitFailure, result.Payload);
+			return;
 		}
 		Emit(sequence, owner, slotIndex, spec.Id, target, AbilityOutcome.Succeeded, "", result.Payload);
 	}
