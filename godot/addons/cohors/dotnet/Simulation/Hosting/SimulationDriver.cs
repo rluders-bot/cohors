@@ -319,6 +319,17 @@ public partial class SimulationDriver : Node
 	/// <summary>True when <paramref name="id"/> is a live unit of this world (the read view for validation).</summary>
 	public bool contains(long id) => World.Contains(EntityId.FromGodot(id));
 
+	/// <summary>The unit's owner (a team id, -1 for neutral), or -2 for an unknown or stale id. Units start in team 0.</summary>
+	public long get_team(long id) => World.TryGetTeam(EntityId.FromGodot(id), out var team) ? team : -2;
+
+	/// <summary>
+	/// Sets the unit's owner (M9-03). Games go through the GDScript <c>OwnershipService</c>, which validates the
+	/// change and calls this at the tick boundary. False for a stale id, an owner outside -1..65534 and while a
+	/// step runs; nothing changes then.
+	/// </summary>
+	public bool set_team(long id, long team) =>
+		team is >= -1 and <= 0xFFFE && World.SetTeam(EntityId.FromGodot(id), (int)team);
+
 	/// <summary>The IDs of <paramref name="ids"/> that are live units, in the given order; one call for a whole selection.</summary>
 	public long[] filter_live(long[] ids)
 	{

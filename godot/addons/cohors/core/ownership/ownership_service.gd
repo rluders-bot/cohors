@@ -20,6 +20,8 @@ signal ownership_changed(result: OwnershipResult)
 
 ## Optional channel for OWNERSHIP_CHANGED.
 var events: EventChannel
+## Optional simulation whose units are ownable too (they have no Node, so no registry entry); null: Node entities only.
+var simulation: SimulationFacade
 ## Optional game rules; null allows every valid change.
 var policy: OwnershipPolicy
 ## The tick stamped on results and events; the world sets it before commit().
@@ -33,8 +35,10 @@ var _target_revisions := {}
 var _pending: Array[OwnershipRequest] = []
 
 
-func _init(registry: EntityRegistry, channel: EventChannel = null, game_policy: OwnershipPolicy = null) -> void:
+func _init(registry: EntityRegistry, channel: EventChannel = null, game_policy: OwnershipPolicy = null,
+		sim: SimulationFacade = null) -> void:
 	_registry = registry
+	simulation = sim
 	events = channel
 	policy = game_policy
 
@@ -51,7 +55,9 @@ func pending_count() -> int:
 ## The current owner of `id`: a team id, Ownership.NEUTRAL, or null when `id` is not an ownable live entity.
 func owner_of(id: int) -> Variant:
 	var entity := _ownable(id)
-	return entity.get("team") if entity != null else null
+	if entity != null:
+		return entity.get("team")
+	return _simulated_owner(id)
 
 
 ## How many ownership changes `id` has had through this service (0 when never changed).
@@ -106,6 +112,19 @@ func commit_atomic() -> Array[OwnershipResult]:
 	return results
 
 
+## True for a live simulated unit that is not a Node entity of the registry.
+func _is_simulated(id: int) -> bool:
+	return simulation != null and not (_registry != null and _registry.contains(id)) and simulation.contains(id)
+
+
+func _simulated_owner(id: int) -> Variant:
+	return simulation.get_team(id) if _is_simulated(id) else null
+
+
+func _exists(id: int) -> bool:
+	return (_registry != null and _registry.contains(id)) or _is_simulated(id)
+
+
 func _ownable(id: int) -> Object:
 	var entity := _registry.resolve(id) if _registry != null else null
 	return entity if entity != null and "team" in entity else null
@@ -131,16 +150,16 @@ func _check(request: OwnershipRequest, changed: Dictionary) -> OwnershipResult:
 			or Ownership.is_valid_owner(request.expected_owner)):
 		result.reason = Ownership.REASON_INVALID_OWNER
 		return result
-	if _registry == null or not _registry.contains(request.target):
+	if not _exists(request.target):
 		result.reason = Ownership.REASON_TARGET_MISSING
 		return result
-	var entity := _ownable(request.target)
-	if entity == null:
+	var current: Variant = owner_of(request.target)
+	if current == null:
 		result.reason = Ownership.REASON_NOT_OWNABLE
 		return result
-	result.previous_owner = entity.get("team")
+	result.previous_owner = current
 	result.new_owner = result.previous_owner
-	if request.actor != EntityId.INVALID and not _registry.contains(request.actor):
+	if request.actor != EntityId.INVALID and not _exists(request.actor):
 		result.reason = Ownership.REASON_ACTOR_MISSING
 		return result
 	if changed.has(request.target):
@@ -156,7 +175,7 @@ func _check(request: OwnershipRequest, changed: Dictionary) -> OwnershipResult:
 		result.reason = Ownership.REASON_UNCHANGED
 		return result
 	if policy != null:
-		var refusal := policy.check(request, result.previous_owner, _registry.view())
+		var refusal := policy.check(request, result.previous_owner, EntityRegistryView.new(_registry, simulation))
 		if not refusal.is_empty():
 			result.reason = Ownership.REASON_POLICY
 			result.detail = refusal
@@ -170,7 +189,11 @@ func _check(request: OwnershipRequest, changed: Dictionary) -> OwnershipResult:
 ## same commit; a request validated here cannot have been invalidated, since policies and the registry
 ## are read-only during commit.
 func _apply(request: OwnershipRequest, result: OwnershipResult) -> void:
-	_ownable(request.target).set("team", result.new_owner)
+	var entity := _ownable(request.target)
+	if entity != null:
+		entity.set("team", result.new_owner)
+	else:
+		simulation.set_team(request.target, result.new_owner)
 	revision += 1
 	_target_revisions[request.target] = revision_of(request.target) + 1
 
