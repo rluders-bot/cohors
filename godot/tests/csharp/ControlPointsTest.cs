@@ -373,6 +373,14 @@ public class ControlPointsTest
 	}
 
 	[TestCase]
+	public void InvalidTeamSampleDoesNotMakeAValidOneAmbiguous()
+	{
+		var (points, _) = Make();
+		points.Evaluate(1, At(P, 1, 1).Concat(At(P, -1, 1)).ToList());
+		AssertThat(points.Progress(P)).IsEqual(5);
+	}
+
+	[TestCase]
 	public void HugeDecayRateDoesNotOverflow()
 	{
 		var (points, owners) = Make(new ControlPointPolicy(10, 10, 5, DecayRate: int.MaxValue));

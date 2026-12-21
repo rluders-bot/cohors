@@ -246,6 +246,10 @@ public sealed class ControlPoints
 		for (var i = 0; i < presence.Count; i++)
 		{
 			var sample = presence[i];
+			if (!Eligible(sample))
+			{
+				continue; // an ineligible sample never makes a valid one ambiguous
+			}
 			var key = (sample.Point.Value, sample.Entity.Packed);
 			if (!firstTeam.TryAdd(key, sample.Team) && firstTeam[key] != sample.Team)
 			{
@@ -258,8 +262,7 @@ public sealed class ControlPoints
 		for (var i = 0; i < presence.Count; i++)
 		{
 			var sample = presence[i];
-			if (!_points.ContainsKey(sample.Point.Value) || !sample.Entity.IsValid || !_isValidTeam(sample.Team) || !_isAlive(sample.Entity)
-				|| ambiguous.Contains((sample.Point.Value, sample.Entity.Packed)))
+			if (!Eligible(sample) || ambiguous.Contains((sample.Point.Value, sample.Entity.Packed)))
 			{
 				continue;
 			}
@@ -287,6 +290,9 @@ public sealed class ControlPoints
 			Step(point, tick, teams);
 		}
 	}
+
+	private bool Eligible(ControlPointPresence sample) =>
+		_points.ContainsKey(sample.Point.Value) && sample.Entity.IsValid && _isValidTeam(sample.Team) && _isAlive(sample.Entity);
 
 	private bool Flag(ControlPointId id, long tick, Action<Point> set)
 	{
