@@ -2,8 +2,12 @@ import { githubReleases, type GitHubChangelogEntry } from '@fumadocs/changelog/g
 
 export const changelogRepository = { owner: 'rluders', repo: 'cohors' } as const;
 
+/** The rolling development build (docs/release.md) is not a release: it stays off the changelog. */
+export const developmentBuildTag = 'dev';
+
 /**
- * Fetches the published releases for the changelog page at build time.
+ * Fetches the published releases for the changelog page at build time, without the rolling
+ * development build, so the page still says no release exists until the first stable one.
  *
  * `GITHUB_TOKEN` authenticates the request when it is set: the Pages workflow passes its own
  * token, because unauthenticated requests share a per-IP rate limit with every other job on the
@@ -17,7 +21,7 @@ export async function loadReleases(
   const token = env.GITHUB_TOKEN || undefined;
   try {
     const { entries } = await githubReleases({ ...changelogRepository, token, perPage: 100 });
-    return entries;
+    return entries.filter((entry) => entry.id !== developmentBuildTag);
   } catch (error) {
     const hint = token
       ? ''

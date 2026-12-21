@@ -28,6 +28,8 @@ First tagged release. Nothing was released before it, so there are no migration 
 - A C++20 native extension (pathfinding, flow fields, spatial hash, steering) for Linux, Windows, and
   macOS; the C# implementations run when it cannot load.
 - Release package `cohors-0.1.0.zip` and Windows, Linux, and macOS demo builds.
+- A rolling **development build** (`dev` pre-release, `<version>-dev.<N>`) after every merge to `main`
+  that changes the addon or the demos. See [docs/release.md](docs/release.md#two-channels).
 - **Scale report (M7-05).** 5,000 and 10,000 units measured for the simulation tick and the 2D/3D
   MultiMesh presentation on the shared build VM (headless): tick p95 32.2 ms at 5k (budget 33.3 ms) and
   76.0 ms at 10k (report only). Frame cost, GC, and the reference hardware are not yet measured. Console
