@@ -42,7 +42,7 @@ process-local ID when the contract is missing. `UnitEntity2D` and `BaseEntity` a
 
 ## Squads and abilities from GDScript (C-19)
 
-`SquadBridge`, `AbilityLibraryBridge` and `AbilityBridge` (`dotnet/Gameplay/`) expose `Squad` and `Ability`.
+`SquadBridge`, `AbilityLibraryBridge` and `AbilityBridge` (`dotnet/Gameplay/`) expose `SquadRegistry` (one squad of it) and `Ability`.
 IDs cross as packed `int`s. `SquadBridge` emits `member_added`, `member_removed`, `leader_changed`,
 `order_issued`, and one `move_requested` / `attack_requested` per live member when an order is issued;
 liveness is the host's (`set_alive`) and positions are passed as a Dictionary. `AbilityBridge.try_use()`

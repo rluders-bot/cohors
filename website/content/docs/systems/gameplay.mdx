@@ -84,7 +84,7 @@ flowchart LR
 
 ## Squads and abilities
 
-- A squad shares move and attack orders across members and survives the leader's death by rule.
+- A squad is persistent logical membership over entity IDs: an entity is in at most one squad, batches of membership changes are atomic, a despawned member is removed, and the leader is optional and re-elected by a replaceable rule. Squad orders become one order per member and report each refusal; members stay independent entities.
 - An ability is a definition Resource with a cooldown, a target rule, and an effect hook — the extension
   point for game-specific abilities.
 - The first example ability is built only on public APIs, to prove the extension point.

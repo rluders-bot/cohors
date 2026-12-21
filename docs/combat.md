@@ -62,21 +62,17 @@ attacker may hit a target and then apply damage through the damage model above. 
 `attack_failed(reason)` and `applied_damage(damage)` / `projectile_launched(id)` signals remain for
 one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.
 
-# Squads and abilities (C-19, M6-06)
+# Squads and abilities (C-19, M6-06, M9-01)
 
-`Squad` and `Ability` (`addons/cohors/dotnet/Gameplay/`) are a grouping layer and a data-plus-hook
-model. Neither runs a simulation of its own; no Godot types except the `AbilityDefinition` Resource.
+`SquadRegistry` and `Ability` (`addons/cohors/dotnet/Gameplay/`) are a grouping layer and a
+data-plus-hook model. Neither runs a simulation of its own; no Godot types except the
+`AbilityDefinition` Resource.
 
 ## Squads
 
-- Members are unique `EntityId`s in join order. The first member leads; when the leader is removed or
-  destroyed (`NotifyDestroyed`), the earliest remaining live member leads, or `Leader` is
-  `EntityId.Invalid` and a `SquadLeaderChanged` event reports it.
-- `IssueMove` / `IssueAttack` deliver one order to each live member exactly once through an
-  `ISquadOrderSink` (the command layer or a test double). Move slots come from the M3-07
-  `FormationAssignment`; a member without a slot goes to the anchor. Removed or dead members get nothing.
-- Events (`SquadMemberAdded`, `SquadMemberRemoved`, `SquadLeaderChanged`, `SquadOrderIssued`) are
-  buffered for the host to drain with `ClearEvents()`. No catalog event was added.
+Squads are logical membership over `EntityId`s: join, leave, transfer, despawn cleanup, leader
+election, atomic batches and per-member order results. The contract is in [squads.md](squads.md);
+tests are in `tests/csharp/SquadRegistryTest.cs`.
 
 ## Abilities
 
@@ -89,4 +85,4 @@ model. Neither runs a simulation of its own; no Godot types except the `AbilityD
   (`DamageSystem`, economy, commands) and register it under an effect id in `AbilityLibrary`.
   `DamageBoltEffect` is the one shipped example. Buffs, auras and scripting are out of scope.
 
-Tests: `tests/csharp/SquadAbilityTest.cs`.
+Ability tests: `tests/csharp/SquadAbilityTest.cs`.

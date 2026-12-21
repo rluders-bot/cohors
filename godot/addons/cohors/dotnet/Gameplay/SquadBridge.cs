@@ -7,10 +7,13 @@ using RTSFramework.Core;
 using RTSFramework.Formation;
 
 /// <summary>
-/// GDScript-facing handle on one <see cref="Squad"/> (C-19, issue #211). All membership, leader and
-/// fan-out rules stay in <see cref="Squad"/>; this class converts IDs and positions and turns the
-/// buffered <c>Squad*</c> events into signals. Orders are delivered as <c>move_requested</c> /
-/// <c>attack_requested</c> signals (one per live member), so the host decides how a member obeys.
+/// GDScript-facing handle on one squad of a <see cref="SquadRegistry"/> (C-19, issue #211). Membership, leader
+/// succession and fan-out rules stay in <see cref="SquadRegistry"/> and <see cref="SquadOrders"/>; this class
+/// converts IDs and positions and turns the registry's membership events into signals. Orders are delivered as
+/// <c>move_requested</c> / <c>attack_requested</c> signals (one per live member), so the host decides how a member obeys.
+/// Each bridge owns a private registry, so the one-squad-per-entity rule holds inside one bridge only: two bridges
+/// may hold the same entity. Hosts with several squads share one <see cref="SquadRegistry"/> from C#. A member
+/// marked down by <c>set_alive</c> cannot lead and cannot join.
 /// </summary>
 [GlobalClass]
 public partial class SquadBridge : RefCounted
@@ -24,29 +27,84 @@ public partial class SquadBridge : RefCounted
 	[Signal] public delegate void attack_requestedEventHandler(long member, long target);
 
 	private readonly HashSet<EntityId> _down = new();
-	private Squad _squad;
+	private SquadRegistry _registry = new();
+	private GodotObject? _channel;
+	private Callable _listener;
+	private SquadId _squad;
+	private int _id;
 
-	public SquadBridge() => _squad = NewSquad(0);
+	public SquadBridge()
+	{
+		_listener = Callable.From<GodotObject>(OnEntityEvent);
+		Reset(0);
+	}
+
+	/// <summary>
+	/// Despawn adapter: subscribes to an <c>EventChannel</c> (the one assigned to <c>EntityRegistry.events</c>) and
+	/// removes a member when <c>entity_despawned</c> names it, so a despawned entity never leaves a stale membership.
+	/// Returns false when the channel is null or refuses the subscription.
+	/// </summary>
+	public bool bind_entity_events(GodotObject channel)
+	{
+		unbind_entity_events();
+		if (channel == null || !(bool)channel.Call("subscribe", _listener))
+		{
+			return false;
+		}
+		_channel = channel;
+		return true;
+	}
+
+	public void unbind_entity_events()
+	{
+		if (_channel != null && GodotObject.IsInstanceValid(_channel))
+		{
+			_channel.Call("unsubscribe", _listener);
+		}
+		_channel = null;
+	}
+
+	private void OnEntityEvent(GodotObject gameEvent)
+	{
+		if ((StringName)gameEvent.Get("name") == "entity_despawned")
+		{
+			notify_destroyed((long)gameEvent.Get("subject"));
+		}
+	}
 
 	private sealed class SignalSink : ISquadOrderSink
 	{
 		private readonly SquadBridge _owner;
 		public SignalSink(SquadBridge owner) => _owner = owner;
 
-		public void Move(EntityId member, PlanePoint destination) =>
+		public bool Move(EntityId member, PlanePoint destination)
+		{
 			_owner.EmitSignal(SignalName.move_requested, member.ToGodot(), new Vector2(destination.X, destination.Y));
+			return true;
+		}
 
-		public void Attack(EntityId member, EntityId target) =>
+		public bool Attack(EntityId member, EntityId target)
+		{
 			_owner.EmitSignal(SignalName.attack_requested, member.ToGodot(), target.ToGodot());
+			return true;
+		}
 	}
 
-	private Squad NewSquad(int id) => new(id, member => !_down.Contains(member));
+	private void Reset(int id)
+	{
+		_id = id;
+		_registry = new SquadRegistry(IsAlive);
+		_squad = _registry.Create();
+		_registry.DrainEvents();
+	}
+
+	private bool IsAlive(EntityId member) => !_down.Contains(member);
 
 	/// <summary>Starts an empty squad; every member counts as alive until <see cref="set_alive"/> says otherwise.</summary>
 	public void configure(int id)
 	{
 		_down.Clear();
-		_squad = NewSquad(id);
+		Reset(id);
 	}
 
 	/// <summary>Marks a member alive or not; orders skip members that are not alive (liveness is the host's, for example from a damage model).</summary>
@@ -63,25 +121,28 @@ public partial class SquadBridge : RefCounted
 		}
 	}
 
-	public int get_id() => _squad.Id;
-	public long get_leader() => _squad.Leader.ToGodot();
-	public int get_size() => _squad.Members.Count;
-	public bool contains(long member) => _squad.Contains(EntityId.FromGodot(member));
+	private SquadSnapshot Current => _registry.Get(_squad)!;
+
+	public int get_id() => _id;
+	public long get_leader() => Current.Leader.ToGodot();
+	public int get_size() => Current.Count;
+	public bool contains(long member) => Current.Contains(EntityId.FromGodot(member));
 
 	/// <summary>Members in join order.</summary>
 	public long[] get_members()
 	{
-		var members = new long[_squad.Members.Count];
-		for (var i = 0; i < members.Length; i++)
+		var members = Current.Members;
+		var result = new long[members.Count];
+		for (var i = 0; i < result.Length; i++)
 		{
-			members[i] = _squad.Members[i].ToGodot();
+			result[i] = members[i].Id.ToGodot();
 		}
-		return members;
+		return result;
 	}
 
-	public bool add(long member) => Flush(_squad.Add(EntityId.FromGodot(member)));
-	public bool remove(long member) => Flush(_squad.Remove(EntityId.FromGodot(member)));
-	public bool notify_destroyed(long member) => Flush(_squad.NotifyDestroyed(EntityId.FromGodot(member)));
+	public bool add(long member) => Flush(_registry.Add(_squad, EntityId.FromGodot(member)).Applied);
+	public bool remove(long member) => Flush(_registry.Remove(_squad, EntityId.FromGodot(member)).Applied);
+	public bool notify_destroyed(long member) => Flush(_registry.Despawn(EntityId.FromGodot(member)));
 
 	/// <summary>
 	/// Sends each live member to its slot (<paramref name="slots"/> are world points; members without a slot
@@ -95,47 +156,42 @@ public partial class SquadBridge : RefCounted
 		{
 			points[i] = new PlanePoint(slots[i].X, slots[i].Y);
 		}
-		var recipients = _squad.IssueMove(new SignalSink(this), new PlanePoint(anchor.X, anchor.Y), points, member =>
+		var result = SquadOrders.Move(Current, IsAlive, new SignalSink(this), new PlanePoint(anchor.X, anchor.Y), points, member =>
 		{
-			var key = member.ToGodot();
-			var p = positions.TryGetValue(key, out var v) ? v.AsVector2() : Vector2.Zero;
+			var p = positions.TryGetValue(member.ToGodot(), out var v) ? v.AsVector2() : Vector2.Zero;
 			return new PlanePoint(p.X, p.Y);
 		});
-		Flush(true);
-		return recipients;
+		return Ordered(result);
 	}
 
 	/// <summary>Orders every live member to attack <paramref name="target"/>. Returns the recipients.</summary>
-	public int issue_attack(long target)
+	public int issue_attack(long target) =>
+		Ordered(SquadOrders.Attack(Current, IsAlive, new SignalSink(this), EntityId.FromGodot(target)));
+
+	private int Ordered(SquadOrderResult result)
 	{
-		var recipients = _squad.IssueAttack(new SignalSink(this), EntityId.FromGodot(target));
-		Flush(true);
+		var recipients = result.Accepted.Count;
+		EmitSignal(SignalName.order_issued, _id, result.Kind, recipients);
 		return recipients;
 	}
 
-	/// <summary>Emits the buffered squad events as signals, in the order they are grouped, then clears them.</summary>
+	/// <summary>Emits the registry's membership events as signals, in sequence order.</summary>
 	private bool Flush(bool result)
 	{
-		var added = new List<SquadMemberAdded>(_squad.AddedEvents);
-		var removed = new List<SquadMemberRemoved>(_squad.RemovedEvents);
-		var leader = new List<SquadLeaderChanged>(_squad.LeaderEvents);
-		var orders = new List<SquadOrderIssued>(_squad.OrderEvents);
-		_squad.ClearEvents();
-		foreach (var e in added)
+		foreach (var e in _registry.DrainEvents())
 		{
-			EmitSignal(SignalName.member_added, e.Squad, e.Member.ToGodot());
-		}
-		foreach (var e in removed)
-		{
-			EmitSignal(SignalName.member_removed, e.Squad, e.Member.ToGodot());
-		}
-		foreach (var e in leader)
-		{
-			EmitSignal(SignalName.leader_changed, e.Squad, e.Leader.ToGodot());
-		}
-		foreach (var e in orders)
-		{
-			EmitSignal(SignalName.order_issued, e.Squad, e.Kind, e.Recipients);
+			switch (e.Kind)
+			{
+				case SquadEventKind.MemberAdded:
+					EmitSignal(SignalName.member_added, _id, e.Member.ToGodot());
+					break;
+				case SquadEventKind.MemberRemoved:
+					EmitSignal(SignalName.member_removed, _id, e.Member.ToGodot());
+					break;
+				case SquadEventKind.LeaderChanged:
+					EmitSignal(SignalName.leader_changed, _id, e.Member.ToGodot());
+					break;
+			}
 		}
 		return result;
 	}

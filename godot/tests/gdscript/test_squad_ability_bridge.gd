@@ -37,6 +37,27 @@ func test_membership_and_leader_signals() -> void:
 	assert_bool(squad.contains(A)).is_false()
 
 
+func test_leader_succession_skips_members_that_are_down() -> void:
+	var squad := _squad()
+	squad.set_alive(B, false)
+	squad.remove(A)
+	assert_int(squad.get_leader()).is_equal(C)
+	assert_bool(squad.add(B)).is_false()
+
+
+func test_despawn_event_removes_the_member() -> void:
+	var squad := _squad()
+	var channel := EventChannel.new()
+	assert_bool(squad.bind_entity_events(channel)).is_true()
+	channel.emit(GameEvent.create(GameEvents.ENTITY_DESPAWNED, A))
+	assert_bool(squad.contains(A)).is_false()
+	assert_int(squad.get_leader()).is_equal(B)
+	assert_array(squad.get_members()).contains_exactly([B, C])
+	squad.unbind_entity_events()
+	channel.emit(GameEvent.create(GameEvents.ENTITY_DESPAWNED, B))
+	assert_bool(squad.contains(B)).is_true()
+
+
 func test_attack_order_reaches_live_members_only() -> void:
 	var squad := _squad()
 	squad.set_alive(C, false)
