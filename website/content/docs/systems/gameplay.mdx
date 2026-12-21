@@ -146,7 +146,7 @@ loop of one collector. It only orchestrates: amounts stay in `ResourceEconomy` (
 (stockpiles and wallets), and movement stays behind `IHarvestHost`. A task wrapper calls `Step()` once per
 simulation tick and maps `Result` to the task's terminal state.
 
-- **Policies.** `IHarvestPolicy` is where a game decides node preference, capacity, collection amount,
+- **Policies.** `IHarvestPolicy` is where a game decides node preference, the resource type taken from a node, capacity, collection amount,
   interaction range, which drop-offs are valid (`StockOf` returns null for an invalid one), and whether to repeat.
 - **Accounting.** The collector's load (`Carried`) is the only place an amount lives between node and stock. A
   deposit subtracts exactly what the stock accepted, so a collector never deposits more than it carries.
