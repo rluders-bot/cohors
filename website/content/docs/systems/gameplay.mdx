@@ -97,8 +97,10 @@ flowchart LR
 - An ability is a definition Resource with a cooldown, a target rule, and an effect hook — the extension
   point for game-specific abilities.
 - The first example ability is built only on public APIs, to prove the extension point.
-- **From GDScript**, use `SquadBridge`, `AbilityLibraryBridge` and `AbilityBridge`. IDs cross as packed `int`s.
-  `SquadBridge` emits `member_added`, `member_removed`, `leader_changed`, `order_issued`, and one
+- **From GDScript**, use `SquadRegistryBridge`, `SquadBridge`, `AbilityLibraryBridge` and `AbilityBridge`. IDs cross as packed `int`s.
+  `SquadRegistryBridge` is one shared registry: `create_squad()` returns a `SquadBridge` handle per squad, an entity is
+  in at most one of its squads, and it owns `transfer`, atomic `apply` batches, `dissolve`, liveness and the despawn
+  adapter. `SquadBridge.new()` alone is a standalone squad on a private registry. `SquadBridge` emits `member_added`, `member_removed`, `leader_changed`, `order_issued`, and one
   `move_requested` / `attack_requested` per live member; liveness comes from `set_alive`. `AbilityBridge.try_use()`
   takes the target state as a Dictionary, returns `""` or a reason such as `on_cooldown`, and emits
   `ability_used` / `ability_failed`. Effects arrive as the `effect_requested` signal after

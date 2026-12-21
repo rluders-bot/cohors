@@ -70,12 +70,37 @@ command layer or a test double), so each member keeps its own validation and sim
 
 ## GDScript and despawn
 
-`SquadBridge` is the GDScript face: one squad on a private `SquadRegistry`. The one-squad-per-entity rule
-therefore holds inside a bridge only; hosts that need it across squads share one `SquadRegistry` from C#.
-`bind_entity_events(channel)` is the despawn adapter: it subscribes to the `EventChannel` of the
-`EntityRegistry` and removes a member on `entity_despawned`. A member marked down with `set_alive(false)` is
-not live to the registry: it cannot join and is skipped in leader succession.
+`SquadRegistryBridge` is the GDScript face over one shared `SquadRegistry`: every squad it creates lives in
+the same registry, so the one-squad-per-entity rule, atomic transfer and batches hold across all of them.
+
+- `create_squad(id)` returns a `SquadBridge` handle for one squad: `add`, `remove`, `get_members`,
+  `get_leader`, `issue_move` / `issue_attack`, and per-squad signals (`member_added`, `member_removed`,
+  `leader_changed`, `order_issued`, one `move_requested` / `attack_requested` per live member).
+- The registry face owns what spans squads: `transfer(member, to_squad)`, `apply(changes)` (a batch of
+  `{op, squad, member}` Dictionaries with `op` = `add` / `remove` / `transfer` / `set_leader`; it returns
+  `{index, reason}` failures and changes nothing unless it is empty), `dissolve`, `squad_of`,
+  `get_squads`, `set_alive` and the despawn adapter. Its signals carry every squad: `squad_created`,
+  `squad_dissolved`, `member_added`, `member_removed` (with the reason: `left`, `transferred`,
+  `despawned`, `dissolved`) and `leader_changed`.
+- Squads cross as packed `int`s (`SquadBridge.get_squad()`); `0` is no squad. A dissolved squad's ID
+  stays stale, and its handle is empty, accepts no member and issues no order.
+- `bind_entity_events(channel)` is the despawn adapter: it subscribes to the `EventChannel` of the
+  `EntityRegistry` and removes a member from whichever squad holds it on `entity_despawned`.
+- Liveness is the host's (`set_alive`) and is shared by every squad of the registry: a member marked down
+  cannot join and is skipped in leader succession and orders.
+
+`SquadBridge.new()` still makes a standalone squad on a private registry, for a host with a single squad;
+two standalone squads do not see each other's members.
+
+Tests: `godot/tests/gdscript/test_squad_registry_bridge.gd` and `test_squad_ability_bridge.gd`.
+
+## Demo
+
+`godot/demo/squads/` (2D and 3D, launcher entry "Squads") puts two squads and two individual units on one
+`SquadRegistryBridge`: a squad order becomes one move per member to its formation slot, individual units
+are ordered directly, and transfer, despawn and dissolve change membership without touching the units.
+Tests: `godot/tests/gdscript/test_squads_demo.gd`.
 
 ## Not included yet
 
-- Squad demos in 2D and 3D (slice 5). The skirmish demo still keeps its own array of IDs.
+- The skirmish demo (`demo/skirmish/`) still keeps its own array of IDs instead of a squad.

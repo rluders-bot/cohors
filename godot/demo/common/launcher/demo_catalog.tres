@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="DemoCatalog" load_steps=15 format=3]
+[gd_resource type="Resource" script_class="DemoCatalog" load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://demo/common/launcher/demo_catalog.gd" id="1_catalog"]
 [ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="2_entry"]
@@ -101,6 +101,13 @@ description = "Three collectors gather from several nodes and deliver to two dro
 scene_2d = "res://demo/harvesting/harvesting_2d.tscn"
 scene_3d = "res://demo/harvesting/harvesting_3d.tscn"
 
+[sub_resource type="Resource" id="Resource_squads"]
+script = ExtResource("2_entry")
+title = "Squads"
+description = "Two squads and two individual units share one squad registry (M9-01). A squad order becomes one move per member; members stay independent units. 1/2: move a squad; 3: move the solo units; T: transfer a leader; K: despawn a leader; D: dissolve a squad."
+scene_2d = "res://demo/squads/squads_2d.tscn"
+scene_3d = "res://demo/squads/squads_3d.tscn"
+
 [resource]
 script = ExtResource("1_catalog")
-entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting")])
+entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_squads"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting")])
