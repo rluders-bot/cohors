@@ -178,7 +178,9 @@ if (!flow.Step())
 }
 ```
 
-The collector's load is a finite-capacity cargo `ResourceStock` filled through `ResourceEconomy.CollectInto`.
+The collector's load is a finite-capacity cargo `ResourceStock` filled through `ResourceEconomy.ExtractInto`, with the
+collector and the source `Revision` read when the gather decision starts: if a policy callback changes the source
+before the extraction, nothing moves that tick and the collector decides again on the next one.
 The workflow does not depend on the task scheduler (#214, not yet merged); it exposes `Step`/`Result` so a task
 can wrap it once that lands. `HarvestWorkflowTest` covers the loop with two collectors and several nodes through
 public APIs only; it has no 2D/3D code, so both dimensions share it.

@@ -432,4 +432,69 @@ public class HarvestWorkflowTest
 		AssertThat(flow.Deliveries).IsEqual(0);
 		AssertThat(policy.Stocks[Base1].Amount("gold")).IsEqual(0);
 	}
+
+	/// <summary>A policy whose collection-amount callback lets game code take from the source mid-decision.</summary>
+	private sealed class MutatingPolicy : IHarvestPolicy
+	{
+		public Policy Inner = null!;
+		public System.Action? OnCollectAmount;
+		public EntityId SelectNode(EntityId collector, string carriedType, ISet<EntityId> excluded) => Inner.SelectNode(collector, carriedType, excluded);
+		public int Capacity(EntityId collector) => Inner.Capacity(collector);
+		public string ResourceType(EntityId collector, EntityId node) => Inner.ResourceType(collector, node);
+		public int CollectAmount(EntityId collector, EntityId node)
+		{
+			var hook = OnCollectAmount;
+			OnCollectAmount = null;
+			hook?.Invoke();
+			return Inner.CollectAmount(collector, node);
+		}
+		public float InteractionRange(EntityId collector, EntityId target) => Inner.InteractionRange(collector, target);
+		public EntityId SelectDropOff(EntityId collector, string type, ISet<EntityId> excluded) => Inner.SelectDropOff(collector, type, excluded);
+		public ResourceStock? StockOf(EntityId dropOff, string type) => Inner.StockOf(dropOff, type);
+		public bool ShouldContinue(EntityId collector, int deliveries) => Inner.ShouldContinue(collector, deliveries);
+	}
+
+	[TestCase]
+	public void StaleSourceRevisionMovesNothingAndIsRetried()
+	{
+		var (economy, host, inner) = Make(mine1: 5);
+		var policy = new MutatingPolicy { Inner = inner };
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		while (flow.Phase != HarvestPhase.Gathering) { flow.Step(); }
+		// Game code takes from the source after the collector read it and before its extraction.
+		policy.OnCollectAmount = () => economy.Extract(Mine1, "gold", 3, WorkerB);
+		var revision = economy.Revision(Mine1);
+		flow.Step();
+		AssertThat(economy.Revision(Mine1)).IsEqual(revision + 1);
+		AssertThat(economy.Remaining(Mine1)).IsEqual(2);
+		AssertThat(flow.Carried).IsEqual(0);
+		AssertThat(flow.Events.Any(e => e.Kind == HarvestEventKind.Gathered)).IsFalse();
+		AssertThat(flow.Phase).IsEqual(HarvestPhase.Gathering);
+
+		// The next tick decides again against the current source and takes what is left.
+		flow.Step();
+		AssertThat(flow.Carried).IsEqual(2);
+		AssertThat(economy.Remaining(Mine1)).IsEqual(0);
+	}
+
+	[TestCase]
+	public void DrainsASalvageSourceThroughTheSameExtraction()
+	{
+		var (economy, host, policy) = Make();
+		var wreck = new EntityId(8, 1);
+		AssertThat(economy.AddSalvage(wreck, new[] { new ResourceQuantity("metal", 7), new ResourceQuantity("fuel", 3) })).IsTrue();
+		policy.Nodes.Clear();
+		policy.Nodes.Add(wreck);
+		policy.MaxDeliveries = 10;
+		var depleted = new List<ResourceDepleted>();
+		economy.Depleted += depleted.Add;
+		var flow = new HarvestWorkflow(WorkerA, economy, host, policy);
+		Run(flow);
+		AssertThat(flow.Result).IsEqual(HarvestResult.NoNodeAvailable);
+		AssertThat(policy.Stocks[Base1].Amount("metal")).IsEqual(7);
+		AssertThat(policy.Stocks[Base1].Amount("fuel")).IsEqual(3);
+		AssertThat(economy.IsDepleted(wreck)).IsTrue();
+		AssertThat(depleted.Select(d => d.Type).ToArray()).ContainsExactly(new[] { "metal", "fuel" });
+		AssertThat(flow.Carried).IsEqual(0);
+	}
 }
