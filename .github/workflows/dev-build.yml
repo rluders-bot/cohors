@@ -1,0 +1,99 @@
+name: Development build
+
+# Every merge to main that can change the package or the demos replaces the rolling `dev`
+# pre-release (#284): one GitHub release titled "Cohors development build" on the tag `dev`, marked
+# pre-release and never "latest", with the same assets as a stable release. The version is
+# <base>-dev.<run number> (tools/release/dev-version.sh), stamped into the CI checkout only.
+# The build is shared with release.yml (build-release.yml); only the publish job may write, and it
+# runs only when every build job passed, so a failed run leaves the previous build in place.
+# Channels, pausing, and rollback: docs/release.md.
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'website/**'
+      - 'docs/**'
+      - '.trail/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, never cancelled mid-way (a cancelled publish would leave half-replaced assets).
+# While one runs, a newer push replaces any run still waiting, so only the newest commit is built.
+concurrency:
+  group: dev-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/build-release.yml
+    with:
+      channel: dev
+
+  publish:
+    name: Publish the development build
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: dev
+      TITLE: Cohors development build
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+
+      - name: Replace the development build
+        run: |
+          set -euo pipefail
+          assets=(dist/cohors-"$VERSION".zip dist/cohors-demo-"$VERSION"-*.zip dist/CHANGELOG.md dist/SHA256SUMS)
+          for f in "${assets[@]}"; do test -s "$f" || { echo "::error::missing asset $f" >&2; exit 1; }; done
+
+          # A superseded run must not overwrite a newer build: skip when the tag already points
+          # at a descendant of the commit this run built.
+          current="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" \
+            --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")"
+          if [[ -n "$current" && "$current" != "$GITHUB_SHA" ]]; then
+            status="$(gh api "repos/$GH_REPO/compare/$current...$GITHUB_SHA" --jq .status)"
+            if [[ "$status" == behind ]]; then
+              echo "::notice::$TAG already holds $current, newer than $GITHUB_SHA; nothing published"
+              exit 0
+            fi
+          fi
+
+          # Move (or create) the rolling tag to the commit this run built.
+          if [[ -z "$current" ]]; then
+            gh api -X POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+          elif [[ "$current" != "$GITHUB_SHA" ]]; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f "sha=$GITHUB_SHA" -F force=true >/dev/null
+          fi
+
+          # Create the release, or replace its notes and assets: upload the new assets first, then
+          # delete the previous version's, so the release never lacks a complete set for long.
+          if old="$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>release-view.err)"; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file dist/release-notes.md \
+              --prerelease --latest=false --draft=false
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            keep="$(printf '%s\n' "${assets[@]##*/}")"
+            while IFS= read -r name; do
+              [[ -z "$name" ]] || grep -qxF "$name" <<<"$keep" || gh release delete-asset "$TAG" "$name" --yes
+            done <<<"$old"
+          elif grep -qi 'release not found' release-view.err; then
+            gh release create "$TAG" --verify-tag --prerelease --latest=false \
+              --title "$TITLE" --notes-file dist/release-notes.md "${assets[@]}"
+          else
+            cat release-view.err >&2
+            exit 1
+          fi
+          echo "::notice::published $VERSION ($GITHUB_SHA) as the $TAG pre-release"
