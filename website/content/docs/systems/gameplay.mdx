@@ -136,3 +136,28 @@ Both use a debug overlay, not game UI, and run headless smoke tests in 2D and 3D
 The prototype `DamageableComponent`, `AttackComponent` family, `CollectableComponent`, `QueueComponent`,
 and `ConstructionManager` are deleted (`QueueComponent` and `ConstructionManager` by `ProductionComponent`, M6-05) by the tasks above. Their known bugs — a broken range check, a
 typo that stops projectiles from dealing damage — are closed against those tasks, not patched.
+
+## Containment
+
+`ContainmentRegistry` (M9-02) is a generic container-to-occupant relationship over entity IDs, separate
+from squads. The host registers each container with `IContainmentRules`: capacity in host-defined slots,
+`SlotsFor` (occupant size in slots, default 1), an acceptance callback (ownership, faction), exit-position
+validation, whether occupants stay `Active` or become `Suspended`, and whether they are ejected or lost
+when the container is destroyed. The core never removes an occupant from the simulation and never changes
+its identity or ownership.
+
+- Contained entities are non-spatial: `IsSpatial` is false while inside, and spatial, selection, vision and
+  targeting adapters filter with it. They stay addressable through `ContainerOf` and `Snapshot`.
+- `StageEnter`/`StageExit` plus `Commit(tick)` apply requests at the tick boundary ordered by command
+  sequence, then `EntityId.Packed`, so contention for the last slot has the same winner whatever the staging
+  order. The direct `Enter`/`Exit` apply immediately in call order.
+- `Exit(occupant, position)` asks the rules to validate the position; a rejected exit returns `ExitBlocked`
+  and the occupant stays inside. Ejection events carry the host's validated position, or none.
+- Enter, exit, eject and transfer validate before they mutate; an entity can be in one container only,
+  and cycles are rejected.
+- `EnterBatch` returns one result per item, or applies nothing with `allOrNothing`.
+- Occupants keep join order; `Snapshot` returns an immutable copy with the slots used.
+- `NotifyDestroyed` (or `Sweep` for stale IDs) removes an occupant or container exactly once and emits
+  `OccupantDestroyed`, `ContainerDestroyed`, `Ejected` or `OccupantLost` events for the host to drain. The
+  buffer is bounded (`maxEvents`); overflow is counted in `DroppedEvents`.
+- It has no Node or SceneTree dependency; scene parenting belongs to an adapter.
