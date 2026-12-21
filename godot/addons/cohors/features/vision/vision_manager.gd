@@ -96,6 +96,9 @@ var _texture_units_per_world_unit: int = 2
 var simulation : SimulationFacade
 var simulation_team : int = 0
 var simulation_sight_range : float = 2.0
+## A ContainmentBridge, optional (M9-02): entities inside a container neither see nor are seen; they leave
+## the backend like despawned entities and come back when they exit.
+var containment : RefCounted
 
 @export_category("Debug Values")
 ## Reveals the whole fog.
@@ -378,10 +381,11 @@ func _feed_backend() -> void:
 	var t_ids := PackedInt64Array()
 	var t_pos := PackedVector2Array()
 	var own_now := {}
+	var contained := _contained_ids()
 	if _registry != null:
 		for id in _registry.live_ids():
 			var entity := _registry.resolve(id) as Node
-			if entity == null or not entity.is_inside_tree():
+			if entity == null or not entity.is_inside_tree() or contained.has(id):
 				continue
 			var team = entity.get("team")
 			if team != null and (int(team) < 0 or int(team) >= team_count):
@@ -413,6 +417,8 @@ func _feed_backend() -> void:
 		var ids : PackedInt64Array = snapshot.get_ids()
 		var positions : PackedVector2Array = snapshot.get_positions()
 		for i in ids.size():
+			if contained.has(ids[i]):
+				continue
 			t_ids.append(ids[i])
 			t_pos.append(positions[i])
 			v_ids.append(ids[i])
@@ -441,6 +447,15 @@ func _feed_backend() -> void:
 	_info_facings = v_facings
 	_info_cones = v_cones
 	_grid.update_targets(t_ids, t_pos)
+
+
+# The entities inside a container this tick, fetched in one boundary call.
+func _contained_ids() -> Dictionary:
+	var contained := {}
+	if containment != null:
+		for id in containment.get_contained():
+			contained[id] = true
+	return contained
 
 
 # Removes what was pushed last tick and is gone now.

@@ -330,8 +330,8 @@ validation, whether occupants stay `Active` or become `Suspended`, and whether t
 when the container is destroyed. The core never removes an occupant from the simulation and never changes
 its identity or ownership.
 
-- Contained entities are non-spatial: `IsSpatial` is false while inside, and spatial, selection, vision and
-  targeting adapters filter with it. They stay addressable through `ContainerOf` and `Snapshot`.
+- Contained entities are non-spatial: `IsSpatial` is false while inside, and the selection, vision and
+  targeting adapters below filter with it. They stay addressable through `ContainerOf` and `Snapshot`.
 - `StageEnter`/`StageExit` plus `Commit(tick)` apply requests at the tick boundary ordered by command
   sequence, then `EntityId.Packed`, so contention for the last slot has the same winner whatever the staging
   order. The direct `Enter`/`Exit` apply immediately in call order.
@@ -345,3 +345,37 @@ its identity or ownership.
   `OccupantDestroyed`, `ContainerDestroyed`, `Ejected` or `OccupantLost` events for the host to drain. The
   buffer is bounded (`maxEvents`); overflow is counted in `DroppedEvents`.
 - It has no Node or SceneTree dependency; scene parenting belongs to an adapter.
+
+### Adapters
+
+The registry only records who is inside what. Adapters make the rest of the framework honour it:
+
+| Adapter | Where | Contained entities |
+|---|---|---|
+| `ContainmentTargetSource` | wraps any `ITargetSource` (C#) | resolve as missing, so `AttackSystem` and abilities fail with `TargetMissing` |
+| `ContainmentVisionBackend` | wraps any `IVisionBackend` (C#) | are dropped from viewer and target updates and removed before the next `Compute`; teams that saw them get `EntityHidden` |
+| `SelectionManager.containment` | GDScript | cannot be selected; a selected entity that enters leaves the selection |
+| `VisionManager.containment` | GDScript | neither see nor are seen; they come back on the first update after they exit |
+| `AttackComponent.containment` | GDScript | are refused with `target_missing` |
+
+The GDScript adapters take a `ContainmentBridge`, a GDScript handle on one registry. It returns `""` on
+success or the failure in snake_case (`capacity_exceeded`, `exit_blocked`), emits `occupant_entered`,
+`occupant_left(container, occupant, kind, position)` and `container_destroyed`, and removes despawned
+entities once bound with `bind_entity_events(registry_events)`. `VisionManager` reads every contained ID with
+one `get_contained()` call per tick. Hiding, reparenting or moving the occupant's Node stays the host's job:
+react to `occupant_entered` and `occupant_left`.
+
+Two rule presets cover the usual hosts without knowing what a transport or a building is. Both let an
+occupant leave only within `ExitRadius` of an anchor that the host reports on every check, on a position its
+`IsPassable` callback accepts, and eject on the anchor itself:
+
+- `TransportRules`: the anchor is the transport's current `Position`, so it unloads around where it is now.
+  Cargo is `Suspended` by default.
+- `GarrisonRules`: the anchor is the building's `ExitPoint` (a door). Occupants stay `Active` by default, so
+  a host can let them fire from inside.
+
+Distances are straight-line in 3D; 2D hosts pass z = 0. From GDScript, `register_transport` and
+`register_garrison` take the anchor as a method `Callable` returning a Vector3 or Vector2 (GDScript lambdas
+do not cross into C#), and `set_acceptance` / `set_passable` set the callbacks for containers registered after
+them. Movement and spatial index queries do not filter contained entities yet: a host that keeps simulating an
+occupant should skip it with `IsSpatial`.
