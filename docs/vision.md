@@ -63,8 +63,8 @@ mapping of the grid is unchanged; cell mapping and negative/boundary rules are s
 
 | Datum | Source |
 |---|---|
-| ground elevation per cell | `NavigationWorld` cell elevation, read by `SyncBlockers` (absolute Y) |
-| occluder top per cell (optional) | `SetOccluderTop(cell, topY)`, absolute Y; `NaN` clears it |
+| ground elevation per cell | `EnvironmentCell.GroundElevation` of the shared environment snapshot (M8-10, absolute Y) |
+| occluder bit and top per cell | `EnvironmentCell.Occlusion` / `OccluderTopHeight` of the same snapshot (absolute Y); `Unknown` and `Open` cells occlude as terrain only; an occluder with unknown top uses `DefaultBlockerHeight` |
 | viewer eye | `VisionViewer.EyeHeight`: offset **above** the ground of the viewer's cell (absolute eye = ground + offset) |
 | target point | the target cell's occluder top if it has one above its ground (walls are seen by their top), else ground + `CellSampleHeight` |
 
@@ -83,10 +83,12 @@ is blocked only when both cells beside the corner occlude (the height-aware coun
 no-corner-cutting rule); otherwise it passes. Range, facing cone, per-team state and explored cells work as
 before.
 
-**Updates.** Elevation changes arrive with `SyncBlockers` (chunk revisions) and top changes with
-`SetOccluderTop`; both are staged and take effect at the next `Compute`, which still emits one E-07
-`VisionChanged` / `EntityRevealed` / `EntityHidden` per team with the existing ordering. Entities are
-revealed when their *cell* is visible, so entity reveal, fog and minimap consume the same state as before.
+**Updates.** The backend owns no height store: `SetEnvironment(snapshot)` hands it the host's committed
+`EnvironmentGeometrySnapshot` (its size and cell layout must match the vision grid), and `Compute` / `TraceRay` pin
+that one snapshot for the whole batch. A new snapshot (a host commit at the tick boundary: terrain, occluders, tops)
+replaces the old at the next `Compute`, which still emits one E-07 `VisionChanged` / `EntityRevealed` /
+`EntityHidden` per team with the existing ordering. Without a snapshot the height-aware policy stays `Flat`.
+Entities are revealed when their *cell* is visible, so entity reveal, fog and minimap consume the same state as before.
 
 **Limitations (2.5D).** One ground height and one occluder top per cell: no overhangs, tunnels, bridges
 with a walkable layer below, or several vertical surfaces per cell. A cell is sampled at its centre, so a
@@ -99,7 +101,7 @@ sampled cell with ray height, occluder top and the first blocking cell, from the
 red where it is occluded, yellow cross on the first blocker.
 
 Manager: `height_aware`, `default_blocker_height`, `cell_sample_height`, `viewer_eye_height`;
-`set_cell_elevations`, `set_occluder_tops`. Tests: `tests/csharp/GridVisionHeightTest.cs`,
+`environment` (an `EnvironmentGeometryRuntime`). Tests: `tests/csharp/GridVisionHeightTest.cs`,
 `tests/gdscript/test_vision_height.gd`.
 
 ## Native backend (M5-02)

@@ -2,6 +2,7 @@
 using System;
 using Godot;
 using RTSFramework.Core;
+using RTSFramework.Environment;
 using RTSFramework.Navigation.Grid;
 
 namespace RTSFramework.Vision;
@@ -18,6 +19,7 @@ public partial class VisionGrid : RefCounted
 {
 	private readonly GridVisionBackend _backend = new();
 	private NavigationWorld? _world;
+	private EnvironmentGeometryRuntime? _environmentRuntime;
 
 	public int width_cells => _backend.WidthCells;
 	public int height_cells => _backend.HeightCells;
@@ -122,41 +124,50 @@ public partial class VisionGrid : RefCounted
 
 	public bool is_height_aware() => _backend.Policy == VisionPolicy.HeightAware2_5D;
 
-	/// <summary>Sets ground elevations (world units, the 3D Y of the terrain) for cells; parallel arrays, out-of-grid cells ignored. Returns how many were applied.</summary>
-	public int set_elevations(Vector2[] cells, float[] elevations)
+	/// <summary>
+	/// Binds the shared environment geometry (M8-10) the height-aware policy reads: ground elevation, occluder bit and
+	/// occluder top. The runtime's committed snapshot is pinned at every <c>compute</c>, so a host commit between ticks
+	/// is picked up whole. Null clears it. False (and nothing changes) for another type or a snapshot whose size or
+	/// cell layout differs from this grid.
+	/// </summary>
+	public bool set_environment(GodotObject? runtime)
 	{
-		if (_world == null || cells.Length != elevations.Length)
+		if (_world == null)
 		{
-			return 0;
+			return false;
 		}
-		var applied = 0;
-		for (var i = 0; i < cells.Length; i++)
+		if (runtime != null && runtime is not EnvironmentGeometryRuntime)
 		{
-			if (float.IsFinite(elevations[i]) && _world.SetElevation(new CellCoord((int)MathF.Floor(cells[i].X), (int)MathF.Floor(cells[i].Y)), elevations[i]))
-			{
-				applied++;
-			}
+			GD.PushError("VisionGrid.set_environment: expected an EnvironmentGeometryRuntime");
+			return false;
 		}
-		_backend.SyncBlockers(_world);
-		return applied;
+		var previous = _environmentRuntime;
+		_environmentRuntime = runtime as EnvironmentGeometryRuntime;
+		if (!PinEnvironment())
+		{
+			_environmentRuntime = previous;
+			return false;
+		}
+		return true;
 	}
 
-	/// <summary>Sets absolute occluder tops (world Y) for cells, or clears them with NaN; staged until the next compute. Returns how many were applied.</summary>
-	public int set_occluder_tops(Vector2[] cells, float[] tops)
+	/// <summary>Hands the runtime's latest committed snapshot to the backend; false when it does not fit this grid.</summary>
+	private bool PinEnvironment()
 	{
-		if (_world == null || cells.Length != tops.Length)
+		if (_world == null)
 		{
-			return 0;
+			return true;
 		}
-		var applied = 0;
-		for (var i = 0; i < cells.Length; i++)
+		try
 		{
-			if (_backend.SetOccluderTop(new CellCoord((int)MathF.Floor(cells[i].X), (int)MathF.Floor(cells[i].Y)), tops[i]))
-			{
-				applied++;
-			}
+			_backend.SetEnvironment(_environmentRuntime?.Snapshot);
+			return true;
 		}
-		return applied;
+		catch (ArgumentException error)
+		{
+			GD.PushError($"VisionGrid: {error.Message}");
+			return false;
+		}
 	}
 
 	/// <summary>
@@ -166,6 +177,7 @@ public partial class VisionGrid : RefCounted
 	/// </summary>
 	public Godot.Collections.Dictionary trace_ray(Vector2I viewer_cell, float eye_height, Vector2I target_cell)
 	{
+		PinEnvironment();
 		var trace = _world == null
 			? new VisionRayTrace(false, false, 0, 0, Array.Empty<VisionRaySample>())
 			: _backend.TraceRay(new CellCoord(viewer_cell.X, viewer_cell.Y), eye_height, new CellCoord(target_cell.X, target_cell.Y));
@@ -231,6 +243,7 @@ public partial class VisionGrid : RefCounted
 	/// </summary>
 	public Godot.Collections.Dictionary compute(long tick)
 	{
+		PinEnvironment();
 		var result = new Godot.Collections.Dictionary
 		{
 			["tick"] = tick,

@@ -2,18 +2,46 @@ namespace RTSFramework.Tests;
 
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using GdUnit4;
 using RTSFramework.Core;
+using RTSFramework.Environment;
 using RTSFramework.Navigation.Grid;
 using RTSFramework.Vision;
 using static GdUnit4.Assertions;
 
-/// <summary>M8-07: the opt-in height-aware 2.5D policy of the grid vision backend. Pure C#, no Godot types.</summary>
+/// <summary>M8-07: the opt-in height-aware 2.5D policy of the grid vision backend, reading the shared M8-10 environment snapshot. Pure C#, no Godot types.</summary>
 [TestSuite]
 public class GridVisionHeightTest
 {
 	private static EntityId Id(uint i) => new(i, 1);
 	private static CellCoord C(int x, int y) => new(x, y);
+
+	private static readonly ConditionalWeakTable<NavigationWorld, EnvironmentGeometryPublisher> Publishers = new();
+
+	private static EnvironmentGeometryPublisher PublisherOf(NavigationWorld world) =>
+		Publishers.GetValue(world, w => new EnvironmentGeometryPublisher(w));
+
+	/// <summary>The host's tick boundary: flat blockers sync, the environment commits, vision gets the new snapshot.</summary>
+	private static void Sync(NavigationWorld world, GridVisionBackend vision)
+	{
+		vision.SyncBlockers(world);
+		vision.SetEnvironment(PublisherOf(world).Commit());
+	}
+
+	/// <summary>Stages an occluder top (NaN clears it back to unknown data) and commits.</summary>
+	private static void Top(NavigationWorld world, GridVisionBackend vision, CellCoord cell, float top)
+	{
+		if (float.IsNaN(top))
+		{
+			PublisherOf(world).StageOcclusion(cell, OcclusionState.Unknown);
+		}
+		else
+		{
+			PublisherOf(world).StageOcclusion(cell, OcclusionState.Occluder, top);
+		}
+		Sync(world, vision);
+	}
 
 	private static (NavigationWorld World, GridVisionBackend Vision) Setup(bool heightAware = true, HeightAwareOptions? options = null)
 	{
@@ -24,6 +52,7 @@ public class GridVisionHeightTest
 		{
 			vision.EnableHeightAware(options);
 		}
+		Sync(world, vision);
 		return (world, vision);
 	}
 
@@ -33,7 +62,7 @@ public class GridVisionHeightTest
 	private static void Raise(NavigationWorld world, GridVisionBackend vision, int x, int y, float elevation)
 	{
 		world.SetElevation(C(x, y), elevation);
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 	}
 
 	private static bool Sees(GridVisionBackend vision, VisionViewer viewer, int tx, int ty)
@@ -48,7 +77,7 @@ public class GridVisionHeightTest
 	{
 		var (world, vision) = Setup(heightAware: false);
 		Raise(world, vision, 8, 12, 50f);
-		vision.SetOccluderTop(C(9, 12), 99f);
+		Top(world, vision, C(9, 12), 99f);
 		AssertThat(vision.Policy).IsEqual(VisionPolicy.Flat);
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue();
 	}
@@ -61,7 +90,7 @@ public class GridVisionHeightTest
 		{
 			world.SetElevation(C(8, y), 5f);
 		}
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsFalse();
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 7, 12)).IsTrue();
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 8, 12)).IsTrue(); // the ridge's own cell is seen
@@ -72,7 +101,7 @@ public class GridVisionHeightTest
 			world2.SetElevation(C(8, y), 5f);
 		}
 		world2.SetElevation(C(2, 12), 20f);
-		vision2.SyncBlockers(world2);
+		Sync(world2, vision2);
 		AssertThat(Sees(vision2, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue();
 	}
 
@@ -82,7 +111,7 @@ public class GridVisionHeightTest
 		var (world, vision) = Setup();
 		world.SetElevation(C(8, 12), 3f); // low rise between
 		world.SetElevation(C(14, 12), 6f); // target on a platform above the rise
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue();
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 12, 12)).IsFalse(); // ground-level cell behind the rise
 	}
@@ -98,7 +127,7 @@ public class GridVisionHeightTest
 				world.SetElevation(C(x, y), x * 0.5f);
 			}
 		}
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 20, 12)).IsTrue();
 		AssertThat(vision.IsVisible(0, C(20, 12))).IsTrue();
 	}
@@ -110,8 +139,8 @@ public class GridVisionHeightTest
 		// Blocked wall of top 2 between viewer (x=0) and target (x=8): the ray is at t=0.5 over the wall.
 		var (world, v2) = Setup();
 		world.SetBlocked(wall, true);
-		v2.SetOccluderTop(wall, 2f);
-		v2.SyncBlockers(world);
+		Top(world, v2, wall, 2f);
+		Sync(world, v2);
 		AssertThat(Sees(v2, Viewer(1, 0, 12, 1f), 8, 12)).IsFalse(); // ray 0.5 < 2
 		AssertThat(Sees(v2, Viewer(1, 0, 12, 4f), 8, 12)).IsTrue(); // ray exactly 2.0: inclusive, passes
 		AssertThat(Sees(v2, Viewer(1, 0, 12, 3.999f), 8, 12)).IsFalse(); // just under
@@ -123,7 +152,7 @@ public class GridVisionHeightTest
 	{
 		var (world, vision) = Setup(options: new HeightAwareOptions(DefaultBlockerHeight: 2f));
 		world.SetBlocked(C(4, 12), true);
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 		AssertThat(Sees(vision, Viewer(1, 0, 12, 0.5f), 8, 12)).IsFalse();
 		AssertThat(Sees(vision, Viewer(1, 0, 12, 10f), 8, 12)).IsTrue();
 	}
@@ -139,31 +168,33 @@ public class GridVisionHeightTest
 		// Two touching low occluders on a diagonal: no leak through the shared corner; one alone lets it pass.
 		world.SetBlocked(C(13, 12), true);
 		world.SetBlocked(C(12, 13), true);
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 		AssertThat(Sees(vision, Viewer(3, 12, 12, 0.5f), 13, 13)).IsFalse();
 		AssertThat(Sees(vision, Viewer(3, 12, 12, 0.5f), 14, 14)).IsFalse();
 		world.SetBlocked(C(12, 13), false);
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 		AssertThat(Sees(vision, Viewer(3, 12, 12, 0.5f), 13, 13)).IsTrue();
 	}
 
 	[TestCase]
 	public void StagedGeometryEditsApplyAtNextComputeAsOneBatch()
 	{
-		var (_, vision) = Setup();
+		var (world, vision) = Setup();
 		vision.UpdateTargets(new[] { new VisionTarget(Id(50), 12.5f, 12.5f) });
 		vision.UpdateViewers(new[] { Viewer(1, 4, 12, 1.6f) });
 		AssertThat(vision.Compute(1).EntityRevealed.Single().Entities).IsEqual(new[] { Id(50) });
-		vision.SetOccluderTop(C(8, 12), 6f);
-		AssertThat(vision.IsEntityVisible(0, Id(50))).IsTrue(); // not yet: staged
-		var batch = vision.Compute(2);
+		PublisherOf(world).StageOcclusion(C(8, 12), OcclusionState.Occluder, 6f);
+		vision.SetEnvironment(PublisherOf(world).Current);
+		AssertThat(vision.Compute(2).VisionChanged.Count).IsEqual(0); // staged, not committed: invisible to vision
+		Sync(world, vision); // the tick boundary commits
+		var batch = vision.Compute(3);
 		var change = batch.VisionChanged.Single();
 		AssertThat(change.Team).IsEqual((ushort)0);
 		AssertThat(change.HiddenCells).Contains(12 * 24 + 12);
 		AssertThat(change.RevealedCells.Length).IsEqual(0);
 		AssertThat(batch.EntityHidden.Single().Entities).IsEqual(new[] { Id(50) });
-		vision.SetOccluderTop(C(8, 12), float.NaN); // cleared: visible again, explored kept
-		var back = vision.Compute(3);
+		Top(world, vision, C(8, 12), float.NaN); // cleared: visible again, explored kept
+		var back = vision.Compute(4);
 		AssertThat(back.EntityRevealed.Single().Entities).IsEqual(new[] { Id(50) });
 		AssertThat(back.VisionChanged.Single().NewlyExploredCount).IsEqual(0);
 	}
@@ -197,6 +228,7 @@ public class GridVisionHeightTest
 		var again = new GridVisionBackend();
 		again.Configure(world, 2);
 		again.EnableHeightAware();
+		again.SetEnvironment(PublisherOf(world).Current);
 		again.UpdateViewers(new[]
 		{
 			Viewer(2, 2, 12, 1.6f, team: 1),
@@ -242,7 +274,7 @@ public class GridVisionHeightTest
 				world.SetElevation(C(x, y), 2f + 0.5f * x - y);
 			}
 		}
-		vision.SyncBlockers(world);
+		Sync(world, vision);
 		// Terrain along the segment (0,0)->(4,2) stays at height 2, the ray starts 1.6 above it.
 		AssertThat(Sees(vision, Viewer(1, 0, 0, 1.6f, 5f), 4, 2)).IsTrue();
 		AssertThat(vision.TraceRay(C(0, 0), 1.6f, C(4, 2)).FirstBlocker.HasValue).IsFalse();
@@ -251,8 +283,8 @@ public class GridVisionHeightTest
 	[TestCase]
 	public void FirstBlockerIgnoresOccluderTheCornerRuleLetsPass()
 	{
-		var (_, vision) = Setup();
-		vision.SetOccluderTop(C(1, 0), 5f);
+		var (world, vision) = Setup();
+		Top(world, vision, C(1, 0), 5f);
 		var trace = vision.TraceRay(C(0, 0), 1.6f, C(1, 1));
 		AssertThat(trace.Visible).IsTrue();
 		AssertThat(trace.Samples.Any(s => s.Occludes)).IsTrue();
@@ -265,5 +297,32 @@ public class GridVisionHeightTest
 		var (_, vision) = Setup();
 		AssertThat(vision.UpdateViewers(new[] { Viewer(1, 2, 12, float.NaN) })).IsEqual(0);
 		AssertThat(vision.TraceRay(C(2, 12), float.NaN, C(14, 12)).InBounds).IsFalse();
+	}
+
+	[TestCase]
+	public void WithoutAnEnvironmentSnapshotThePolicyStaysFlat()
+	{
+		var (_, vision) = Setup(heightAware: false);
+		vision.SetEnvironment(null);
+		vision.EnableHeightAware();
+		AssertThat(vision.Policy).IsEqual(VisionPolicy.Flat);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue();
+	}
+
+	[TestCase]
+	public void SnapshotWithAnotherLayoutIsRejected()
+	{
+		var (_, vision) = Setup();
+		var other = new EnvironmentGeometryPublisher(new NavigationWorld(10, 10, 1f, 8));
+		AssertThrown(() => vision.SetEnvironment(other.Current)).IsInstanceOf<ArgumentException>();
+	}
+
+	[TestCase]
+	public void UnknownAndOpenCellsOccludeAsTerrainOnly()
+	{
+		var (world, vision) = Setup();
+		PublisherOf(world).StageOcclusion(C(8, 12), OcclusionState.Open);
+		Sync(world, vision);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue();
 	}
 }
