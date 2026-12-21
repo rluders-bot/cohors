@@ -70,6 +70,7 @@ public readonly record struct ControlPointPresence(ControlPointId Point, EntityI
 /// <summary>
 /// The ownership authority (M9-03, #226). The control point never stores an authoritative owner: it reads
 /// it here and commits a change here, atomically. <see cref="NoOwner"/> is the neutral owner.
+/// <see cref="AnchorOwnership"/> is the implementation over the GDScript <c>OwnershipService</c>.
 /// </summary>
 public interface IControlPointOwnership
 {
