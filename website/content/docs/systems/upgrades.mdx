@@ -23,8 +23,10 @@ delivered only after a successful commit.
 
 ## Prerequisites and economy
 
-- The caller passes an `UpgradePrerequisiteSnapshot`. It is trusted: build it from `UnlockState.IsUnlocked` and
-  the requirement evaluator result.
+- A definition may name an `Unlock` (checked against the real `UnlockState` for the team: `Locked`) and a
+  `RequirementId` (checked through an `IRequirementGate` with the team's `RequirementContext`:
+  `PrerequisiteFailed`; a missing context, an unknown id or a failed predicate all fail closed). Both are read at the
+  tick boundary. Building the system with a gated definition but no matching source throws.
 - Cost goes through `IUpgradeEconomy`. `ResourceStockUpgradeEconomy` implements it over `ResourceStock`, one stock
   per team.
 
