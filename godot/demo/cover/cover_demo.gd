@@ -10,7 +10,11 @@ const WIDTH := 24
 const HEIGHT := 16
 const LIGHT_WALL := [Vector2i(8, 4), Vector2i(8, 5), Vector2i(8, 6)]
 const HEAVY_WALL := [Vector2i(8, 10), Vector2i(8, 11), Vector2i(8, 12)]
-const TAGGED := {Vector2i(14, 8): "forest", Vector2i(15, 8): "forest", Vector2i(14, 9): "rubble"}
+## Opaque tag ids; their meaning (forest, rubble) is this demo's own.
+const FOREST := 1
+const RUBBLE := 2
+const TAGGED := {Vector2i(14, 8): FOREST, Vector2i(15, 8): FOREST, Vector2i(14, 9): RUBBLE}
+const TAG_NAMES := {0: "-", FOREST: "forest", RUBBLE: "rubble"}
 const TARGETS := [Vector2(12.5, 5.5), Vector2(12.5, 11.5), Vector2(12.5, 8.5)]
 ## Game-owned mapping from cover class to an accuracy multiplier. Lives in the demo on purpose.
 const POLICY := {"none": 1.0, "light": 0.8, "heavy": 0.5, "full": 0.2}
@@ -32,6 +36,7 @@ func _ready() -> void:
 		_bridge.SetOccluder(cell, 2.0)
 	for cell in TAGGED:
 		_bridge.SetTerrainTag(cell, TAGGED[cell])
+	_bridge.Commit()
 	_build_view()
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
@@ -57,7 +62,7 @@ func _build_view() -> void:
 	for cell in HEAVY_WALL:
 		_marker(Vector2(cell) + Vector2(0.5, 0.5), Color(0.6, 0.3, 0.2), 2.0)
 	for cell in TAGGED:
-		_marker(Vector2(cell) + Vector2(0.5, 0.5), Color(0.2, 0.6, 0.2) if TAGGED[cell] == "forest" else Color(0.5, 0.5, 0.5), 0.1)
+		_marker(Vector2(cell) + Vector2(0.5, 0.5), Color(0.2, 0.6, 0.2) if TAGGED[cell] == FOREST else Color(0.5, 0.5, 0.5), 0.1)
 	_attacker_node = _marker(_attacker, Color(0.3, 0.8, 1.0), 1.0)
 	for position in TARGETS:
 		_target_nodes.append(_marker(position, Color(1.0, 0.3, 0.3), 1.0))
@@ -89,7 +94,7 @@ func _refresh() -> void:
 	var lines: Array[String] = ["Left click: move attacker. Policy is the demo's own."]
 	for position in TARGETS:
 		var r: Dictionary = _bridge.Query(_attacker, 1.0, position, 1.0, 0.3)
-		var tag: String = _bridge.GetTerrainFacts(position)["tag"]
+		var tag: String = TAG_NAMES.get(_bridge.GetTerrainFacts(position)["tag"], "?")
 		lines.append("target %s: %s exposure=%.2f cover=%s x%.1f tag=%s" % [
 			position, r["status"], r["exposure"], r["cover_class"], POLICY.get(r["cover_class"], 1.0), tag])
 	_label.text = "\n".join(lines)

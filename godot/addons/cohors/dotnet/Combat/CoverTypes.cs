@@ -1,5 +1,6 @@
 namespace RTSFramework.Combat;
 
+using RTSFramework.Environment;
 using RTSFramework.Movement;
 
 /// <summary>
@@ -30,24 +31,11 @@ public enum EnvironmentQueryStatus : byte
 }
 
 /// <summary>
-/// One cell of environment data as the combat queries read it. Occlusion is optional per cell:
-/// <see cref="HasOccluder"/> false means "no data", never "infinite wall" and never "open air by
-/// authority"; it contributes no cover. A zero <see cref="OccluderTopHeight"/> with
-/// <see cref="HasOccluder"/> true is a real, flat occluder, distinct from missing data.
-/// <see cref="TerrainTag"/> is an opaque id owned by the map; null is unknown.
-/// </summary>
-public readonly record struct EnvironmentCell(
-	bool InBounds,
-	float Elevation,
-	bool Blocked,
-	bool HasOccluder,
-	float OccluderTopHeight,
-	string? TerrainTag);
-
-/// <summary>
-/// Read-only environment data for the combat queries. <see cref="Revision"/> changes whenever any cell
-/// would read differently; a batch reads it once. Implementations are the world-data source (the
-/// shared geometry snapshot, or <see cref="CoverGeometry"/> over NavigationWorld).
+/// Read-only environment data for the combat queries, in the shared <see cref="EnvironmentCell"/> form.
+/// <see cref="Revision"/> changes whenever any cell would read differently; a batch reads it once. The
+/// shipped implementation is <see cref="SnapshotCoverGeometry"/> over the shared geometry snapshot.
+/// An occluder with unknown top height blocks rays at every height; <c>Unknown</c> occlusion and
+/// <c>Open</c> contribute no cover.
 /// 2D uses (x, y) ground coordinates; 3D uses (x, z) with height in a separate value.
 /// </summary>
 public interface ICoverGeometry
@@ -84,9 +72,10 @@ public readonly record struct TerrainFacts(
 	float Elevation,
 	/// <summary>Steepest-gradient angle in degrees from the neighbouring elevations, in [0,90).</summary>
 	float SlopeDegrees,
-	bool Blocked,
-	/// <summary>Opaque map-owned id; null when the map supplies none (unknown, never inferred from cost).</summary>
-	string? Tag);
+	/// <summary>True when the cell is a known occluder (authored or navigation-derived).</summary>
+	bool Occludes,
+	/// <summary>Opaque map-owned id from the snapshot; 0 when the map supplies none (never inferred from cost).</summary>
+	ushort Tag);
 
 /// <summary>
 /// The game-owned extension point: maps generic facts to the game's own modifier type (damage

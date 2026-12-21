@@ -229,12 +229,12 @@ Cohors answers "how exposed is this target from that attacker?" and "what is the
 facts, never as damage numbers. `CoverQuery.Evaluate` takes an attacker and a target (ground position,
 height, footprint radius) and returns an `Exposure` in [0,1] and a `CoverClass` (`None`, `Light`,
 `Heavy`, `Full`). It casts one ray from the attacker to the footprint centre and eight ring points, so
-cover depends on direction, heights, several blockers and the size of the target. Cells without
-occluder data never count as cover. `CoverQuery.GetTerrainFacts` returns elevation, slope, blocked
-state and the opaque terrain tag your map supplies (`null` when unknown); navigation cost is never
+cover depends on direction, heights, several blockers and the size of the target. Cells with
+unknown or open occlusion never count as cover. Data comes from the shared environment geometry snapshot (`SnapshotCoverGeometry`). `CoverQuery.GetTerrainFacts` returns elevation, slope, whether the cell
+occludes and the opaque terrain tag id your map supplies (0 when none); navigation cost is never
 read. Implement `ICombatFactsPolicy<TModifier>` to map the facts to your own modifiers. GDScript uses the
 same contract through `CoverBridge`. 2D passes (x, y) with heights 0; 3D passes (x, z) with y as height.
-Edits to blockers are visible to the next query, and each result carries the geometry revision.
+Edits to blockers are staged on the geometry publisher and visible after `Commit()`; each result carries the snapshot generation.
 See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md) for the full semantics.
 
 ## What this replaces

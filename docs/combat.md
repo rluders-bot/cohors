@@ -135,13 +135,13 @@ attacker-target pair, the geometry and the heights.
   `CoverClass` (`None`, `Light`, `Heavy`, `Full`), sample and blocked counts, the first blocking cell
   and the geometry `Revision` read.
 - `CoverQuery.GetTerrainFacts(geometry, ground)` / `GetTerrainFactsBatch`: elevation, slope (degrees,
-  from the four edge neighbours), blocked state and the opaque terrain tag (`null` = unknown).
+  from the four edge neighbours), `Occludes` (the cell is a known occluder) and the opaque `ushort` terrain tag (0 = none).
 - `ICombatFactsPolicy<TModifier>`: the game-owned extension point mapping `CoverResult` plus attacker
   and target `TerrainFacts` to the game's own modifier. Cohors ships no implementation.
-- `ICoverGeometry` is the read-only data source. `CoverGeometry` implements it over a `NavigationWorld`
-  (blocked, elevation, layout; navigation cost is never read) plus an overlay of occluder top heights
-  and terrain tags. The shared geometry snapshot (#223) is the intended long-term source and only has
-  to implement this interface.
+- `ICoverGeometry` is the read-only data source, in the shared `EnvironmentCell` form.
+  `SnapshotCoverGeometry` implements it over one committed `EnvironmentGeometrySnapshot` (M8-10,
+  `docs/environment-geometry.md`); `Revision` is the snapshot `Generation`. Cover keeps no occluder or tag
+  store of its own, and navigation cost is never read.
 
 ## Semantics
 
@@ -150,24 +150,27 @@ attacker-target pair, the geometry and the heights.
 - **Classes** (classification only): `None` all samples reach; `Light` some blocked, exposure >= 0.5;
   `Heavy` exposure < 0.5 but > 0; `Full` none reach.
 - **Heights:** the ray height is linear from the attacker height to the target height. A cell blocks when
-  it has occluder data and its top is strictly above the ray where it crosses the cell. The attacker's
+  it is an occluder and its top is strictly above the ray where it crosses the cell, or its top height is
+  unknown (a known occluder of unknown height, such as a navigation-blocked cell, blocks at every height). The attacker's
   cell and the target centre's cell are skipped.
 - **Multiple blockers / large targets / partial cover** follow from the samples: more blocked samples
   lower exposure; a narrow blocker partly covers a large target.
-- **Missing data:** a cell without occluder data never blocks (no inferred cover; a navigation-blocked
-  cell is not a wall). Top height 0 is a real flat occluder, distinct from missing. No terrain tag means
-  unknown; a tag is never inferred from navigation cost.
+- **Missing data:** a cell with `Unknown` or `Open` occlusion never blocks (no inferred cover). Top height 0
+  is a real flat occluder, distinct from an unknown height. Tag 0 means none; a tag is never inferred from
+  navigation cost.
 - **Directional:** swapping attacker and target, or moving the attacker around the target, can change the result.
 - **2D / 3D:** 2D passes (x, y) and heights 0; 3D passes (x, z) as the ground vector with y as height.
   Floor and boundary semantics are those of C-08. Out-of-bounds or non-finite input returns a status
   (`OutOfBounds`, `InvalidInput`), batches keep input order.
-- **Dynamic world:** queries read live; `Revision` grows with every effective world or overlay edit. A
-  moving blocker is a `SetOccluder`/`ClearOccluder` pair applied between ticks; no-op edits keep the
-  revision. With a committed snapshot source, a batch sees one snapshot generation.
+- **Dynamic world:** a query reads one pinned snapshot, so a batch sees one generation. A moving blocker is
+  staged on the `EnvironmentGeometryPublisher` (clear the old cell, set the new one) and published by
+  `Commit()` at the tick boundary; queries on an older adapter keep the older generation. A commit with no
+  change keeps the generation. Build a new `SnapshotCoverGeometry` from `Current` after each commit.
 - **Navigation separation:** movement cost stays in `NavigationWorld`/`NavigationProfile`; the combat
   queries do not read it.
 
 GDScript uses the same contract through `CoverBridge` (`Configure`, `SetElevation`, `SetOccluder`,
-`SetTerrainTag`, `Query`, `GetTerrainFacts`), which returns Dictionaries of the same fields.
+`ClearOccluder`, `SetTerrainTag`, `Commit`, `Query`, `GetTerrainFacts`), which owns a publisher; edits are
+staged until `Commit()`. It returns Dictionaries of the same fields (terrain tag as an int).
 Tests: `tests/csharp/CoverQueryTest.cs` (including two game policies over the same facts),
 `tests/gdscript/test_cover_bridge.gd`.

@@ -2,6 +2,7 @@ namespace RTSFramework.Tests;
 
 using GdUnit4;
 using RTSFramework.Combat;
+using RTSFramework.Environment;
 using RTSFramework.Movement;
 using RTSFramework.Navigation.Grid;
 using static GdUnit4.Assertions;
@@ -11,10 +12,16 @@ using static GdUnit4.Assertions;
 public class CoverQueryTest
 {
 	// 20x20 grid, 1 unit cells. Attacker west at (2.5, 5.5), target east at (8.5, 5.5).
-	private static (CoverGeometry geo, NavigationWorld world) Make()
+	/// <summary>Stages edits on the shared publisher; <see cref="Geo"/> commits and reads the new snapshot.</summary>
+	private sealed class Fixture
 	{
-		var world = new NavigationWorld(20, 20, 1f, 8);
-		return (new CoverGeometry(world), world);
+		public readonly NavigationWorld World = new(20, 20, 1f, 8);
+		public readonly EnvironmentGeometryPublisher Publisher;
+		public Fixture() { Publisher = new EnvironmentGeometryPublisher(World); }
+		public SnapshotCoverGeometry Geo => new(Publisher.Commit());
+		public void SetOccluder(int x, int y, float top) => Publisher.StageOcclusion(new CellCoord(x, y), OcclusionState.Occluder, top);
+		public void ClearOccluder(int x, int y) => Publisher.StageOcclusion(new CellCoord(x, y), OcclusionState.Unknown);
+		public void SetTag(int x, int y, ushort tag) => Publisher.StageTerrainTag(new CellCoord(x, y), tag);
 	}
 
 	private static CoverRequest West(float radius = 0f, float aH = 1f, float tH = 1f) =>
@@ -26,8 +33,7 @@ public class CoverQueryTest
 	[TestCase]
 	public void OpenGroundIsNoCover()
 	{
-		var (geo, _) = Make();
-		var r = CoverQuery.Evaluate(geo, West(0.4f));
+		var r = CoverQuery.Evaluate(new Fixture().Geo, West(0.4f));
 		AssertThat(r.Status).IsEqual(EnvironmentQueryStatus.Ok);
 		AssertThat(r.Class).IsEqual(CoverClass.None);
 		AssertThat(r.Exposure).IsEqual(1f);
@@ -37,9 +43,9 @@ public class CoverQueryTest
 	[TestCase]
 	public void HighWallInTheWayIsFullCoverAndReportsTheCell()
 	{
-		var (geo, _) = Make();
-		geo.SetOccluder(5, 5, 3f);
-		var r = CoverQuery.Evaluate(geo, West());
+		var f = new Fixture();
+		f.SetOccluder(5, 5, 3f);
+		var r = CoverQuery.Evaluate(f.Geo, West());
 		AssertThat(r.Class).IsEqual(CoverClass.Full);
 		AssertThat(r.Exposure).IsEqual(0f);
 		AssertThat(r.FirstBlockingCellX).IsEqual(5);
@@ -49,16 +55,14 @@ public class CoverQueryTest
 	[TestCase]
 	public void CoverIsDirectional()
 	{
-		var (geo, _) = Make();
-		geo.SetOccluder(5, 5, 3f);
-		// The wall sits between the pair either way, but a wall behind the attacker's back covers nobody.
-		geo.ClearOccluder(5, 5);
-		geo.SetOccluder(10, 5, 3f); // beyond the target, west->east
-		AssertThat(CoverQuery.Evaluate(geo, West()).Class).IsEqual(CoverClass.None);
+		var f = new Fixture();
+		f.SetOccluder(10, 5, 3f); // beyond the target, west->east
+		AssertThat(CoverQuery.Evaluate(f.Geo, West()).Class).IsEqual(CoverClass.None);
 		// From the east, the wall at x=10 is behind the attacker; still nothing between them.
-		AssertThat(CoverQuery.Evaluate(geo, East()).Class).IsEqual(CoverClass.None);
+		AssertThat(CoverQuery.Evaluate(f.Geo, East()).Class).IsEqual(CoverClass.None);
 		// A wall right next to the target on its attacker side covers it from there only.
-		geo.SetOccluder(7, 5, 3f);
+		f.SetOccluder(7, 5, 3f);
+		var geo = f.Geo;
 		AssertThat(CoverQuery.Evaluate(geo, West()).Class).IsEqual(CoverClass.Full);
 		// An attacker on the far side is covered by the other wall (x=10), not by the one at x=7.
 		var behind = new CoverRequest(new Vec2(12.5f, 5.5f), 1f, new Vec2(8.5f, 5.5f), 1f, 0f);
@@ -70,8 +74,9 @@ public class CoverQueryTest
 	[TestCase]
 	public void NarrowBlockerPartlyCoversALargeTarget()
 	{
-		var (geo, _) = Make();
-		geo.SetOccluder(5, 5, 3f);
+		var f = new Fixture();
+		f.SetOccluder(5, 5, 3f);
+		var geo = f.Geo;
 		var small = CoverQuery.Evaluate(geo, West(0f));
 		var large = CoverQuery.Evaluate(geo, West(1.2f));
 		AssertThat(small.Class).IsEqual(CoverClass.Full);
@@ -83,12 +88,12 @@ public class CoverQueryTest
 	[TestCase]
 	public void MoreBlockersCoverMore()
 	{
-		var (geo, _) = Make();
-		geo.SetOccluder(5, 5, 3f);
-		var one = CoverQuery.Evaluate(geo, West(1.2f));
-		geo.SetOccluder(5, 4, 3f);
-		geo.SetOccluder(5, 6, 3f);
-		var three = CoverQuery.Evaluate(geo, West(1.2f));
+		var f = new Fixture();
+		f.SetOccluder(5, 5, 3f);
+		var one = CoverQuery.Evaluate(f.Geo, West(1.2f));
+		f.SetOccluder(5, 4, 3f);
+		f.SetOccluder(5, 6, 3f);
+		var three = CoverQuery.Evaluate(f.Geo, West(1.2f));
 		AssertThat(three.BlockedSamples).IsGreater(one.BlockedSamples);
 		AssertThat(three.Exposure).IsLess(one.Exposure);
 	}
@@ -96,43 +101,58 @@ public class CoverQueryTest
 	[TestCase]
 	public void LowCoverOnlyBlocksFlatRays()
 	{
-		var (geo, _) = Make();
-		geo.SetOccluder(5, 5, 1.5f);
+		var f = new Fixture();
+		f.SetOccluder(5, 5, 1.5f);
+		var geo = f.Geo;
 		AssertThat(CoverQuery.Evaluate(geo, West(0f, 1f, 1f)).Class).IsEqual(CoverClass.Full);
-		// Shooting from a 3 m vantage down to a 1 m target clears the 1.5 m wall near the attacker.
+		// Shooting from a 6 m vantage down to a 1 m target clears the 1.5 m wall near the attacker.
 		AssertThat(CoverQuery.Evaluate(geo, West(0f, 6f, 1f)).Class).IsEqual(CoverClass.None);
 	}
 
 	[TestCase]
-	public void MissingOccluderDataIsNotCoverAndZeroHeightIsDistinct()
+	public void MissingDataIsNotCoverAndZeroHeightAndUnknownHeightAreDistinct()
 	{
-		var (geo, world) = Make();
-		world.SetBlocked(new CellCoord(5, 5), true); // blocked for navigation, no occluder data
-		AssertThat(CoverQuery.Evaluate(geo, West()).Class).IsEqual(CoverClass.None);
-		geo.SetOccluder(5, 5, 0f);
-		AssertThat(geo.GetCell(5, 5).HasOccluder).IsTrue();
-		AssertThat(CoverQuery.Evaluate(geo, West()).Class).IsEqual(CoverClass.None); // flat occluder at ray height 1
+		var f = new Fixture();
+		// No data at all, and an authored Open cell, contribute no cover.
+		AssertThat(CoverQuery.Evaluate(f.Geo, West()).Class).IsEqual(CoverClass.None);
+		f.Publisher.StageOcclusion(new CellCoord(5, 5), OcclusionState.Open);
+		AssertThat(CoverQuery.Evaluate(f.Geo, West()).Class).IsEqual(CoverClass.None);
+		// Zero-height occluder: real, but below the ray at height 1.
+		f.SetOccluder(5, 5, 0f);
+		var flat = f.Geo;
+		AssertThat(flat.GetCell(5, 5).HasTopHeight).IsTrue();
+		AssertThat(CoverQuery.Evaluate(flat, West()).Class).IsEqual(CoverClass.None);
+		// A navigation-blocked cell is a known occluder of unknown height: it blocks at every height.
+		f.ClearOccluder(5, 5);
+		f.World.SetBlocked(new CellCoord(5, 5), true);
+		var blocked = f.Geo;
+		AssertThat(blocked.GetCell(5, 5).Source).IsEqual(OcclusionSource.NavigationBlocked);
+		AssertThat(CoverQuery.Evaluate(blocked, West()).Class).IsEqual(CoverClass.Full);
+		AssertThat(CoverQuery.Evaluate(blocked, West(0f, 50f, 1f)).Class).IsEqual(CoverClass.Full); // unknown height blocks even a steep ray
 	}
 
 	[TestCase]
-	public void MovingBlockerIsSeenAfterTheEditAndRevisionChanges()
+	public void MovingBlockerIsSeenOnlyAfterCommitAndPinnedSnapshotsStayStable()
 	{
-		var (geo, _) = Make();
-		var before = CoverQuery.Evaluate(geo, West());
-		geo.SetOccluder(5, 5, 3f);
-		var after = CoverQuery.Evaluate(geo, West());
-		AssertThat(after.Revision).IsGreater(before.Revision);
-		AssertThat(after.Class).IsEqual(CoverClass.Full);
-		geo.SetOccluder(5, 5, 3f); // no-op does not bump the revision
-		AssertThat(CoverQuery.Evaluate(geo, West()).Revision).IsEqual(after.Revision);
-		geo.ClearOccluder(5, 5);
-		AssertThat(CoverQuery.Evaluate(geo, West()).Class).IsEqual(CoverClass.None);
+		var f = new Fixture();
+		var before = f.Geo;
+		var beforeResult = CoverQuery.Evaluate(before, West());
+		f.SetOccluder(5, 5, 3f);
+		AssertThat(CoverQuery.Evaluate(before, West()).Class).IsEqual(CoverClass.None); // still the pinned generation
+		var after = f.Geo;
+		var afterResult = CoverQuery.Evaluate(after, West());
+		AssertThat(afterResult.Revision).IsGreater(beforeResult.Revision);
+		AssertThat(afterResult.Class).IsEqual(CoverClass.Full);
+		f.SetOccluder(5, 5, 3f); // an unchanged edit publishes nothing, so the revision stays
+		AssertThat(CoverQuery.Evaluate(f.Geo, West()).Revision).IsEqual(afterResult.Revision);
+		f.ClearOccluder(5, 5);
+		AssertThat(CoverQuery.Evaluate(f.Geo, West()).Class).IsEqual(CoverClass.None);
 	}
 
 	[TestCase]
 	public void InvalidAndOutOfBoundsAreStructuredStatuses()
 	{
-		var (geo, _) = Make();
+		var geo = new Fixture().Geo;
 		var nan = new CoverRequest(new Vec2(float.NaN, 1f), 0f, new Vec2(3f, 3f), 0f, 0f);
 		AssertThat(CoverQuery.Evaluate(geo, nan).Status).IsEqual(EnvironmentQueryStatus.InvalidInput);
 		var neg = new CoverRequest(new Vec2(1f, 1f), 0f, new Vec2(3f, 3f), 0f, -1f);
@@ -145,8 +165,9 @@ public class CoverQueryTest
 	[TestCase]
 	public void BatchPreservesOrderAndIsDeterministic()
 	{
-		var (geo, _) = Make();
-		geo.SetOccluder(5, 5, 3f);
+		var f = new Fixture();
+		f.SetOccluder(5, 5, 3f);
+		var geo = f.Geo;
 		var reqs = new[] { West(), East(), West(1.2f) };
 		var a = new CoverResult[3];
 		var b = new CoverResult[3];
@@ -160,12 +181,12 @@ public class CoverQueryTest
 	public void ThreeDHeightsGiveTheSameResultAsTheFlat2DFixtureShiftedUp()
 	{
 		// 2D: heights 0, wall top 1. 3D: the same wall on ground at y=10, heights 10 (XZ is the ground vector).
-		var (flat, _) = Make();
+		var flat = new Fixture();
 		flat.SetOccluder(5, 5, 1f);
-		var (raised, _) = Make();
+		var raised = new Fixture();
 		raised.SetOccluder(5, 5, 11f);
-		var a = CoverQuery.Evaluate(flat, West(0.4f, 0f, 0f));
-		var b = CoverQuery.Evaluate(raised, West(0.4f, 10f, 10f));
+		var a = CoverQuery.Evaluate(flat.Geo, West(0.4f, 0f, 0f));
+		var b = CoverQuery.Evaluate(raised.Geo, West(0.4f, 10f, 10f));
 		AssertThat(b.Class).IsEqual(a.Class);
 		AssertThat(b.Exposure).IsEqual(a.Exposure);
 	}
@@ -173,19 +194,21 @@ public class CoverQueryTest
 	[TestCase]
 	public void TerrainFactsAreGenericAndIndependentOfNavigationCost()
 	{
-		var (geo, world) = Make();
-		world.SetElevation(new CellCoord(4, 4), 2f);
-		world.SetElevation(new CellCoord(5, 4), 2f);
-		world.SetCost(new CellCoord(4, 4), 400);
-		geo.SetTerrainTag(4, 4, "marsh");
+		const ushort marsh = 7;
+		var f = new Fixture();
+		f.World.SetElevation(new CellCoord(4, 4), 2f);
+		f.World.SetElevation(new CellCoord(5, 4), 2f);
+		f.World.SetCost(new CellCoord(4, 4), 400);
+		f.SetTag(4, 4, marsh);
+		var geo = f.Geo;
 		var tagged = CoverQuery.GetTerrainFacts(geo, new Vec2(4.5f, 4.5f));
-		AssertThat(tagged.Tag).IsEqual("marsh");
+		AssertThat(tagged.Tag).IsEqual(marsh);
 		AssertThat(tagged.Elevation).IsEqual(2f);
 		AssertThat(tagged.SlopeDegrees).IsGreater(0f);
 		// Cost alone never produces a tag.
-		world.SetCost(new CellCoord(10, 10), 400);
-		var untagged = CoverQuery.GetTerrainFacts(geo, new Vec2(10.5f, 10.5f));
-		AssertThat(untagged.Tag).IsNull();
+		f.World.SetCost(new CellCoord(10, 10), 400);
+		var untagged = CoverQuery.GetTerrainFacts(f.Geo, new Vec2(10.5f, 10.5f));
+		AssertThat(untagged.Tag).IsEqual((ushort)0);
 		AssertThat(untagged.SlopeDegrees).IsEqual(0f);
 	}
 
@@ -197,21 +220,26 @@ public class CoverQueryTest
 
 	private sealed class HighGroundGame : ICombatFactsPolicy<string>
 	{
+		public const ushort Forest = 3;
 		public string Evaluate(in CoverResult cover, in TerrainFacts attacker, in TerrainFacts target) =>
-			attacker.Elevation > target.Elevation ? "high-ground" : (target.Tag == "forest" ? "concealed" : "plain");
+			attacker.Elevation > target.Elevation ? "high-ground" : (target.Tag == Forest ? "concealed" : "plain");
 	}
 
 	[TestCase]
 	public void GamePoliciesMapTheSameFactsToTheirOwnModifiers()
 	{
-		var (geo, world) = Make();
-		geo.SetOccluder(5, 5, 3f);
-		world.SetElevation(new CellCoord(2, 5), 3f);
-		geo.SetTerrainTag(8, 5, "forest");
+		var f = new Fixture();
+		f.SetOccluder(5, 5, 3f);
+		f.World.SetElevation(new CellCoord(2, 5), 3f);
+		f.SetTag(8, 5, HighGroundGame.Forest);
+		var geo = f.Geo;
 		var cover = CoverQuery.Evaluate(geo, West());
 		var a = CoverQuery.GetTerrainFacts(geo, new Vec2(2.5f, 5.5f));
 		var t = CoverQuery.GetTerrainFacts(geo, new Vec2(8.5f, 5.5f));
 		AssertThat(new CautiousGame().Evaluate(cover, a, t)).IsEqual(0.1f);
 		AssertThat(new HighGroundGame().Evaluate(cover, a, t)).IsEqual("high-ground");
+		// Same geometry, flat ground: the game's other branch sees the forest tag.
+		var flat = CoverQuery.GetTerrainFacts(geo, new Vec2(3.5f, 9.5f));
+		AssertThat(new HighGroundGame().Evaluate(cover, flat, t)).IsEqual("concealed");
 	}
 }

@@ -1,6 +1,7 @@
 namespace RTSFramework.Combat;
 
 using System;
+using RTSFramework.Environment;
 using RTSFramework.Movement;
 
 /// <summary>
@@ -10,9 +11,10 @@ using RTSFramework.Movement;
 /// Cover: <see cref="SampleCount"/> sample points on the target footprint (centre first, then a ring of
 /// <see cref="RingSamples"/> points at the footprint radius, starting along +X and going counter-clockwise;
 /// radius 0 gives the centre only). Each sample gets one ray from the attacker. The ray's height rises
-/// linearly from the attacker height to the target height. A cell blocks a ray when it has occluder
-/// data and its top height is strictly above the ray's height where the ray crosses it; cells without
-/// occluder data never block (missing data is not cover). The attacker's cell and the target centre's
+/// linearly from the attacker height to the target height. A cell blocks a ray when it is an occluder
+/// and its top height is strictly above the ray's height where the ray crosses it, or its top height is
+/// unknown (a known occluder of unknown height blocks at every height); cells that are Open or have
+/// Unknown occlusion never block (missing data is not cover). The attacker's cell and the target centre's
 /// cell are skipped. Exposure = unblocked / total samples, so several blockers simply block more
 /// samples, a large target is only partly covered by a narrow blocker, and swapping attacker and target
 /// can give a different answer. The geometry's <c>Revision</c> is read once per query.
@@ -73,16 +75,16 @@ public static class CoverQuery
 	public static TerrainFacts GetTerrainFacts(ICoverGeometry geometry, Vec2 ground)
 	{
 		var revision = geometry.Revision;
-		if (!IsFinite(ground)) return new TerrainFacts(EnvironmentQueryStatus.InvalidInput, revision, 0f, 0f, false, null);
+		if (!IsFinite(ground)) return new TerrainFacts(EnvironmentQueryStatus.InvalidInput, revision, 0f, 0f, false, 0);
 		var (x, y) = geometry.WorldToCell(ground);
 		var cell = geometry.GetCell(x, y);
-		if (!cell.InBounds) return new TerrainFacts(EnvironmentQueryStatus.OutOfBounds, revision, 0f, 0f, false, null);
+		if (!cell.InBounds) return new TerrainFacts(EnvironmentQueryStatus.OutOfBounds, revision, 0f, 0f, false, 0);
 
 		var size = geometry.CellSize;
-		var dx = (Elevation(geometry, x + 1, y, cell.Elevation) - Elevation(geometry, x - 1, y, cell.Elevation)) / (2f * size);
-		var dy = (Elevation(geometry, x, y + 1, cell.Elevation) - Elevation(geometry, x, y - 1, cell.Elevation)) / (2f * size);
+		var dx = (Elevation(geometry, x + 1, y, cell.GroundElevation) - Elevation(geometry, x - 1, y, cell.GroundElevation)) / (2f * size);
+		var dy = (Elevation(geometry, x, y + 1, cell.GroundElevation) - Elevation(geometry, x, y - 1, cell.GroundElevation)) / (2f * size);
 		var slope = MathF.Atan(MathF.Sqrt(dx * dx + dy * dy)) * (180f / MathF.PI);
-		return new TerrainFacts(EnvironmentQueryStatus.Ok, revision, cell.Elevation, slope, cell.Blocked, cell.TerrainTag);
+		return new TerrainFacts(EnvironmentQueryStatus.Ok, revision, cell.GroundElevation, slope, cell.IsOccluder, cell.TerrainTag);
 	}
 
 	public static void GetTerrainFactsBatch(ICoverGeometry geometry, ReadOnlySpan<Vec2> positions, Span<TerrainFacts> results)
@@ -94,7 +96,7 @@ public static class CoverQuery
 	private static float Elevation(ICoverGeometry g, int x, int y, float fallback)
 	{
 		var c = g.GetCell(x, y);
-		return c.InBounds ? c.Elevation : fallback;
+		return c.InBounds ? c.GroundElevation : fallback;
 	}
 
 	private static Vec2 SamplePoint(Vec2 centre, float radius, int index)
@@ -124,9 +126,9 @@ public static class CoverQuery
 			lastY = cell.Y;
 			if (cell == attackerCell || cell == targetCell) continue;
 			var data = g.GetCell(cell.X, cell.Y);
-			if (!data.HasOccluder) continue;
+			if (!data.IsOccluder) continue;
 			var rayHeight = r.AttackerHeight + (r.TargetHeight - r.AttackerHeight) * t;
-			if (data.OccluderTopHeight <= rayHeight) continue;
+			if (data.HasTopHeight && data.OccluderTopHeight <= rayHeight) continue;
 			cx = cell.X;
 			cy = cell.Y;
 			return true;
