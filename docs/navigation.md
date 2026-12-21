@@ -453,3 +453,8 @@ backend's `Implementation`).
 overlay"). Left click sets the flow goal and the path end, and right click toggles a wall cell.
 
 Tests: `tests/gdscript/test_navigation_overlays.gd`.
+
+
+## Combat terrain facts (M8-09)
+
+Combat reads elevation and layout through the shared geometry snapshot (`SnapshotCoverGeometry`), never `Cost`. Terrain tags and occluder heights for cover live in the snapshot's companion data, separate from navigation cost; see [combat.md](combat.md#cover-and-terrain-queries-m8-09).
