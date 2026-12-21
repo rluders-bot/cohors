@@ -152,8 +152,8 @@ through attributes when you supply an attribute set. Details: the internal `docs
 
 `HarvestWorkflow` (`addons/cohors/dotnet/Gameplay/HarvestWorkflow.cs`, M8-03) is the reusable gather-and-deliver
 loop of one collector. It only orchestrates: amounts stay in `ResourceEconomy` (nodes) and `ResourceStock`
-(stockpiles and wallets), and movement stays behind `IHarvestHost`. A task wrapper calls `Step()` once per
-simulation tick and maps `Result` to the task's terminal state.
+(stockpiles and wallets), and movement stays behind `IHarvestHost`. `HarvestTaskHandler` (below) calls `Step()`
+once per simulation tick and maps `Result` to the task's terminal state.
 
 - **Policies.** `IHarvestPolicy` is where a game decides node preference, the resource type taken from a node, capacity, collection amount,
   interaction range, which drop-offs are valid (`StockOf` returns null for an invalid one), and whether to repeat.
@@ -181,9 +181,55 @@ if (!flow.Step())
 The collector's load is a finite-capacity cargo `ResourceStock` filled through `ResourceEconomy.ExtractInto`, with the
 collector and the source `Revision` read when the gather decision starts: if a policy callback changes the source
 before the extraction, nothing moves that tick and the collector decides again on the next one.
-The workflow does not depend on the task scheduler (#214, not yet merged); it exposes `Step`/`Result` so a task
-can wrap it once that lands. `HarvestWorkflowTest` covers the loop with two collectors and several nodes through
-public APIs only; it has no 2D/3D code, so both dimensions share it.
+`HarvestWorkflowTest` covers the loop with two collectors and several nodes through public APIs only; it has
+no 2D/3D code, so both dimensions share it.
+
+### As a task
+
+`HarvestTaskHandler` (`HarvestTaskHandler.cs`) runs the workflow on the [task scheduler](#tasks): register it for a
+kind, add collectors as owners, and submit one task per collector. The payload is the packed node ID to start
+with, or -1 to let `SelectNode` choose; after a delivery the policy picks the next node.
+
+```csharp
+var harvest = new HarvestTaskHandler(economy, host, policy, e => Log(e)); // e: HarvestEvent
+scheduler.RegisterHandler(HarvestTaskHandler.DefaultKind, harvest);   // "harvest"
+scheduler.AddOwner(collectorId);
+scheduler.Submit(new TaskRequest("harvest", Payload: nodeId.ToGodot(), RequiredOwner: collectorId));
+```
+
+- **Outcomes.** `Completed` completes the task (`completed`); the others fail it with `no_node_available`,
+  `node_unreachable`, `no_drop_off_available` or `collector_lost`.
+- **The load belongs to the collector.** The handler keeps one workflow per collector. Cancelling or failing a task
+  keeps the load; the collector's next harvest task delivers it first. Reassigning (cancel, then submit a task on
+  another node) keeps it too. An interrupted task resumes in its phase and asks movement again.
+  `Forget(collector, out type)` hands the load to the game when the collector is destroyed: nothing is refunded
+  implicitly.
+- **Eligibility.** A collector is eligible when the policy's `Capacity` is above zero, so non-collectors with
+  capacity 0 never take harvest tasks.
+
+### From GDScript
+
+`HarvestModel` is a `TaskSchedulerModel` handler object over an `EconomyModule`. The host (`is_alive`, `move_to`,
+`in_range`) and the policy (`select_node`, `resource_type`, `capacity`, `collect_amount`, `interaction_range`,
+`select_drop_off`, `drop_off_stock`, `should_continue`) are GDScript objects; a drop-off resolves to an
+`EconomyModule` stock handle (-1 when it is not valid for that type).
+
+```gdscript
+var harvest := HarvestModel.new()
+harvest.configure(economy, host, policy)            # economy: EconomyModule
+harvest.harvest_event.connect(func(kind, collector, node, drop_off, type, amount, result): print(kind, " ", amount))
+var tasks := TaskSchedulerModel.new()
+tasks.register_handler("harvest", harvest)
+tasks.add_owner(collector)
+tasks.submit("harvest", node, 0, node, collector, false)  # node = -1 lets the policy choose
+tasks.step(tick, 1.0 / 30.0)                        # from the simulation tick
+```
+
+`get_carried`, `get_carried_type`, `get_phase`, `get_node`, `get_deliveries` and `forget` read or hand over a
+collector's load. The host and policy are called per active task per tick, so keep large crowds on C# implementations.
+The **Harvesting** demo (`demo/harvesting/`, 2D and 3D) runs three collectors with different policies over
+two gold mines, a wood grove, a town stock and a wood-only shed; `1` cancels or restarts a collector and `2`
+reassigns one.
 
 ## Status effects
 
@@ -231,8 +277,9 @@ The framework defines no factions, generals or balance values. Details: the inte
 |---|---|---|
 | Economy | collectors drain a node, a building queues and completes items | M6-07 |
 | Combat | two squads in formation, melee and projectiles, damage, one ability | M6-08 |
+| Harvesting | three collectors as harvest tasks over several nodes and two drop-offs; cancel and reassign | M8-03 |
 
-Both use a debug overlay, not game UI, and run headless smoke tests in 2D and 3D.
+All use a debug overlay, not game UI, and run headless smoke tests in 2D and 3D.
 
 ## Cover and terrain queries
 

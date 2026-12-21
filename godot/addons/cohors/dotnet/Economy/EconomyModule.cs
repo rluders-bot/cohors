@@ -88,5 +88,11 @@ public partial class EconomyModule : RefCounted
 		return result;
 	}
 
+	/// <summary>The economy behind this module, for other C# faces (the harvest facade) that share it.</summary>
+	internal ResourceEconomy Economy => _economy;
+
+	/// <summary>The stock behind a handle, or null.</summary>
+	internal ResourceStock? StockAt(int handle) => Stock(handle);
+
 	private ResourceStock? Stock(int handle) => handle >= 0 && handle < _stocks.Count ? _stocks[handle] : null;
 }
