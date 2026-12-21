@@ -108,7 +108,7 @@ public readonly record struct ControlPointTransferRejected(ControlPointId Point,
 /// <item>Nobody present: progress decays by the policy's decay rate.</item>
 /// </list>
 /// Points evaluate in ascending id order and teams are sorted, so results never depend on the order or
-/// hashing of the input. Events are buffered, only for real transitions, for the host to drain.
+/// hashing of the input. Events are buffered for the host to drain: state, capture and neutralization events only on real transitions, and one rejection diagnostic per refusal streak.
 /// </summary>
 public sealed class ControlPoints
 {
@@ -125,6 +125,9 @@ public sealed class ControlPoints
 		public bool Locked;
 		public bool Disabled;
 		public bool Contested;
+		public int LastOwner = IControlPointOwnership.NoOwner;
+		public bool RejectPending;
+		public bool TransferAttempted;
 	}
 
 	private readonly SortedDictionary<int, Point> _points = new();
@@ -161,6 +164,7 @@ public sealed class ControlPoints
 			return false;
 		}
 		var point = new Point { Id = id, Policy = policy, Position = position, Anchor = anchor };
+		Reconcile(point);
 		point.State = Resting(point);
 		_points.Add(id.Value, point);
 		return true;
@@ -192,8 +196,16 @@ public sealed class ControlPoints
 
 	public int Progress(ControlPointId id) => _points.TryGetValue(id.Value, out var p) ? p.Progress : 0;
 
-	/// <summary>The team whose progress <see cref="Progress"/> measures on a neutral point, or the owner on an owned one.</summary>
-	public int Capturer(ControlPointId id) => _points.TryGetValue(id.Value, out var p) ? p.Capturer : IControlPointOwnership.NoOwner;
+	/// <summary>The team whose progress <see cref="Progress"/> measures on a neutral point, or the authority's owner on an owned one.</summary>
+	public int Capturer(ControlPointId id)
+	{
+		if (!_points.TryGetValue(id.Value, out var p))
+		{
+			return IControlPointOwnership.NoOwner;
+		}
+		var owner = _ownership.OwnerOf(id);
+		return owner != IControlPointOwnership.NoOwner ? owner : p.Capturer;
+	}
 
 	public int Owner(ControlPointId id) => _points.ContainsKey(id.Value) ? _ownership.OwnerOf(id) : IControlPointOwnership.NoOwner;
 
@@ -228,12 +240,26 @@ public sealed class ControlPoints
 	/// </summary>
 	public void Evaluate(long tick, IReadOnlyList<ControlPointPresence> presence)
 	{
+		// An entity reported under two teams in one point is ambiguous and ignored (order-independent).
+		var ambiguous = new HashSet<(int Point, ulong Entity)>();
+		var firstTeam = new Dictionary<(int Point, ulong Entity), int>();
+		for (var i = 0; i < presence.Count; i++)
+		{
+			var sample = presence[i];
+			var key = (sample.Point.Value, sample.Entity.Packed);
+			if (!firstTeam.TryAdd(key, sample.Team) && firstTeam[key] != sample.Team)
+			{
+				ambiguous.Add(key);
+			}
+		}
+
 		// point -> team -> distinct live entities. Sorted containers make the result order-independent.
 		var seen = new Dictionary<int, SortedDictionary<int, HashSet<ulong>>>();
 		for (var i = 0; i < presence.Count; i++)
 		{
 			var sample = presence[i];
-			if (!_points.ContainsKey(sample.Point.Value) || !sample.Entity.IsValid || !_isValidTeam(sample.Team) || !_isAlive(sample.Entity))
+			if (!_points.ContainsKey(sample.Point.Value) || !sample.Entity.IsValid || !_isValidTeam(sample.Team) || !_isAlive(sample.Entity)
+				|| ambiguous.Contains((sample.Point.Value, sample.Entity.Packed)))
 			{
 				continue;
 			}
@@ -252,6 +278,7 @@ public sealed class ControlPoints
 
 		foreach (var point in _points.Values)
 		{
+			Reconcile(point);
 			if (point.Disabled)
 			{
 				continue;
@@ -268,8 +295,30 @@ public sealed class ControlPoints
 			return false;
 		}
 		set(point);
+		if (point.Locked || point.Disabled)
+		{
+			point.Contested = false; // a stale contest must not come back on unlock
+		}
+		Reconcile(point);
 		Transition(point, point.Disabled ? ControlPointState.Disabled : point.Locked ? ControlPointState.Locked : point.Contested ? ControlPointState.Contested : Resting(point), tick);
 		return true;
+	}
+
+	/// <summary>
+	/// Brings progress in line with an owner the authority changed outside this module (or one that
+	/// already existed at registration): an owned point rests at the threshold, a neutral one at zero.
+	/// </summary>
+	private void Reconcile(Point point)
+	{
+		var owner = _ownership.OwnerOf(point.Id);
+		if (owner == point.LastOwner)
+		{
+			return;
+		}
+		point.LastOwner = owner;
+		point.Capturer = owner;
+		point.Progress = owner == IControlPointOwnership.NoOwner ? 0 : point.Policy.CaptureThreshold;
+		point.Revision++;
 	}
 
 	private ControlPointState Resting(Point point) =>
@@ -295,6 +344,7 @@ public sealed class ControlPoints
 			}
 		}
 
+		point.TransferAttempted = false;
 		var contested = present.Count > 1;
 		point.Contested = contested;
 		if (!contested)
@@ -307,6 +357,10 @@ public sealed class ControlPoints
 			{
 				Decay(point);
 			}
+		}
+		if (!point.TransferAttempted)
+		{
+			point.RejectPending = false;
 		}
 		Transition(point, contested ? ControlPointState.Contested : Resting(point), tick);
 	}
@@ -361,7 +415,7 @@ public sealed class ControlPoints
 		}
 		if (owner != IControlPointOwnership.NoOwner)
 		{
-			SetProgress(point, Math.Min(point.Policy.CaptureThreshold, point.Progress + decay));
+			SetProgress(point, (int)Math.Min((long)point.Policy.CaptureThreshold, (long)point.Progress + decay));
 		}
 		else
 		{
@@ -376,11 +430,19 @@ public sealed class ControlPoints
 	/// <summary>Commits a transfer; on a refusal progress stays at its extreme and the transfer retries next tick.</summary>
 	private void Transfer(Point point, long tick, int newOwner, int previous, int actor)
 	{
+		point.TransferAttempted = true;
 		if (!_ownership.TryTransfer(point.Id, newOwner, tick, out var reason))
 		{
-			_rejected.Add(new ControlPointTransferRejected(point.Id, newOwner, reason, tick));
+			// One diagnostic per refusal streak; the retry itself continues every tick.
+			if (!point.RejectPending)
+			{
+				point.RejectPending = true;
+				_rejected.Add(new ControlPointTransferRejected(point.Id, newOwner, reason, tick));
+			}
 			return;
 		}
+		point.RejectPending = false;
+		point.LastOwner = newOwner;
 		if (newOwner == IControlPointOwnership.NoOwner)
 		{
 			point.Capturer = actor;
@@ -449,6 +511,29 @@ public static class SpatialPresenceAdapter
 			return presence;
 		}
 		var result = index.QueryBatch(xs.ToArray(), ys.ToArray(), radii.ToArray(), ReadOnlySpan<long>.Empty);
+		var needed = 0;
+		for (var i = 0; i < ids.Count; i++)
+		{
+			if (result.Truncated(i))
+			{
+				needed = Math.Max(needed, result.Totals[i]);
+			}
+		}
+		if (needed > 0)
+		{
+			// A capped query drops the farthest units and could hide a contesting team: re-query with a
+			// cap that fits every row, then restore the host's cap.
+			var cap = index.MaxResults;
+			try
+			{
+				index.MaxResults = needed;
+				result = index.QueryBatch(xs.ToArray(), ys.ToArray(), radii.ToArray(), ReadOnlySpan<long>.Empty);
+			}
+			finally
+			{
+				index.MaxResults = cap;
+			}
+		}
 		for (var i = 0; i < ids.Count; i++)
 		{
 			foreach (var packed in result.For(i))

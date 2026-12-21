@@ -241,7 +241,7 @@ public class ControlPointsTest
 		owners.Map[P.Value] = 3; // changed by another system (e.g. an engineer capture)
 		AssertThat(points.Owner(P)).IsEqual(3);
 		points.Evaluate(1, At(P, 3, 1));
-		AssertThat(points.Progress(P)).IsEqual(5);
+		AssertThat(points.Progress(P)).IsEqual(10);
 		AssertThat(points.CapturedEvents.Count).IsEqual(0);
 	}
 
@@ -306,5 +306,101 @@ public class ControlPointsTest
 		AssertThat(presence.All(p => p.Team == 1 && p.Point == P)).IsTrue();
 		points.Evaluate(1, presence);
 		AssertThat(points.Progress(P)).IsEqual(5);
+	}
+
+	[TestCase]
+	public void PreOwnedPointRestsAtThresholdAndNeedsTwoEnemyTicks()
+	{
+		var owners = new Owners();
+		owners.Map[P.Value] = 3;
+		var points = new ControlPoints(owners);
+		points.Add(P, Basic);
+		AssertThat(points.Progress(P)).IsEqual(10);
+		AssertThat(points.Capturer(P)).IsEqual(3);
+		points.Evaluate(1, At(P, 1, 1));
+		AssertThat(owners.OwnerOf(P)).IsEqual(3);
+		points.Evaluate(2, At(P, 1, 1));
+		AssertThat(owners.OwnerOf(P)).IsEqual(IControlPointOwnership.NoOwner);
+	}
+
+	[TestCase]
+	public void OwnerResetOutsideTheModuleNeedsTheFullCaptureTime()
+	{
+		var (points, owners) = Make();
+		points.Evaluate(1, At(P, 1, 1));
+		points.Evaluate(2, At(P, 1, 1));
+		AssertThat(owners.OwnerOf(P)).IsEqual(1);
+		owners.Map[P.Value] = IControlPointOwnership.NoOwner; // reset by another system
+		points.Evaluate(3, At(P, 1, 1));
+		AssertThat(owners.OwnerOf(P)).IsEqual(IControlPointOwnership.NoOwner);
+		AssertThat(points.Progress(P)).IsEqual(5);
+		points.Evaluate(4, At(P, 1, 1));
+		AssertThat(owners.OwnerOf(P)).IsEqual(1);
+	}
+
+	[TestCase]
+	public void RefusedTransferReportsOncePerStreak()
+	{
+		var (points, owners) = Make();
+		owners.Reject = true;
+		for (var t = 1; t <= 6; t++)
+		{
+			points.Evaluate(t, At(P, 1, 1));
+		}
+		AssertThat(points.RejectedEvents.Count).IsEqual(1);
+	}
+
+	[TestCase]
+	public void UnlockDoesNotRestoreStaleContest()
+	{
+		var (points, _) = Make();
+		points.Evaluate(1, At(P, 1, 1).Concat(At(P, 2, 2)).ToList());
+		points.SetLocked(P, true, 2);
+		points.SetLocked(P, false, 3);
+		points.ClearEvents();
+		points.Evaluate(4, At(P, 1, 1));
+		AssertThat(points.StateEvents.Any(e => e.From == ControlPointState.Contested)).IsFalse();
+	}
+
+	[TestCase]
+	public void EntityUnderTwoTeamsIsIgnoredNotDoubleCounted()
+	{
+		var (points, _) = Make();
+		var snapshot = At(P, 1, 1).Concat(At(P, 2, 1)).Concat(At(P, 1, 2)).ToList();
+		points.Evaluate(1, snapshot);
+		AssertThat(points.Progress(P)).IsEqual(5);
+		AssertThat(points.Capturer(P)).IsEqual(1);
+	}
+
+	[TestCase]
+	public void HugeDecayRateDoesNotOverflow()
+	{
+		var (points, owners) = Make(new ControlPointPolicy(10, 10, 5, DecayRate: int.MaxValue));
+		points.Evaluate(1, At(P, 1, 1));
+		AssertThat(owners.OwnerOf(P)).IsEqual(1);
+		points.Evaluate(2, new List<ControlPointPresence>());
+		AssertThat(points.Progress(P)).IsEqual(10);
+	}
+
+	[TestCase]
+	public void CrowdedPointStillSeesTheContestingTeam()
+	{
+		var owners = new Owners();
+		var teams = new Dictionary<long, int>();
+		var points = new ControlPoints(owners);
+		points.Add(P, new ControlPointPolicy(10, 5, 5, Radius: 10f), new PlanePointF(0, 0));
+		var index = new SpatialHash(8f) { MaxResults = 4 };
+		for (uint i = 1; i <= 5; i++)
+		{
+			teams[E(i).ToGodot()] = 1;
+			index.Insert(E(i).ToGodot(), 1, 0);
+		}
+		teams[E(9).ToGodot()] = 2;
+		index.Insert(E(9).ToGodot(), 9, 0);
+		var presence = SpatialPresenceAdapter.Gather(points, index, id => teams[id]);
+		AssertThat(index.MaxResults).IsEqual(4);
+		points.Evaluate(1, presence);
+		AssertThat(points.Progress(P)).IsEqual(0);
+		AssertThat(points.TryGetState(P, out var state) && state == ControlPointState.Contested).IsTrue();
 	}
 }

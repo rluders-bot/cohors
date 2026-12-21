@@ -184,8 +184,13 @@ public APIs only; it has no 2D/3D code, so both dimensions share it.
 - Several teams present pause progress (no reversal, so no tie-break). One team captures or, against an
   owner, neutralizes first and then captures.
 - Ownership is never stored on the point: it is read from and committed to the ownership authority
-  (M9-03) through `IControlPointOwnership`. Events fire only on real transitions; score, income and
+  (M9-03) through `IControlPointOwnership`; an owner changed elsewhere resets progress to its resting value.
+  State, capture and neutralization events fire only on real transitions. A refused transfer reports one
+  `ControlPointTransferRejected` per refusal streak while the retry continues each tick. Score, income and
   victory stay with consumers.
+- `Locked` (freeze progress and ownership, e.g. a scripted phase or a capture-immune window) and `Disabled`
+  (skip evaluation, e.g. an inactive map objective) are host switches, not derived states.
+- The spatial adapter widens a capped index query so a crowded point never hides a contesting team.
 
 ## Feature demos
 
