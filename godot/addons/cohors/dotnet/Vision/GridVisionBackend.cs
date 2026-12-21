@@ -1,9 +1,49 @@
 using System;
 using System.Collections.Generic;
 using RTSFramework.Core;
+using RTSFramework.Environment;
 using RTSFramework.Navigation.Grid;
 
 namespace RTSFramework.Vision;
+
+/// <summary>Occlusion policy of <see cref="GridVisionBackend"/> (M8-07).</summary>
+public enum VisionPolicy
+{
+	/// <summary>The C-15 default: elevation is ignored, only blocked cells occlude (integer Bresenham).</summary>
+	Flat,
+	/// <summary>Opt-in 2.5D: one ground elevation and one optional occluder top per cell, sampled along the sight line.</summary>
+	HeightAware2_5D,
+}
+
+/// <summary>
+/// Settings of the height-aware policy, in world units. <see cref="DefaultBlockerHeight"/> is how far above its
+/// ground a blocked cell with no explicit occluder top occludes (finite, so missing data is never an infinite wall);
+/// <see cref="CellSampleHeight"/> is the height above ground at which a plain cell is looked at.
+/// </summary>
+public sealed record HeightAwareOptions(float DefaultBlockerHeight = 2f, float CellSampleHeight = 0f);
+
+/// <summary>One cell a debug trace sampled: ray height at the cell, the cell's occluder top, and whether it occluded.</summary>
+public readonly record struct VisionRaySample(CellCoord Cell, double T, double RayHeight, double OccluderTop, bool Occludes, bool Blocks = false);
+
+/// <summary>Result of <see cref="GridVisionBackend.TraceRay"/>; <c>InBounds</c> is false when an endpoint is outside the grid, the eye height is not finite or the height-aware policy is not active.</summary>
+public sealed record VisionRayTrace(bool InBounds, bool Visible, double EyeHeight, double TargetHeight, IReadOnlyList<VisionRaySample> Samples)
+{
+	/// <summary>The first sampled cell (in walk order) whose occlusion actually blocked the ray, or null. A cell that occludes but was ignored by the corner rule is not a blocker.</summary>
+	public VisionRaySample? FirstBlocker
+	{
+		get
+		{
+			foreach (var s in Samples)
+			{
+				if (s.Blocks)
+				{
+					return s;
+				}
+			}
+			return null;
+		}
+	}
+}
 
 /// <summary>
 /// The C# interim <see cref="IVisionBackend"/> (M5-01): per-viewer Bresenham line of sight over a
@@ -12,6 +52,9 @@ namespace RTSFramework.Vision;
 /// </summary>
 public sealed class GridVisionBackend : IVisionBackend
 {
+	/// <summary>Slack in world units: a ray within this of an occluder top (or a straight ramp) is not occluded.</summary>
+	public const double HeightEpsilon = 1e-6;
+
 	private const byte Visible = 1;
 	private const byte Explored = 2;
 
@@ -25,6 +68,13 @@ public sealed class GridVisionBackend : IVisionBackend
 	private float _originY;
 	private int _teamCount;
 	private byte[] _blockers = Array.Empty<byte>();
+	private float[] _ground = Array.Empty<float>();
+	private float[] _tops = Array.Empty<float>();
+	private byte[] _occluders = Array.Empty<byte>();
+	private bool _heightAware;
+	private EnvironmentGeometrySnapshot? _environment;
+	private EnvironmentGeometrySnapshot? _pinned;
+	private HeightAwareOptions _options = new();
 	private long[] _seenChunkRevisions = Array.Empty<long>();
 	private byte[][] _state = Array.Empty<byte[]>();
 	private byte[][] _next = Array.Empty<byte[]>();
@@ -52,6 +102,12 @@ public sealed class GridVisionBackend : IVisionBackend
 		_originY = world.OriginY;
 		_teamCount = teamCount;
 		_blockers = new byte[_width * _height];
+		_ground = new float[_width * _height];
+		_tops = new float[_width * _height];
+		Array.Fill(_tops, float.NaN);
+		_occluders = new byte[_width * _height];
+		_environment = null;
+		_pinned = null;
 		_seenChunkRevisions = new long[world.ChunksX * world.ChunksY];
 		Array.Fill(_seenChunkRevisions, -1L);
 		_state = new byte[teamCount][];
@@ -68,6 +124,120 @@ public sealed class GridVisionBackend : IVisionBackend
 		_configured = true;
 		_dirty = true;
 		SyncBlockers(world);
+	}
+
+	/// <summary>
+	/// The active occlusion policy: <see cref="VisionPolicy.HeightAware2_5D"/> once <see cref="EnableHeightAware"/>
+	/// was called and an environment snapshot is set, else <see cref="VisionPolicy.Flat"/> (the default).
+	/// </summary>
+	public VisionPolicy Policy => HeightActive ? VisionPolicy.HeightAware2_5D : VisionPolicy.Flat;
+
+	private bool HeightActive => _heightAware && _environment != null;
+
+	/// <summary>
+	/// Opts in to the <see cref="VisionPolicy.HeightAware2_5D"/> policy. Ground elevation, occluder bit and
+	/// occluder top all come from the shared <see cref="EnvironmentGeometrySnapshot"/> given to
+	/// <see cref="SetEnvironment"/>; without one the policy stays Flat. Visibility is recomputed on the next
+	/// <see cref="Compute"/>.
+	/// </summary>
+	public void EnableHeightAware(HeightAwareOptions? options = null)
+	{
+		RequireConfigured();
+		var o = options ?? new HeightAwareOptions();
+		if (!float.IsFinite(o.DefaultBlockerHeight) || o.DefaultBlockerHeight < 0f || !float.IsFinite(o.CellSampleHeight))
+		{
+			throw new ArgumentOutOfRangeException(nameof(options), "heights must be finite and the default blocker height non-negative");
+		}
+		_options = o;
+		_heightAware = true;
+		_dirty = true;
+	}
+
+	/// <summary>Back to the default <see cref="VisionPolicy.Flat"/> policy.</summary>
+	public void DisableHeightAware()
+	{
+		RequireConfigured();
+		_heightAware = false;
+		_dirty = true;
+	}
+
+	/// <summary>
+	/// Sets the committed environment geometry the height-aware policy reads (M8-10), or null to clear it. The
+	/// snapshot must have this grid's size and cell layout. It is pinned at the start of each <see cref="Compute"/>
+	/// (and <see cref="TraceRay"/>): hand over the latest committed snapshot before computing; a newer one replaces
+	/// the old at the next compute, all at once. Nothing is copied into a second geometry store beyond the
+	/// per-compute flat arrays the kernel reads.
+	/// </summary>
+	public void SetEnvironment(EnvironmentGeometrySnapshot? snapshot)
+	{
+		RequireConfigured();
+		if (snapshot != null && !LayoutMatches(snapshot))
+		{
+			throw new ArgumentException("the environment snapshot's size or cell layout differs from the configured grid", nameof(snapshot));
+		}
+		if (!ReferenceEquals(snapshot, _environment))
+		{
+			_environment = snapshot;
+			_dirty |= _heightAware;
+		}
+	}
+
+	private bool LayoutMatches(EnvironmentGeometrySnapshot snapshot)
+	{
+		if (snapshot.WidthCells != _width || snapshot.HeightCells != _height)
+		{
+			return false;
+		}
+		var first = snapshot.CellToWorld(new CellCoord(0, 0));
+		return Math.Abs(first.X - (_originX + _cellSize * 0.5f)) < 1e-3f * _cellSize
+			&& Math.Abs(first.Y - (_originY + _cellSize * 0.5f)) < 1e-3f * _cellSize
+			&& Math.Abs(snapshot.CellToWorld(new CellCoord(1, 0)).X - first.X - _cellSize) < 1e-3f * _cellSize;
+	}
+
+	/// <summary>
+	/// Pins <see cref="SetEnvironment"/>'s snapshot for this batch: when it is a different generation than the one
+	/// the flat arrays were read from, they are rebuilt from it in one pass and visibility is invalidated.
+	/// </summary>
+	private void PinEnvironment()
+	{
+		if (!HeightActive || ReferenceEquals(_pinned, _environment))
+		{
+			return;
+		}
+		var snapshot = _environment!;
+		_pinned = snapshot;
+		var i = 0;
+		for (var y = 0; y < _height; y++)
+		{
+			for (var x = 0; x < _width; x++, i++)
+			{
+				var cell = snapshot.GetCell(new CellCoord(x, y));
+				_ground[i] = cell.GroundElevation;
+				_occluders[i] = cell.IsOccluder ? (byte)1 : (byte)0;
+				_tops[i] = cell.HasTopHeight ? cell.OccluderTopHeight : float.NaN;
+			}
+		}
+		_dirty = true;
+	}
+
+	/// <summary>
+	/// Explains one height-aware sight line between two cells for debug overlays: every sampled cell with the
+	/// ray height, the cell's occluder top and whether it occluded. Uses the same kernel as <see cref="Compute"/>.
+	/// <paramref name="targetCell"/> is judged as a cell target (its sample height per the options).
+	/// </summary>
+	public VisionRayTrace TraceRay(CellCoord viewerCell, float eyeHeight, CellCoord targetCell)
+	{
+		RequireConfigured();
+		PinEnvironment();
+		var samples = new List<VisionRaySample>();
+		if (!HeightActive || !float.IsFinite(eyeHeight) || !InBounds(viewerCell.X, viewerCell.Y) || !InBounds(targetCell.X, targetCell.Y))
+		{
+			return new VisionRayTrace(false, false, 0, 0, samples);
+		}
+		var eye = _ground[viewerCell.Y * _width + viewerCell.X] + (double)eyeHeight;
+		var visible = HeightLineOfSight(viewerCell.X, viewerCell.Y, eye, targetCell.X, targetCell.Y, samples);
+		var tgt = TargetHeight(targetCell.X, targetCell.Y);
+		return new VisionRayTrace(true, visible, eye, tgt, samples);
 	}
 
 	public void SyncBlockers(NavigationWorld world)
@@ -95,7 +265,8 @@ public sealed class GridVisionBackend : IVisionBackend
 				{
 					for (var x = cx * chunkSize; x < x1; x++)
 					{
-						var blocked = world.GetCell(new CellCoord(x, y)).Blocked ? (byte)1 : (byte)0;
+						var cell = world.GetCell(new CellCoord(x, y));
+						var blocked = cell.Blocked ? (byte)1 : (byte)0;
 						if (_blockers[y * _width + x] != blocked)
 						{
 							_blockers[y * _width + x] = blocked;
@@ -115,7 +286,7 @@ public sealed class GridVisionBackend : IVisionBackend
 		{
 			if (!v.Id.IsValid || v.Team >= _teamCount || !float.IsFinite(v.X) || !float.IsFinite(v.Y)
 				|| !float.IsFinite(v.Radius) || v.Radius < 0f || !float.IsFinite(v.FacingX) || !float.IsFinite(v.FacingY)
-				|| !float.IsFinite(v.ConeAngle))
+				|| !float.IsFinite(v.ConeAngle) || !float.IsFinite(v.EyeHeight))
 			{
 				continue;
 			}
@@ -169,6 +340,7 @@ public sealed class GridVisionBackend : IVisionBackend
 		var visionChanged = new List<VisionChanged>();
 		var revealed = new List<EntityRevealed>();
 		var hidden = new List<EntityHidden>();
+		PinEnvironment();
 		if (_dirty)
 		{
 			_dirty = false;
@@ -239,6 +411,7 @@ public sealed class GridVisionBackend : IVisionBackend
 			fy = viewer.FacingY / length;
 			cosHalf = Math.Cos(viewer.ConeAngle / 2.0);
 		}
+		var eye = HeightActive ? _ground[vy * _width + vx] + (double)viewer.EyeHeight : 0d;
 		grid[vy * _width + vx] = Visible;
 		var x0 = Math.Max(0, vx - reach);
 		var x1 = Math.Min(_width - 1, vx + reach);
@@ -257,7 +430,7 @@ public sealed class GridVisionBackend : IVisionBackend
 				{
 					continue;
 				}
-				if (HasLineOfSight(vx, vy, x, y))
+				if (HeightActive ? HeightLineOfSight(vx, vy, eye, x, y, null) : HasLineOfSight(vx, vy, x, y))
 				{
 					grid[y * _width + x] = Visible;
 				}
@@ -302,6 +475,145 @@ public sealed class GridVisionBackend : IVisionBackend
 				return false;
 			}
 		}
+	}
+
+	// --- Height-aware policy (M8-07) -------------------------------------------------------------
+
+	/// <summary>A cell's own occluder top (explicit, or ground + DefaultBlockerHeight when blocked), else its ground.</summary>
+	private double ExplicitTop(int i)
+	{
+		double ground = _ground[i];
+		var explicitTop = _tops[i];
+		if (!float.IsNaN(explicitTop))
+		{
+			return Math.Max(ground, explicitTop);
+		}
+		return _occluders[i] != 0 ? ground + _options.DefaultBlockerHeight : ground;
+	}
+
+	/// <summary>Absolute world-Y a cell target is seen at: its occluder top when that is above the ground (walls are seen by their top), else ground + sample height.</summary>
+	private double TargetHeight(int x, int y)
+	{
+		var i = y * _width + x;
+		var top = ExplicitTop(i);
+		return top > _ground[i] ? top : _ground[i] + (double)_options.CellSampleHeight;
+	}
+
+	/// <summary>
+	/// The height cell <paramref name="i"/> occludes up to when the ray crosses it at plane point (<paramref name="px"/>,
+	/// <paramref name="py"/>) (cell-centre units): the terrain there (bilinear between the four nearest cell-centre
+	/// elevations, so a planar ramp is reproduced exactly wherever the ray crosses it), raised to the cell's explicit
+	/// occluder top, or for a blocked cell without one to its ground + DefaultBlockerHeight (never infinite).
+	/// </summary>
+	private double OccluderTop(int i, double px, double py)
+	{
+		var terrain = TerrainAt(px, py);
+		var explicitTop = _tops[i];
+		if (!float.IsNaN(explicitTop))
+		{
+			return Math.Max(terrain, explicitTop);
+		}
+		return _occluders[i] != 0 ? Math.Max(terrain, _ground[i] + (double)_options.DefaultBlockerHeight) : terrain;
+	}
+
+	/// <summary>Terrain height at a plane point: bilinear over cell-centre elevations (clamped to the grid).</summary>
+	private double TerrainAt(double px, double py)
+	{
+		var fx = Math.Floor(px);
+		var fy = Math.Floor(py);
+		var tx = px - fx;
+		var ty = py - fy;
+		int x0 = Math.Clamp((int)fx, 0, _width - 1), x1 = Math.Clamp((int)fx + 1, 0, _width - 1);
+		int y0 = Math.Clamp((int)fy, 0, _height - 1), y1 = Math.Clamp((int)fy + 1, 0, _height - 1);
+		double g00 = _ground[y0 * _width + x0], g10 = _ground[y0 * _width + x1];
+		double g01 = _ground[y1 * _width + x0], g11 = _ground[y1 * _width + x1];
+		return (g00 * (1 - tx) + g10 * tx) * (1 - ty) + (g01 * (1 - tx) + g11 * tx) * ty;
+	}
+
+	/// <summary>
+	/// Deterministic 2.5D line of sight from the viewer cell centre at absolute height <paramref name="eye"/> to the
+	/// target cell centre. A supercover walk (exact integer comparisons) visits every cell the centre-to-centre
+	/// segment crosses; the ray height is linear along the segment and sampled at the projection of each cell
+	/// centre onto it, where the cell's terrain is evaluated too. A cell occludes when the ray is below its top by
+	/// more than <see cref="HeightEpsilon"/>. The target cell is never tested (a wall can be seen). A segment passing
+	/// exactly through a cell corner is blocked only when both cells beside the corner occlude (the same no-leak
+	/// rule as the Flat corner rule); a cell ignored by that rule is not reported as a blocker.
+	/// </summary>
+	private bool HeightLineOfSight(int x0, int y0, double eye, int x1, int y1, List<VisionRaySample>? trace)
+	{
+		if (x0 == x1 && y0 == y1)
+		{
+			return true;
+		}
+		var targetHeight = TargetHeight(x1, y1);
+		int dxs = x1 - x0, dys = y1 - y0;
+		int dx = Math.Abs(dxs), dy = Math.Abs(dys);
+		int sx = dxs < 0 ? -1 : 1, sy = dys < 0 ? -1 : 1;
+		var lengthSq = (double)dxs * dxs + (double)dys * dys;
+		var blocked = false;
+
+		bool Occludes(int cx, int cy, out int sample)
+		{
+			var t = Math.Clamp(((double)(cx - x0) * dxs + (double)(cy - y0) * dys) / lengthSq, 0d, 1d);
+			var rayHeight = eye + (targetHeight - eye) * t;
+			var top = OccluderTop(cy * _width + cx, x0 + t * dxs, y0 + t * dys);
+			var occludes = rayHeight < top - HeightEpsilon;
+			sample = -1;
+			if (trace != null)
+			{
+				sample = trace.Count;
+				trace.Add(new VisionRaySample(new CellCoord(cx, cy), t, rayHeight, top, occludes));
+			}
+			return occludes;
+		}
+
+		void Block(int sample)
+		{
+			blocked = true;
+			if (sample >= 0)
+			{
+				trace![sample] = trace[sample] with { Blocks = true };
+			}
+		}
+
+		int x = x0, y = y0, ix = 1, iy = 1;
+		while (x != x1 || y != y1)
+		{
+			// Next vertical edge at t = (2*ix - 1) / (2*dx), next horizontal edge at (2*iy - 1) / (2*dy).
+			var cmp = ix > dx ? 1L : iy > dy ? -1L : (long)(2 * ix - 1) * dy - (long)(2 * iy - 1) * dx;
+			if (cmp < 0)
+			{
+				x += sx;
+				ix++;
+			}
+			else if (cmp > 0)
+			{
+				y += sy;
+				iy++;
+			}
+			else
+			{
+				// Exactly through a corner of the next diagonal cell.
+				if (Occludes(x + sx, y, out var sa) & Occludes(x, y + sy, out var sb))
+				{
+					Block(sa);
+					Block(sb);
+				}
+				x += sx;
+				y += sy;
+				ix++;
+				iy++;
+			}
+			if ((x != x1 || y != y1) && Occludes(x, y, out var sc))
+			{
+				Block(sc);
+			}
+			if (blocked && trace == null)
+			{
+				return false;
+			}
+		}
+		return !blocked;
 	}
 
 	/// <summary>Commits <c>_next[team]</c> into the team's state and lists the cells that changed.</summary>

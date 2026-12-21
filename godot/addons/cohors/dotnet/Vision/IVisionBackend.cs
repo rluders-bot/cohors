@@ -10,6 +10,8 @@ namespace RTSFramework.Vision;
 /// <see cref="Radius"/> is the sight radius in world units. The facing cone is optional: with a
 /// <see cref="ConeAngle"/> of 0 (or 2π and above) the viewer sees all around, otherwise it sees only
 /// cells whose direction is within ConeAngle / 2 of (<see cref="FacingX"/>, <see cref="FacingY"/>).
+/// <see cref="EyeHeight"/> is the eye's offset in world units above the ground elevation of the viewer's cell;
+/// only the opt-in height-aware policy of <see cref="GridVisionBackend"/> reads it.
 /// </summary>
 public readonly record struct VisionViewer(
 	EntityId Id,
@@ -19,7 +21,8 @@ public readonly record struct VisionViewer(
 	float Radius,
 	float FacingX = 0f,
 	float FacingY = 0f,
-	float ConeAngle = 0f);
+	float ConeAngle = 0f,
+	float EyeHeight = 0f);
 
 /// <summary>An entity whose visibility is tracked: it is revealed to a team when its cell is visible to it.</summary>
 public readonly record struct VisionTarget(EntityId Id, float X, float Y);
@@ -61,7 +64,9 @@ public sealed record VisionBatch(
 ///   must not be blockers. A blocker cell itself can be seen, so walls are visible, not what is behind them.
 /// - Cone: a cell is inside when dot(d, facing) ≥ |d| · cos(ConeAngle / 2) (inclusive, with a 1e-9 tolerance), d being the cell
 ///   offset from the viewer cell; a zero facing vector disables the cone.
-/// - Height: the grid is 2D in both modes. Elevation never affects visibility; only blockers occlude.
+/// - Height: by default (policy <c>Flat</c>) the grid is 2D in both modes: elevation never affects visibility;
+///   only blockers occlude. <see cref="GridVisionBackend"/> offers an opt-in <c>HeightAware2_5D</c> policy
+///   (M8-07, docs/vision.md "Height-aware line of sight"); the native backend stays Flat.
 /// - Visibility is not shared between teams.
 /// </summary>
 public interface IVisionBackend
