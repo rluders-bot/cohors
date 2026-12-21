@@ -100,8 +100,15 @@ Pure GDScript over the C-07 contract: no new backend type and no change to any b
   choosing the cheapest chain of connectors (path length plus connector costs, never revisiting a
   domain). Ties break on connector ids; ids are ordered by text, so the result does not depend on
   insertion order.
-- `get_revision()` combines every bound backend's revision with the connector set; cross-domain routes
-  are cached against it and recomputed when any part changes (`get_route_cache_stats()`).
+- Refusals are structured: `bind_backend`, `add_connector`, `validate_domain` and `validate_query` return a
+  `DomainNavigation.Reason` (`OK`, `UNKNOWN_DOMAIN`, `UNBOUND`, `INVALID_BACKEND`, `DIMENSION_MISMATCH`,
+  `INVALID_CONNECTOR`, `DUPLICATE_CONNECTOR`); a query that cannot run answers empty packed arrays typed
+  from its `from`, never `null`. `validate_query` also checks profile dimension against the domain backend.
+- `get_revision()` combines every bound backend's revision with the connector set; editing an added
+  connector bumps it (its id cannot change). Cross-domain routes are cached against it, the cache is
+  cleared when it changes and capped at `MAX_CACHED_ROUTES` (`get_route_cache_stats()`).
+- The route search prunes branches costlier than the best route, sorts connector ids once, and asks each
+  backend for all candidate legs of a step in one `find_paths` call.
 
 Tests: `tests/gdscript/test_movement_domains.gd` (ground/water/air with a shore and a landing pad):
 isolation, explicit transitions, one-way connectors, batching, determinism, revision invalidation.

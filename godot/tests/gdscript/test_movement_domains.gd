@@ -33,11 +33,11 @@ func _world() -> DomainNavigation:
 	assert_bool(registry.register(MovementDomain.make(WATER, SpatialDimension.DIM_3D))).is_true()
 	assert_bool(registry.register(MovementDomain.make(AIR, SpatialDimension.DIM_3D))).is_true()
 	var nav := DomainNavigation.new(registry)
-	assert_bool(nav.bind_backend(MovementDomain.GROUND, _backend(MovementDomain.GROUND, [LAKE]))).is_true()
-	assert_bool(nav.bind_backend(WATER, _backend(WATER, [Rect2(-100, -100, 110, 200), Rect2(20, -100, 100, 200)]))).is_true()
-	assert_bool(nav.bind_backend(AIR, _backend(AIR, []))).is_true()
-	assert_bool(nav.add_connector(DomainConnector.make(&"shore_west", &"shore", MovementDomain.GROUND, Vector3(9, 0, 0), WATER, Vector3(11, 0, 0)))).is_true()
-	assert_bool(nav.add_connector(DomainConnector.make(&"pad", &"landing", MovementDomain.GROUND, Vector3(0, 0, 5), AIR, Vector3(0, 8, 5), 2.0))).is_true()
+	assert_int(nav.bind_backend(MovementDomain.GROUND, _backend(MovementDomain.GROUND, [LAKE]))).is_equal(DomainNavigation.Reason.OK)
+	assert_int(nav.bind_backend(WATER, _backend(WATER, [Rect2(-100, -100, 110, 200), Rect2(20, -100, 100, 200)]))).is_equal(DomainNavigation.Reason.OK)
+	assert_int(nav.bind_backend(AIR, _backend(AIR, []))).is_equal(DomainNavigation.Reason.OK)
+	assert_int(nav.add_connector(DomainConnector.make(&"shore_west", &"shore", MovementDomain.GROUND, Vector3(9, 0, 0), WATER, Vector3(11, 0, 0)))).is_equal(DomainNavigation.Reason.OK)
+	assert_int(nav.add_connector(DomainConnector.make(&"pad", &"landing", MovementDomain.GROUND, Vector3(0, 0, 5), AIR, Vector3(0, 8, 5), 2.0))).is_equal(DomainNavigation.Reason.OK)
 	return nav
 
 
@@ -62,7 +62,7 @@ func test_registry_starts_with_ground_and_rejects_duplicates_and_invalid_domains
 func test_ground_only_setup_answers_exactly_what_the_backend_answers() -> void:
 	var ground := _backend(MovementDomain.GROUND, [LAKE])
 	var nav := DomainNavigation.new()
-	assert_bool(nav.bind_backend(MovementDomain.GROUND, ground)).is_true()
+	assert_int(nav.bind_backend(MovementDomain.GROUND, ground)).is_equal(DomainNavigation.Reason.OK)
 	var profile := _profile(MovementDomain.GROUND)
 	var queries := [[Vector3.ZERO, Vector3(5, 0, 0)], [Vector3.ZERO, Vector3(30, 0, 0)], [Vector3(0, 0, 3), Vector3(8, 0, 3)]]
 	assert_array(nav.find_paths(profile, queries)).is_equal(ground.find_paths(queries))
@@ -87,26 +87,43 @@ func test_ground_unit_cannot_route_through_water() -> void:
 
 func test_unregistered_or_unbound_domains_answer_empty_and_say_why() -> void:
 	var nav := _world()
-	assert_str(nav.validate_domain(&"lava")).contains("not registered")
+	assert_int(nav.validate_domain(&"lava")).is_equal(DomainNavigation.Reason.UNKNOWN_DOMAIN)
 	nav.registry.register(MovementDomain.make(&"lava"))
-	assert_str(nav.validate_domain(&"lava")).contains("no navigation backend")
-	assert_str(nav.validate_domain(WATER)).is_empty()
+	assert_int(nav.validate_domain(&"lava")).is_equal(DomainNavigation.Reason.UNBOUND)
+	assert_int(nav.validate_domain(WATER)).is_equal(DomainNavigation.Reason.OK)
+	assert_int(nav.validate_query(_profile(&"lava"), Vector3.ZERO)).is_equal(DomainNavigation.Reason.UNBOUND)
 	assert_array(nav.find_path(_profile(&"lava"), Vector3.ZERO, Vector3.ONE)).is_empty()
-	assert_array(nav.find_paths(_profile(&"lava"), [[Vector3.ZERO, Vector3.ONE]])).has_size(1)
+	# find_paths never returns null: one empty packed array per query, typed from its `from`.
+	var results := nav.find_paths(_profile(&"lava"), [[Vector3.ZERO, Vector3.ONE], [Vector2.ZERO, Vector2.ONE]])
+	assert_int(results.size()).is_equal(2)
+	assert_bool(results[0] is PackedVector3Array and results[0].is_empty()).is_true()
+	assert_bool(results[1] is PackedVector2Array and results[1].is_empty()).is_true()
 	assert_array(nav.find_route(&"lava", Vector3.ZERO, MovementDomain.GROUND, Vector3.ONE)).is_empty()
 
 
-func test_binding_rejects_bad_backends_and_connectors() -> void:
+func test_a_profile_of_the_wrong_dimension_is_refused_with_a_reason() -> void:
 	var nav := _world()
-	assert_bool(nav.bind_backend(&"nope", _backend(&"nope", []))).is_false()
-	assert_bool(nav.bind_backend(WATER, auto_free(Node.new()))).is_false()
-	var flat := MovementDomain.make(&"deck", SpatialDimension.DIM_2D)
-	nav.registry.register(flat)
-	assert_bool(nav.bind_backend(&"deck", _backend(&"deck", []))).is_false()
-	assert_bool(nav.add_connector(DomainConnector.make(&"pad", &"landing", MovementDomain.GROUND, Vector3.ZERO, AIR, Vector3.ONE))).is_false()
-	assert_bool(nav.add_connector(DomainConnector.make(&"x", &"portal", MovementDomain.GROUND, Vector3.ZERO, &"lava", Vector3.ONE))).is_false()
-	assert_bool(nav.add_connector(DomainConnector.make(&"y", &"portal", MovementDomain.GROUND, Vector3.ZERO, WATER, Vector2.ONE))).is_false()
-	assert_bool(nav.add_connector(DomainConnector.make(&"z", &"portal", WATER, Vector3.ZERO, WATER, Vector3.ONE))).is_false()
+	var flat := _profile(MovementDomain.GROUND)
+	flat.dimension = SpatialDimension.DIM_2D
+	assert_int(nav.validate_query(flat, Vector3.ZERO)).is_equal(DomainNavigation.Reason.DIMENSION_MISMATCH)
+	assert_int(nav.validate_query(_profile(MovementDomain.GROUND), Vector2.ZERO)).is_equal(DomainNavigation.Reason.DIMENSION_MISMATCH)
+	assert_int(nav.validate_query(_profile(MovementDomain.GROUND), Vector3.ZERO)).is_equal(DomainNavigation.Reason.OK)
+	var results := nav.find_paths(flat, [[Vector3.ZERO, Vector3(5, 0, 0)]])
+	assert_bool(results[0] is PackedVector3Array and results[0].is_empty()).is_true()
+	assert_str(DomainNavigation.describe(DomainNavigation.Reason.DIMENSION_MISMATCH)).is_not_empty()
+
+
+func test_binding_rejects_bad_backends_and_connectors_with_a_reason() -> void:
+	var nav := _world()
+	assert_int(nav.bind_backend(&"nope", _backend(&"nope", []))).is_equal(DomainNavigation.Reason.UNKNOWN_DOMAIN)
+	assert_int(nav.bind_backend(WATER, auto_free(Node.new()))).is_equal(DomainNavigation.Reason.INVALID_BACKEND)
+	nav.registry.register(MovementDomain.make(&"deck", SpatialDimension.DIM_2D))
+	assert_int(nav.bind_backend(&"deck", _backend(&"deck", []))).is_equal(DomainNavigation.Reason.DIMENSION_MISMATCH)
+	assert_int(nav.add_connector(DomainConnector.make(&"pad", &"landing", MovementDomain.GROUND, Vector3.ZERO, AIR, Vector3.ONE))).is_equal(DomainNavigation.Reason.DUPLICATE_CONNECTOR)
+	assert_int(nav.add_connector(DomainConnector.make(&"x", &"portal", MovementDomain.GROUND, Vector3.ZERO, &"lava", Vector3.ONE))).is_equal(DomainNavigation.Reason.UNBOUND)
+	assert_int(nav.add_connector(DomainConnector.make(&"y", &"portal", MovementDomain.GROUND, Vector3.ZERO, WATER, Vector2.ONE))).is_equal(DomainNavigation.Reason.INVALID_CONNECTOR)
+	assert_int(nav.add_connector(DomainConnector.make(&"z", &"portal", WATER, Vector3.ZERO, WATER, Vector3.ONE))).is_equal(DomainNavigation.Reason.INVALID_CONNECTOR)
+	assert_int(nav.add_connector(null)).is_equal(DomainNavigation.Reason.INVALID_CONNECTOR)
 
 
 func test_a_connector_is_the_only_way_across_domains() -> void:
@@ -132,7 +149,7 @@ func test_a_connector_is_the_only_way_across_domains() -> void:
 
 func test_one_way_connectors_do_not_cross_backwards() -> void:
 	var nav := _world()
-	assert_bool(nav.add_connector(DomainConnector.make(&"drop", &"portal", MovementDomain.GROUND, Vector3(1, 0, -4), AIR, Vector3(1, 8, -4), 0.0, false))).is_true()
+	assert_int(nav.add_connector(DomainConnector.make(&"drop", &"portal", MovementDomain.GROUND, Vector3(1, 0, -4), AIR, Vector3(1, 8, -4), 0.0, false))).is_equal(DomainNavigation.Reason.OK)
 	assert_bool(nav.remove_connector(&"pad")).is_true()
 	assert_int(nav.find_route(MovementDomain.GROUND, Vector3.ZERO, AIR, Vector3(1, 8, 0)).size()).is_equal(2)
 	assert_array(nav.find_route(AIR, Vector3(1, 8, 0), MovementDomain.GROUND, Vector3.ZERO)).is_empty()
@@ -213,4 +230,108 @@ func test_flatten_joins_the_legs_in_order() -> void:
 	assert_int(joined.size()).is_equal(route[0].path.size() + route[1].path.size())
 	assert_vector(joined[0]).is_equal(Vector3(3, 0, 0))
 	assert_vector(joined[joined.size() - 1]).is_equal(Vector3(15, 0, 0))
-	assert_array(DomainNavigation.flatten([])).is_empty()
+	assert_bool(DomainNavigation.flatten([]) is PackedVector3Array).is_true()
+	assert_bool(DomainNavigation.flatten([], true) is PackedVector2Array).is_true()
+
+
+func test_editing_a_connector_after_it_is_added_invalidates_cached_routes() -> void:
+	var nav := _world()
+	var start := Vector3(3, 0, 0)
+	var goal := Vector3(0, 8, 9)
+	var cached := nav.find_route(MovementDomain.GROUND, start, AIR, goal)
+	assert_str(cached[0].connector).is_equal(&"pad")
+	var pad: DomainConnector = nav._connectors[&"pad"]
+	var revision := nav.get_revision()
+	pad.cost = 1000.0
+	assert_bool(nav.get_revision() == revision).is_false()
+	nav.add_connector(DomainConnector.make(&"cheap", &"landing", MovementDomain.GROUND, Vector3(4, 0, 0), AIR, Vector3(4, 8, 0), 1.0))
+	var after := nav.find_route(MovementDomain.GROUND, start, AIR, goal)
+	assert_str(after[0].connector).is_equal(&"cheap")
+	# Editing the connector now in use recomputes again: `cheap` is now dearer than `pad` (1000).
+	var misses: int = nav.get_route_cache_stats().misses
+	(nav._connectors[&"cheap"] as DomainConnector).cost = 5000.0
+	assert_str(nav.find_route(MovementDomain.GROUND, start, AIR, goal)[0].connector).is_equal(&"pad")
+	assert_int(nav.get_route_cache_stats().misses).is_equal(misses + 1)
+
+
+func test_a_connector_id_cannot_change_after_it_is_added() -> void:
+	var nav := _world()
+	var pad: DomainConnector = nav._connectors[&"pad"]
+	pad.id = &"renamed"
+	assert_str(pad.id).is_equal(&"pad")
+	assert_array(nav.connector_ids()).contains_exactly([&"pad", &"shore_west"])
+	# A removed connector is no longer watched.
+	assert_bool(nav.remove_connector(&"pad")).is_true()
+	var revision := nav.get_revision()
+	pad.cost = 3.0
+	assert_bool(nav.get_revision() == revision).is_true()
+
+
+func test_route_cache_empties_on_a_revision_change_and_is_capped() -> void:
+	var nav := _world()
+	nav.find_route(MovementDomain.GROUND, Vector3(3, 0, 0), WATER, Vector3(15, 0, 0))
+	nav.find_route(MovementDomain.GROUND, Vector3(3, 0, 1), WATER, Vector3(15, 0, 0))
+	assert_int(nav.get_route_cache_stats().entries).is_equal(2)
+	nav.get_backend(MovementDomain.GROUND).block(Rect2(40, 40, 1, 1))
+	nav.find_route(MovementDomain.GROUND, Vector3(3, 0, 2), WATER, Vector3(15, 0, 0))
+	assert_int(nav.get_route_cache_stats().entries).is_equal(1)
+	for i in DomainNavigation.MAX_CACHED_ROUTES + 20:
+		nav.find_route(MovementDomain.GROUND, Vector3(3, 0, 0), WATER, Vector3(15, 0, 0.001 * (i + 1)))
+	assert_int(nav.get_route_cache_stats().entries).is_equal(DomainNavigation.MAX_CACHED_ROUTES)
+
+
+class CountingBackend extends "res://tests/fixtures/navigation/fake_navigation_backend.gd":
+	var calls := 0
+	var pairs := 0
+
+	func find_path(from: Variant, to: Variant) -> Variant:
+		calls += 1
+		pairs += 1
+		return super.find_path(from, to)
+
+	func find_paths(queries: Array) -> Array:
+		calls += 1
+		pairs += queries.size()
+		var results: Array = []
+		for query: Array in queries:
+			results.append(super.find_path(query[0], query[1]))
+		return results
+
+
+## Small search-cost check: a chain of domains where every pair is joined by several connectors. Legs
+## are batched (one backend call per domain per step) and the total work stays bounded.
+func test_route_search_on_a_connector_mesh_is_batched_and_bounded() -> void:
+	var count := 5
+	var registry := MovementDomainRegistry.new()
+	var nav := DomainNavigation.new(registry)
+	var backends: Array = []
+	for d in count:
+		var id := MovementDomain.GROUND if d == 0 else StringName("d%d" % d)
+		if d > 0:
+			registry.register(MovementDomain.make(id, SpatialDimension.DIM_3D))
+		var profile := _profile(id)
+		profile.max_path_points = 64
+		var backend: Node = auto_free(CountingBackend.new())
+		backend.prepare(profile, RID())
+		backends.append(backend)
+		nav.bind_backend(id, backend)
+	var made := 0
+	for a in count:
+		for b in range(a + 1, count):
+			for k in 3:
+				var from_id := MovementDomain.GROUND if a == 0 else StringName("d%d" % a)
+				var to_id := StringName("d%d" % b)
+				nav.add_connector(DomainConnector.make(StringName("c%d_%d_%d" % [a, b, k]), &"portal", from_id, Vector3(k, 0, a), to_id, Vector3(k, 0, b), 1.0))
+				made += 1
+	var started := Time.get_ticks_usec()
+	var route := nav.find_route(MovementDomain.GROUND, Vector3.ZERO, &"d4", Vector3(0, 0, 9))
+	var elapsed_ms := (Time.get_ticks_usec() - started) / 1000.0
+	assert_array(route).is_not_empty()
+	var calls := 0
+	for backend in backends:
+		calls += backend.calls
+	print("domain route search: %d domains, %d connectors, %d backend calls, %.1f ms" % [count, made, calls, elapsed_ms])
+	# Deterministic: the same query answers the same route.
+	assert_array(nav.find_route(MovementDomain.GROUND, Vector3.ZERO, &"d4", Vector3(0, 0, 9))).is_equal(route)
+	# Pruning keeps the number of backend calls far below the number of connector sequences.
+	assert_int(calls).is_less(200)
