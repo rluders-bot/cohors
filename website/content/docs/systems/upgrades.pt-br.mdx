@@ -23,8 +23,10 @@ entregues depois de um commit bem-sucedido.
 
 ## Pré-requisitos e economia
 
-- Quem chama passa um `UpgradePrerequisiteSnapshot`. Ele é confiado: monte-o a partir de `UnlockState.IsUnlocked` e
-  do resultado do avaliador de requisitos.
+- Uma definição pode indicar um `Unlock` (verificado no `UnlockState` real do time: `Locked`) e um `RequirementId`
+  (verificado por um `IRequirementGate` com o `RequirementContext` do time: `PrerequisiteFailed`; contexto ausente,
+  id desconhecido ou predicado falho falham fechado). Ambos são lidos na fronteira do tick. Criar o sistema com uma
+  definição com portão, mas sem a fonte correspondente, lança exceção.
 - O custo passa por `IUpgradeEconomy`. `ResourceStockUpgradeEconomy` o implementa sobre `ResourceStock`, um estoque
   por time.
 

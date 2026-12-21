@@ -8,6 +8,7 @@ using RTSFramework.Attributes;
 using RTSFramework.Core;
 using RTSFramework.Economy;
 using RTSFramework.Production;
+using RTSFramework.Requirements;
 using RTSFramework.Unlocks;
 using RTSFramework.Upgrades;
 using static GdUnit4.Assertions;
@@ -90,7 +91,8 @@ public class UpgradeSystemTest
 		public readonly List<UpgradeEvent> Events = new();
 		public UpgradeSystem System = null!;
 
-		public Rig(IEnumerable<UpgradeDefinition> defs, Func<TeamId, EntityId, bool>? valid = null)
+		public Rig(IEnumerable<UpgradeDefinition> defs, Func<TeamId, EntityId, bool>? valid = null,
+			UnlockState? unlocks = null, IRequirementGate? gate = null, Func<TeamId, RequirementContext?>? context = null)
 		{
 			AssertThat(AttributeRegistry.TryCreate(
 				new[] { new AttributeDefinition(Damage, "damage", "hp", 10f, 0f, 500f) }, out var registry, out _))
@@ -98,7 +100,7 @@ public class UpgradeSystemTest
 			Attributes = new AttributeSet(registry!);
 			Economy.Balance[Red] = 100;
 			Economy.Balance[Blue] = 100;
-			System = new UpgradeSystem(defs, Attributes, Economy, valid, (in UpgradeEvent e) => Events.Add(e));
+			System = new UpgradeSystem(defs, Attributes, Economy, valid, (in UpgradeEvent e) => Events.Add(e), unlocks, gate, context);
 			Attributes.SetBase(A, Damage, 10f);
 			Attributes.SetBase(B, Damage, 10f);
 		}
@@ -117,13 +119,14 @@ public class UpgradeSystemTest
 	}
 
 	private static UpgradeDefinition Sharpen(ulong revision = 1, long cost = 30, UpgradeRepeatPolicy repeat = UpgradeRepeatPolicy.OneTime,
-		int cap = 0, string group = "", bool revocable = false, IEnumerable<IUpgradeCapabilityEffect>? caps = null, UpgradeId? id = null) =>
+		int cap = 0, string group = "", bool revocable = false, IEnumerable<IUpgradeCapabilityEffect>? caps = null, UpgradeId? id = null,
+		UnlockId unlock = default, string requirement = "") =>
 		new(id ?? Sharp, revision, 7, UpgradeScope.ExistingEntities, repeat, cap, group, revocable,
 			new[] { new UpgradeCostLine("any", cost) },
-			new[] { new UpgradeModifier(Damage, ModifierOp.Add, 5f) }, null, caps);
+			new[] { new UpgradeModifier(Damage, ModifierOp.Add, 5f) }, null, caps, unlock, requirement);
 
 	private static UpgradeRequest Apply(UpgradeId id, TeamId team, params EntityId[] targets) =>
-		UpgradeRequest.Applying(team, id, UpgradeScope.ExistingEntities, targets, UpgradePrerequisiteSnapshot.Satisfied);
+		UpgradeRequest.Applying(team, id, UpgradeScope.ExistingEntities, targets);
 
 	// ---- rejected requests do not mutate ----------------------------------------------------------
 
@@ -148,26 +151,15 @@ public class UpgradeSystemTest
 	}
 
 	[TestCase]
-	public void LockedAndPrerequisiteFailingRequestsDoNotMutate()
-	{
-		var rig = new Rig(new[] { Sharpen() });
-		var locked = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.ExistingEntities, new[] { A }, default);
-		AssertUntouched(rig, rig.Run(locked), UpgradeStatus.Locked);
-		var failing = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.ExistingEntities, new[] { A }, new UpgradePrerequisiteSnapshot(true, false));
-		AssertUntouched(rig, rig.Run(failing), UpgradeStatus.PrerequisiteFailed);
-	}
-
-	[TestCase]
 	public void StaleRevisionAndUnknownUpgradeDoNotMutate()
 	{
 		var rig = new Rig(new[] { Sharpen(revision: 3) });
-		var stale = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.ExistingEntities, new[] { A }, UpgradePrerequisiteSnapshot.Satisfied, 2);
+		var stale = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.ExistingEntities, new[] { A }, 2);
 		var result = rig.Run(stale);
 		AssertUntouched(rig, result, UpgradeStatus.StaleRevision);
 		AssertThat(result.Detail).Contains("3");
 		AssertUntouched(rig, rig.Run(Apply(new UpgradeId("nope"), Red, A)), UpgradeStatus.UnknownUpgrade);
-		AssertThat(rig.Run(UpgradeRequest.Applying(Red, Sharp, UpgradeScope.ExistingEntities, new[] { A },
-			UpgradePrerequisiteSnapshot.Satisfied, 3)).Status).IsEqual(UpgradeStatus.Applied);
+		AssertThat(rig.Run(UpgradeRequest.Applying(Red, Sharp, UpgradeScope.ExistingEntities, new[] { A }, 3)).Status).IsEqual(UpgradeStatus.Applied);
 	}
 
 	[TestCase]
@@ -178,9 +170,9 @@ public class UpgradeSystemTest
 		AssertUntouched(rig, rig.Run(Apply(Sharp, Red, A, EntityId.Invalid)), UpgradeStatus.InvalidTarget);   // invalid id
 		AssertUntouched(rig, rig.Run(Apply(Sharp, Red, A, A)), UpgradeStatus.InvalidTarget);                  // duplicate
 		AssertUntouched(rig, rig.Run(Apply(Sharp, Red, A, B)), UpgradeStatus.InvalidTarget);                  // adapter refuses B
-		var future = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.FutureProduction, new[] { A }, UpgradePrerequisiteSnapshot.Satisfied);
+		var future = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.FutureProduction, new[] { A });
 		AssertUntouched(rig, rig.Run(future), UpgradeStatus.UnsupportedScope);                                  // scope not offered
-		var none = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.None, null, UpgradePrerequisiteSnapshot.Satisfied);
+		var none = UpgradeRequest.Applying(Red, Sharp, UpgradeScope.None, null);
 		AssertUntouched(rig, rig.Run(none), UpgradeStatus.UnsupportedScope);
 	}
 
@@ -391,7 +383,7 @@ public class UpgradeSystemTest
 	public void FutureProductionScopeIsATeamPolicyAndTouchesNoEntity()
 	{
 		var rig = new Rig(new[] { Both() });
-		var request = UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null, UpgradePrerequisiteSnapshot.Satisfied);
+		var request = UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null);
 		AssertThat(rig.Run(request).Status).IsEqual(UpgradeStatus.Applied);
 		AssertThat(rig.Attributes.ModifierCount).IsEqual(0);
 		AssertThat(rig.DamageOf(A)).IsEqual(10f);
@@ -399,7 +391,7 @@ public class UpgradeSystemTest
 		AssertThat(rig.System.Production.Total(Red, "build_time_scale", "barracks")).IsEqual(-0.75f);
 		AssertThat(rig.System.Production.Total(Blue, "build_time_scale", "barracks")).IsEqual(0f);
 		// Targets make no sense for a team-wide policy.
-		var withTargets = UpgradeRequest.Applying(Blue, Faster, UpgradeScope.FutureProduction, new[] { A }, UpgradePrerequisiteSnapshot.Satisfied);
+		var withTargets = UpgradeRequest.Applying(Blue, Faster, UpgradeScope.FutureProduction, new[] { A });
 		AssertThat(rig.Run(withTargets).Status).IsEqual(UpgradeStatus.InvalidTarget);
 		AssertThat(rig.System.Production.Total(Blue, "build_time_scale")).IsEqual(0f);
 	}
@@ -408,7 +400,7 @@ public class UpgradeSystemTest
 	public void RevokingFutureProductionRemovesThePolicy()
 	{
 		var rig = new Rig(new[] { Both() });
-		rig.Run(UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null, UpgradePrerequisiteSnapshot.Satisfied));
+		rig.Run(UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null));
 		rig.Run(UpgradeRequest.Revoking(Red, Faster));
 		AssertThat(rig.System.Production.Count).IsEqual(0);
 	}
@@ -425,7 +417,7 @@ public class UpgradeSystemTest
 		queue.Enqueue(new ProductionItem(2, "worker", Duration(10)));   // queued behind it
 		queue.Advance(4);
 
-		rig.Run(UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null, UpgradePrerequisiteSnapshot.Satisfied));
+		rig.Run(UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null));
 
 		AssertThat(queue[0].DurationSeconds).IsEqual(10.0);   // in-progress item unchanged
 		AssertThat(queue[1].DurationSeconds).IsEqual(10.0);   // queued item unchanged: no hidden mutation
@@ -438,7 +430,7 @@ public class UpgradeSystemTest
 	public void CombinedScopeInstallsBothAndFailureRemovesBoth()
 	{
 		var rig = new Rig(new[] { Both() });
-		var both = UpgradeRequest.Applying(Red, Faster, UpgradeScope.ExistingEntities | UpgradeScope.FutureProduction, new[] { A }, UpgradePrerequisiteSnapshot.Satisfied);
+		var both = UpgradeRequest.Applying(Red, Faster, UpgradeScope.ExistingEntities | UpgradeScope.FutureProduction, new[] { A });
 		AssertThat(rig.Run(both).Status).IsEqual(UpgradeStatus.Applied);
 		AssertThat(rig.DamageOf(A)).IsEqual(15f);
 		AssertThat(rig.System.Production.Total(Red, "build_time_scale")).IsEqual(-0.25f);
@@ -448,7 +440,7 @@ public class UpgradeSystemTest
 			production: new[] { new UpgradeProductionEffect("x", 1f) },
 			capabilities: new IUpgradeCapabilityEffect[] { new Capability { Succeed = false } });
 		var rig2 = new Rig(new[] { failing });
-		var result = rig2.Run(UpgradeRequest.Applying(Red, Rapid, UpgradeScope.ExistingEntities | UpgradeScope.FutureProduction, new[] { A }, UpgradePrerequisiteSnapshot.Satisfied));
+		var result = rig2.Run(UpgradeRequest.Applying(Red, Rapid, UpgradeScope.ExistingEntities | UpgradeScope.FutureProduction, new[] { A }));
 		AssertThat(result.Status).IsEqual(UpgradeStatus.EffectFailed);
 		AssertThat(rig2.Attributes.ModifierCount).IsEqual(0);
 		AssertThat(rig2.System.Production.Count).IsEqual(0);
@@ -480,7 +472,7 @@ public class UpgradeSystemTest
 		{
 			var rig = new Rig(new[] { Sharpen(cost: 10, repeat: UpgradeRepeatPolicy.Repeatable, cap: 3), Both() });
 			for (var i = 0; i < 4; i++) { rig.System.Submit(Apply(Sharp, Red, A, B)); }
-			rig.System.Submit(UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null, UpgradePrerequisiteSnapshot.Satisfied));
+			rig.System.Submit(UpgradeRequest.Applying(Red, Faster, UpgradeScope.FutureProduction, null));
 			rig.System.Step(1);
 			return new[] { rig.DamageOf(A), rig.DamageOf(B), rig.System.Production.Total(Red, "build_time_scale"), rig.Economy.Balance[Red] };
 		}
@@ -575,24 +567,59 @@ public class UpgradeSystemTest
 		AssertThat(economy.OpenReservations).IsEqual(0);
 	}
 
-	// ---- wiring a real UnlockState into the snapshot ----------------------------------------------
+	// ---- real unlock state (#236) and requirements (#218) ------------------------------------------
+
+	private static readonly UnlockId ForgeUnlock = new("forge");
 
 	[TestCase]
-	public void SnapshotCanBeBuiltFromRealUnlockState()
+	public void UnlockGateReadsRealUnlockStateAtTheTickBoundary()
 	{
-		var unlockId = new UnlockId("forge");
-		var unlocks = new UnlockState(new[] { unlockId });
-		var rig = new Rig(new[] { Sharpen() });
-		UpgradeRequest Request() => UpgradeRequest.Applying(Red, Sharp, UpgradeScope.ExistingEntities, new[] { A },
-			new UpgradePrerequisiteSnapshot(unlocks.IsUnlocked(Red, unlockId), true));
+		var unlocks = new UnlockState(new[] { ForgeUnlock });
+		var rig = new Rig(new[] { Sharpen(unlock: ForgeUnlock) }, unlocks: unlocks);
+		var request = Apply(Sharp, Red, A);
 
-		AssertThat(rig.Run(Request(), 1).Status).IsEqual(UpgradeStatus.Locked);
-		AssertThat(rig.DamageOf(A)).IsEqual(10f);
+		AssertUntouched(rig, rig.Run(request, 1), UpgradeStatus.Locked);
 
-		unlocks.Submit(UnlockRequest.Unlocking(Red, unlockId));
+		unlocks.Submit(UnlockRequest.Unlocking(Red, ForgeUnlock));
 		unlocks.Step(2);
-		AssertThat(rig.Run(Request(), 3).Status).IsEqual(UpgradeStatus.Applied);
+		AssertUntouched(rig, rig.Run(Apply(Sharp, Blue, A), 3), UpgradeStatus.Locked);
+		AssertThat(rig.Run(request, 4).Status).IsEqual(UpgradeStatus.Applied);
 		AssertThat(rig.DamageOf(A)).IsEqual(15f);
+	}
 
+	[TestCase]
+	public void RequirementGateReadsRealRequirementsPerTeam()
+	{
+		var catalog = new RequirementCatalog();
+		AssertThat(catalog.Define("needs_flag", new RequirementPredicate(RequirementTypes.FlagSet, "ready"))).IsTrue();
+		var ready = new RequirementContext(flags: new[] { "ready" });
+		var rig = new Rig(new[] { Sharpen(requirement: "needs_flag") }, gate: catalog,
+			context: team => team == Red ? ready : new RequirementContext());
+
+		AssertUntouched(rig, rig.Run(Apply(Sharp, Blue, A), 1), UpgradeStatus.PrerequisiteFailed);
+		AssertThat(rig.Run(Apply(Sharp, Red, A), 2).Status).IsEqual(UpgradeStatus.Applied);
+	}
+
+	[TestCase]
+	public void MissingRequirementContextFailsClosed()
+	{
+		var catalog = new RequirementCatalog();
+		catalog.Define("needs_flag", new RequirementPredicate(RequirementTypes.FlagSet, "ready"));
+		var rig = new Rig(new[] { Sharpen(requirement: "needs_flag") }, gate: catalog, context: _ => null);
+		AssertUntouched(rig, rig.Run(Apply(Sharp, Red, A)), UpgradeStatus.PrerequisiteFailed);
+	}
+
+	[TestCase]
+	public void UnknownRequirementIdFailsClosed()
+	{
+		var rig = new Rig(new[] { Sharpen(requirement: "nope") }, gate: new RequirementCatalog(), context: _ => new RequirementContext());
+		AssertUntouched(rig, rig.Run(Apply(Sharp, Red, A)), UpgradeStatus.PrerequisiteFailed);
+	}
+
+	[TestCase]
+	public void GatedDefinitionWithoutItsSourceIsRejectedAtConstruction()
+	{
+		AssertThrown(() => new Rig(new[] { Sharpen(unlock: ForgeUnlock) })).IsInstanceOf<ArgumentException>();
+		AssertThrown(() => new Rig(new[] { Sharpen(requirement: "x") })).IsInstanceOf<ArgumentException>();
 	}
 }

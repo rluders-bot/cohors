@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using RTSFramework.Attributes;
 using RTSFramework.Core;
+using RTSFramework.Requirements;
 using RTSFramework.Unlocks;
 
 /// <summary>
@@ -12,8 +13,9 @@ using RTSFramework.Unlocks;
 /// failure before the record undoes what was installed and releases the hold, so a rejected request leaves the
 /// attribute set, the production policies, the economy and the counters as they were.
 /// <para>
-/// Prerequisite evaluation (#218) and unlock state (#236) stay outside: the caller passes their answer in
-/// <see cref="UpgradeRequest.Prerequisites"/>. Requests are staged by <see cref="Submit"/> and committed in
+/// Eligibility is read from the real sources at the tick boundary: a definition's <see cref="UpgradeDefinition.Unlock"/>
+/// is checked against the <see cref="UnlockState"/> (#236) and its <see cref="UpgradeDefinition.RequirementId"/>
+/// against the <see cref="IRequirementGate"/> (#218). Requests are staged by <see cref="Submit"/> and committed in
 /// submission order by <see cref="Step"/> (the simulation tick boundary); each request is independent. Events fire
 /// after the step, only for committed changes. Definitions are immutable data; the framework holds no tree, era,
 /// resource name or balance value. Plain C#: no Node, no clock, no RNG. Not thread-safe.
@@ -41,29 +43,49 @@ public sealed class UpgradeSystem
 	private readonly IUpgradeEconomy _economy;
 	private readonly Func<TeamId, EntityId, bool> _isValidTarget;
 	private readonly UpgradeEventSink? _sink;
+	private readonly UnlockState? _unlocks;
+	private readonly IRequirementGate? _requirements;
+	private readonly Func<TeamId, RequirementContext?>? _requirementContext;
 	private ulong _eventSeq;
 
 	/// <param name="definitions">The upgrades. Validated and indexed; a duplicate or invalid one throws.</param>
 	/// <param name="attributes">Where modifier effects land (M10-01).</param>
 	/// <param name="economy">The C-17 transaction adapter.</param>
+	/// <param name="unlocks">Required when any definition names an <see cref="UpgradeDefinition.Unlock"/>.</param>
+	/// <param name="requirements">Required when any definition names a <see cref="UpgradeDefinition.RequirementId"/>.</param>
+	/// <param name="requirementContext">The team's requirement context at the tick boundary; null result = missing context, which fails the check.</param>
 	/// <param name="isValidTarget">Whether the team may target the entity (alive, owned...). Default: a valid ID.</param>
 	public UpgradeSystem(
 		IEnumerable<UpgradeDefinition> definitions,
 		AttributeSet attributes,
 		IUpgradeEconomy economy,
 		Func<TeamId, EntityId, bool>? isValidTarget = null,
-		UpgradeEventSink? sink = null)
+		UpgradeEventSink? sink = null,
+		UnlockState? unlocks = null,
+		IRequirementGate? requirements = null,
+		Func<TeamId, RequirementContext?>? requirementContext = null)
 	{
 		ArgumentNullException.ThrowIfNull(definitions);
 		_attributes = attributes ?? throw new ArgumentNullException(nameof(attributes));
 		_economy = economy ?? throw new ArgumentNullException(nameof(economy));
 		_isValidTarget = isValidTarget ?? ((_, entity) => entity.IsValid);
 		_sink = sink;
+		_unlocks = unlocks;
+		_requirements = requirements;
+		_requirementContext = requirementContext;
 		foreach (var definition in definitions)
 		{
 			ArgumentNullException.ThrowIfNull(definition);
 			var problem = definition.Validate();
 			if (problem.Length > 0) { throw new ArgumentException($"{definition.Id}: {problem}", nameof(definitions)); }
+			if (definition.Unlock.IsValid && _unlocks == null)
+			{
+				throw new ArgumentException($"{definition.Id} names an unlock but no UnlockState was given.", nameof(unlocks));
+			}
+			if (definition.RequirementId.Length > 0 && (_requirements == null || _requirementContext == null))
+			{
+				throw new ArgumentException($"{definition.Id} names a requirement but no gate and context provider were given.", nameof(requirements));
+			}
 			if (!_definitions.TryAdd(definition.Id, definition))
 			{
 				throw new ArgumentException($"{definition.Id} is defined twice.", nameof(definitions));
@@ -144,11 +166,11 @@ public sealed class UpgradeSystem
 		{
 			return Fail(index, request, UpgradeStatus.ExclusiveGroupConflict, count);
 		}
-		if (!request.Prerequisites.Unlocked)
+		if (def.Unlock.IsValid && !_unlocks!.IsUnlocked(request.Team, def.Unlock))
 		{
 			return Fail(index, request, UpgradeStatus.Locked, count);
 		}
-		if (!request.Prerequisites.PrerequisitesPassed)
+		if (def.RequirementId.Length > 0 && !_requirements!.Check(def.RequirementId, _requirementContext!(request.Team)).Passed)
 		{
 			return Fail(index, request, UpgradeStatus.PrerequisiteFailed, count);
 		}

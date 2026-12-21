@@ -81,15 +81,6 @@ public interface IUpgradeEconomy
 }
 
 /// <summary>
-/// The caller's validated answer to "may this team take this upgrade now": unlock state (#236) and prerequisite
-/// evaluation (#218) are decided outside and handed in. The default value is locked and failing.
-/// </summary>
-public readonly record struct UpgradePrerequisiteSnapshot(bool Unlocked, bool PrerequisitesPassed)
-{
-	public static readonly UpgradePrerequisiteSnapshot Satisfied = new(true, true);
-}
-
-/// <summary>
 /// An immutable, game-authored upgrade. The framework stores and executes it; it defines no tree, era or
 /// balance. <see cref="Revision"/> changes whenever the game edits the definition, so a request built from an
 /// older copy fails as stale. <see cref="SourceKey"/> is the stable key the modifiers carry as their owner.
@@ -108,9 +99,13 @@ public sealed class UpgradeDefinition
 		IEnumerable<UpgradeCostLine>? cost = null,
 		IEnumerable<UpgradeModifier>? modifiers = null,
 		IEnumerable<UpgradeProductionEffect>? production = null,
-		IEnumerable<IUpgradeCapabilityEffect>? capabilities = null)
+		IEnumerable<IUpgradeCapabilityEffect>? capabilities = null,
+		UnlockId unlock = default,
+		string requirementId = "")
 	{
 		Id = id;
+		Unlock = unlock;
+		RequirementId = requirementId ?? "";
 		Revision = revision;
 		SourceKey = sourceKey;
 		Scopes = scopes;
@@ -136,6 +131,10 @@ public sealed class UpgradeDefinition
 	public string ExclusiveGroup { get; }
 	/// <summary>Whether a revoke request is accepted. Revoking never refunds.</summary>
 	public bool Revocable { get; }
+	/// <summary>The #236 unlock a team must hold to take this upgrade; default (no ID) = not gated by unlock state.</summary>
+	public UnlockId Unlock { get; }
+	/// <summary>The #218 requirement id the gate must pass for the team; "" = no prerequisite.</summary>
+	public string RequirementId { get; }
 	public IReadOnlyList<UpgradeCostLine> Cost { get; }
 	public IReadOnlyList<UpgradeModifier> Modifiers { get; }
 	public IReadOnlyList<UpgradeProductionEffect> Production { get; }
@@ -196,16 +195,15 @@ public sealed record UpgradeRequest(
 	UpgradeRequestKind Kind,
 	UpgradeScope Scope,
 	IReadOnlyList<EntityId> Targets,
-	UpgradePrerequisiteSnapshot Prerequisites,
 	ulong? ExpectedRevision = null)
 {
 	public static UpgradeRequest Applying(TeamId team, UpgradeId upgrade, UpgradeScope scope,
-		IEnumerable<EntityId>? targets, UpgradePrerequisiteSnapshot prerequisites, ulong? expectedRevision = null) =>
+		IEnumerable<EntityId>? targets, ulong? expectedRevision = null) =>
 		new(team, upgrade, UpgradeRequestKind.Apply, scope,
-			targets == null ? Array.Empty<EntityId>() : new List<EntityId>(targets).ToArray(), prerequisites, expectedRevision);
+			targets == null ? Array.Empty<EntityId>() : new List<EntityId>(targets).ToArray(), expectedRevision);
 
 	public static UpgradeRequest Revoking(TeamId team, UpgradeId upgrade, ulong? expectedRevision = null) =>
-		new(team, upgrade, UpgradeRequestKind.Revoke, UpgradeScope.None, Array.Empty<EntityId>(), default, expectedRevision);
+		new(team, upgrade, UpgradeRequestKind.Revoke, UpgradeScope.None, Array.Empty<EntityId>(), expectedRevision);
 }
 
 /// <summary>Outcome of one request. Only <see cref="Applied"/> and <see cref="Revoked"/> change state; every other status leaves the attribute set, the policies, the economy and the counters untouched.</summary>

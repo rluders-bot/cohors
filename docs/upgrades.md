@@ -7,8 +7,8 @@ transaction. It stores and executes; it defines no tech tree, era, resource name
 
 | Concern | Owner |
 |---|---|
-| Is the condition met? (prerequisites, #218) | the caller, passed in as `UpgradePrerequisiteSnapshot` (`RequirementEvaluator` result) |
-| Is it unlocked for the team? (#236) | the caller, same snapshot, e.g. `new UpgradePrerequisiteSnapshot(unlocks.IsUnlocked(team, id), passed)` from `UnlockState` |
+| Is the condition met? (prerequisites, #218) | `UpgradeDefinition.RequirementId`, checked by the `IRequirementGate` (e.g. `RequirementCatalog`) with the team's `RequirementContext` from the `requirementContext` provider; missing context or unknown id fails (`PrerequisiteFailed`) |
+| Is it unlocked for the team? (#236) | `UpgradeDefinition.Unlock`, checked against the real `UnlockState` for the request's team (`Locked`) |
 | Pay the cost | `IUpgradeEconomy`; `ResourceStockUpgradeEconomy` is the adapter over C-17 `ResourceStock` (one stock per team, cost line resource = stock type); the framework never reads stock |
 | Install effects | `UpgradeSystem`: M10-01 modifiers, team production policy, `IUpgradeCapabilityEffect` |
 
@@ -44,11 +44,11 @@ the same way.
 Explicit per upgrade (`Revocable`). A revoke removes every application's effects for the team and resets the count;
 it never refunds the cost. A non-revocable or never-applied upgrade returns `NotRevocable` / `NotApplied`.
 
-## Snapshot trust
+## Eligibility sources
 
-`UpgradeSystem` trusts the snapshot: nothing links it to `UnlockState` or `RequirementEvaluator`. Callers build the
-snapshot from them at the tick boundary (see `SnapshotCanBeBuiltFromRealUnlockState`). This keeps eligibility,
-availability and application separate.
+`UpgradeSystem` reads eligibility itself at the tick boundary: pass `unlocks`, `requirements` and `requirementContext`
+to the constructor. A definition naming an unlock or requirement without its source is rejected at construction.
+There is no caller-supplied snapshot, so a request cannot assert eligibility.
 
 ## Economy adapter
 
