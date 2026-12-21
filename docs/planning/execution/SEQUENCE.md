@@ -537,6 +537,7 @@ Benchmark workloads live in `benchmarks/`, not `demo/`.
 | `demo/vision/` | grid fog, reveal, minimap, overlay | M5-03 → M5-05 |
 | `demo/economy/` | collection, depletion, production queues | M6-07 |
 | `demo/combat/` | squads, attacks, projectiles, abilities | M6-08 |
+| `demo/squads/` | squads and individual units on one shared squad registry | M9-01 |
 
 The prototype scene became `demo/sandbox/sandbox_3d.tscn` in M0-11 and is reduced to the sandbox
 purpose as later tasks move each feature into its own folder. A task that adds a demo folder appends

@@ -29,8 +29,9 @@ between a pair of scenes), and are **examples built on the public API, not frame
 The three gaps found while building the demos are closed; the demos still use their private code until
 a later task moves them over (they predate the new surface).
 
-1. **Squads and abilities from GDScript.** `SquadBridge`, `AbilityLibraryBridge` and `AbilityBridge`
-   wrap `SquadRegistry`, `Ability` and `AbilityLibrary` and turn the `Squad*`/`Ability*` events into signals.
+1. **Squads and abilities from GDScript.** `SquadRegistryBridge` / `SquadBridge`, `AbilityLibraryBridge` and
+   `AbilityBridge` wrap `SquadRegistry`, `Ability` and `AbilityLibrary` and turn the `Squad*`/`Ability*` events
+   into signals. `demo/squads/` (M9-01) uses the squad surface; the skirmish has not moved over yet.
 2. **2D combat.** `DamageableComponent` accepts any owner that meets the minimal entity contract, so a
    `Node2D` entity works; `AttackComponent` already measured 2D ground distance.
 3. **Entity contract.** `entity_id`, `team` and a `Components` node, documented in

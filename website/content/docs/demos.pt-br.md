@@ -20,6 +20,7 @@ lançadora lista todas.
 | Combate | esquadrões, ataques, projéteis, habilidades | M6 |
 | Escaramuça de esquadrão | formação, ataque, dano, destruir um alvo (M6-07) | M6 |
 | Coleta | coletores coletam e entregam como tarefas, políticas do jogo, cancelar e reatribuir (M8-03) | M8 |
+| Esquadrões | dois esquadrões e unidades individuais em um registro de esquadrões: ordens de esquadrão, transferência, despawn, dissolução (M9-01) | M9 |
 
 A primeira parte do Sandbox já existe: `godot/demo/sandbox/sandbox_2d.tscn` mostra uma unidade sobre
 uma grade, posicionada pelo adaptador espacial 2D, com um `CameraController2D` que se move (setas,

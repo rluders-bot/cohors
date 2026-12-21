@@ -82,7 +82,7 @@ func test_skirmish_loop_completes(dimension: int, _name: String, test_parameters
 
 func test_demo_scripts_touch_no_private_member() -> void:
 	var pattern := RegEx.create_from_string("[A-Za-z_\\)\\]]\\._[a-z]")
-	for dir in ["res://demo/base_builder", "res://demo/skirmish", "res://demo/common/genre"]:
+	for dir in ["res://demo/base_builder", "res://demo/skirmish", "res://demo/squads", "res://demo/common/genre"]:
 		for file in DirAccess.get_files_at(dir):
 			if not file.ends_with(".gd"):
 				continue
