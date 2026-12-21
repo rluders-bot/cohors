@@ -35,6 +35,8 @@ signal attack_failed(reason: String)
 		_configure()
 ## Optional channel that receives ORDER_FAILED for refused attacks (E-03).
 @export var event_channel: EventChannel
+## A ContainmentBridge, optional (M9-02): a target inside a container cannot be attacked ("target_missing").
+var containment: RefCounted
 
 var _bridge := AttackBridge.new()
 
@@ -71,12 +73,13 @@ func in_range(target_ground: Vector2) -> bool:
 
 
 ## "" when `target` (an entity node) can be attacked now, otherwise the reason: no_target,
-## target_missing, target_dead, target_friendly, out_of_range, height_out_of_range or on_cooldown.
+## target_missing (also for a target inside a container), target_dead, target_friendly, out_of_range,
+## height_out_of_range or on_cooldown.
 func check_target(target: Node) -> String:
 	if target == null or not is_instance_valid(target):
 		return "no_target"
 	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
-	if damageable == null:
+	if damageable == null or (containment != null and not containment.is_spatial(_entity_id_of(target))):
 		return "target_missing"
 	return _bridge.Check(_ground_of(owner), _height_of(owner), _team_of(owner),
 		_ground_of(target), _height_of(target), _team_of(target), damageable.is_alive(), true)

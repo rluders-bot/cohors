@@ -26,7 +26,7 @@ cohors/
 │   │   ├── dotnet/Navigation/    # navigation backends, grid world, pathfinding (M2)
 │   │   ├── dotnet/Movement/      # steering stages, integration, MovementBackend (M3-01), native switch (M3-05)
 │   │   ├── dotnet/Attributes/    # attribute definitions, modifiers, deterministic evaluation (M10-01)
-│   │   ├── dotnet/Gameplay/      # ...abilities, squads, status effects and the AttributeSet sink (M10-03)
+│   │   ├── dotnet/Gameplay/      # ...abilities, squads, status effects, the AttributeSet sink (M10-03), containment and its adapters (M9-02)
 │   │   ├── dotnet/Teams/         # team-scoped modifiers, capability slots, tick-boundary staging (M10-04)
 │   │   ├── dotnet/Tasks/         # generic task lifecycle and scheduler, TaskSchedulerModel (M8-01)
 │   │   ├── dotnet/Logistics/     # optional directed logistics graph: connectivity and capacity queries (M11-05)

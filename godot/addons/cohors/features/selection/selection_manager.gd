@@ -13,6 +13,9 @@ class_name SelectionManager
 ## no Node, so they carry no SelectableComponent; they belong to this manager's team, and the visuals
 ## are the presentation adapters' job (they react to `selection_changed`). Node entities (special units,
 ## buildings) keep the registry path and stay selectable alongside them.
+##
+## Containment (M9-02): with a `containment` set, an entity inside a container (a garrison or transport) is not
+## spatial, so it cannot be selected, and a selected entity that enters a container leaves the selection.
 
 ## Emitted once per actual change with the new selection, in insertion order.
 signal selection_changed(ids: Array[int])
@@ -37,6 +40,14 @@ var presentation: PresentationSnapshot
 @export_range(0.0, 100.0, 0.1, "or_greater") var max_presentation_height: float = 0.0
 ## Pick radius around the ground point under a click, in simulation units, for simulated units.
 @export_range(0.05, 50.0, 0.05, "or_greater") var click_radius: float = 1.0
+## A ContainmentBridge, optional (M9-02): contained entities are not selectable.
+var containment: RefCounted:
+	set(value):
+		if containment != null and containment.is_connected("occupant_entered", _on_occupant_entered):
+			containment.disconnect("occupant_entered", _on_occupant_entered)
+		containment = value
+		if containment != null:
+			containment.connect("occupant_entered", _on_occupant_entered)
 @export var team: int = 0:
 	set(value):
 		if value < 0:
@@ -98,14 +109,15 @@ func clear_selection() -> void:
 
 
 ## Replaces the selection with `ids` (kept in the given order), dropping any that are stale, of
-## another team, or not selectable. Emits events only when the selection actually changes.
+## another team, not selectable, or inside a container. Emits events only when the selection actually
+## changes.
 func select_ids(ids: Array[int]) -> void:
 	var next: Array[int] = []
 	var seen := {}
 	var view := _view()
 	view.prefetch(ids)
 	for id in ids:
-		if not seen.has(id) and (_selectable(id) != null or view.is_simulated(id)):
+		if not seen.has(id) and _is_spatial(id) and (_selectable(id) != null or view.is_simulated(id)):
 			seen[id] = true
 			next.append(id)
 	var previous := get_selected_ids()
@@ -304,6 +316,19 @@ func _on_ownership_event(event: GameEvent) -> void:
 	if _selectable(event.subject) == null:
 		var next := get_selected_ids()
 		next.erase(event.subject)
+		select_ids(next)
+
+
+## False while `id` is inside a container of `containment`.
+func _is_spatial(id: int) -> bool:
+	return containment == null or containment.is_spatial(id)
+
+
+## occupant_entered: a selected entity that went into a container leaves the selection.
+func _on_occupant_entered(_container: int, occupant: int) -> void:
+	if _selected.has(occupant):
+		var next := get_selected_ids()
+		next.erase(occupant)
 		select_ids(next)
 
 

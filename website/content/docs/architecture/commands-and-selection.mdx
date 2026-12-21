@@ -70,6 +70,9 @@ Order matters for command targeting.
 - **Filtering:** an ID is kept only when it resolves to a live entity whose own `team` equals the
   manager's `team` and which has a `SelectableComponent`. Stale or unknown IDs are dropped.
 - **Despawn:** when a selected entity leaves the tree, its ID is removed at once, with events.
+- **Containment (M9-02):** with `containment` set to a `ContainmentBridge`, an entity inside a container
+  (a garrison or transport) is not selectable, and a selected entity that enters one leaves the selection,
+  with events (see Containment in Gameplay modules).
 - **Events (E-02)**, on each actual change and only then, to the `selection_events` channel:
   `entity_deselected` per removed ID, `entity_selected` per added ID, then one `selection_changed` with
   `payload.selected` holding the full ordered list. The `selection_changed(ids)` signal carries the
