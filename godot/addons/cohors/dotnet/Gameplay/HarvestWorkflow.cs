@@ -180,11 +180,15 @@ public sealed class HarvestWorkflow
 		return amount;
 	}
 
-	/// <summary>Restarts a done workflow, keeping its load, so a failed or cancelled run can be retried.</summary>
+	/// <summary>
+	/// Restarts a done workflow, keeping its load, so a failed or cancelled run can be retried. On a running workflow
+	/// (after an interruption) it keeps the phase and only asks movement again on the next step.
+	/// </summary>
 	public void Resume()
 	{
 		if (!IsDone)
 		{
+			_moving = false;
 			return;
 		}
 		Result = HarvestResult.None;

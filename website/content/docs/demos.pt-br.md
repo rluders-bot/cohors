@@ -19,6 +19,7 @@ lançadora lista todas.
 | Construtor de base | posicionar um edifício, coletar, enfileirar e produzir uma unidade | M6 |
 | Combate | esquadrões, ataques, projéteis, habilidades | M6 |
 | Escaramuça de esquadrão | formação, ataque, dano, destruir um alvo (M6-07) | M6 |
+| Coleta | coletores coletam e entregam como tarefas, políticas do jogo, cancelar e reatribuir (M8-03) | M8 |
 
 A primeira parte do Sandbox já existe: `godot/demo/sandbox/sandbox_2d.tscn` mostra uma unidade sobre
 uma grade, posicionada pelo adaptador espacial 2D, com um `CameraController2D` que se move (setas,

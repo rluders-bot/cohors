@@ -56,4 +56,19 @@ delegates all arithmetic to `EconomyModule`. Assign `channel` to also emit `Game
 `GameEvents.RESOURCE_DEPLETED` (E-05). Call `use_economy()` to share one `EconomyModule` between nodes.
 `ResourceEntity` creates a `CollectableComponent` when its scene has none.
 
-Out of scope here: harvesting AI, worker states, drop-off pathing, UI and trading.
+## Harvesting (M8-03)
+
+The gather-and-deliver loop is a consumer of this module, in `addons/cohors/dotnet/Gameplay/`:
+
+| Piece | Role |
+|---|---|
+| `HarvestWorkflow` | One collector's loop: select a node, move, `ExtractInto` a finite cargo `ResourceStock`, move, deposit what the stock accepts, repeat. Game decisions behind `IHarvestPolicy`, movement behind `IHarvestHost`. |
+| `HarvestTaskHandler` | `ITaskHandler` (C-23) that runs the workflow as a task: owner = collector, payload = packed node ID or -1. One workflow per collector, so the load stays with the collector across cancel, interruption and reassignment; `Forget` hands it to the game (no implicit refund). |
+| `HarvestModel` | GDScript face: a `TaskSchedulerModel` handler object over an `EconomyModule`, with host and policy as GDScript objects and drop-offs resolved to stock handles; `harvest_event` signal. |
+
+Task outcomes: `completed`, or failed with `no_node_available`, `node_unreachable`, `no_drop_off_available`,
+`collector_lost`. The payload node is the first target only; later nodes come from `IHarvestPolicy.SelectNode`.
+Tests: `tests/csharp/HarvestWorkflowTest.cs`, `tests/csharp/HarvestTaskHandlerTest.cs`,
+`tests/gdscript/test_harvest_model.gd`. Demo: `demo/harvesting/`.
+
+Out of scope here: worker unit classes, autonomous resource selection AI, UI and trading.
