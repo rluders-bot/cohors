@@ -23,6 +23,7 @@ controls. A launcher scene lists them.
 | Squads | two squads and individual units on one squad registry: squad orders, transfer, despawn, dissolve (M9-01) | M9 |
 | Team modifiers | two teams with a doctrine each: passive modifier and strategic ability (M10-04) | M10 |
 | Construction | placement preview and commit, builder work, cancellation, the host spawning the building (M8-04) | M8 |
+| Path scatter | fence posts and seeded trees placed along `Path3D`s by `PathScatter3D`, snapped to the ground (#46) | — |
 
 The first piece of the Sandbox is in: `godot/demo/sandbox/sandbox_2d.tscn` shows one unit on a grid,
 placed through the 2D spatial adapter, with a `CameraController2D` that pans (arrow keys, screen edges)

@@ -1,9 +1,9 @@
 ---
 title: Editor, debug, and plugin
-description: Editor modules and validation, the debug dock, the navigation overlays, and the plugin registration table.
+description: Editor modules and validation, the debug dock, the navigation overlays, map authoring, and the plugin registration table.
 ---
 
-Editor tooling (C-21): module registration, inspector warnings, the headless validation command, the debug dock, and the navigation grid overlays (C-20 benchmarks live under [Performance budgets](../performance-budgets)).
+Editor tooling (C-21): module registration, inspector warnings, the headless validation command, the debug dock, the navigation grid overlays, and the `PathScatter3D` map-authoring node (C-20 benchmarks live under [Performance budgets](../performance-budgets)).
 
 ## GDScript types
 
@@ -92,6 +92,16 @@ What the navigation overlays draw, independent of 2D or 3D.
 Extends `RefCounted`. Source: `addons/cohors/debug/navigation_grid_overlay_model.gd`.
 
 - **Methods:** `has_grid() -> bool`, `size() -> Vector2i`, `cell_size() -> float`, `origin() -> Vector2`, `chunk_size() -> int`, `cell_rect(cell) -> Rect2`, `cell_at(point) -> Vector2i`, `in_bounds(cell) -> bool`, `visible_rect(focus, budget) -> Rect2i`, `is_blocked(cell) -> bool`, `cost_at(cell) -> int`, `chunk_of(cell) -> Vector2i`, `chunk_revision(chunk) -> int`, `flow_directions(goal, cells, dimension) -> PackedVector2Array`, `path(from, to, dimension) -> PackedVector2Array`, `hover_info(point, flow_goal, dimension) -> Dictionary`, `format_info(info) -> String`
+
+### `PathScatter3D`
+
+A map-authoring node: places copies of a scene along its parent `Path3D` by spacing or count, with start and end offsets, tangent alignment, seeded random yaw, offset, and scale, and an optional downward ground snap. The copies are saved child nodes, regenerated when the curve or a setting changes; **Bake** keeps them and removes the node as one undoable action. See [Map authoring](../../systems/map-authoring).
+
+Extends `Node3D`. Source: `addons/cohors/features/authoring/path_scatter_3d.gd`.
+
+- **Exports:** `regenerate_action`, `bake_action`, `scene`, `mode`, `spacing`, `count`, `start_offset`, `end_offset`, `align_to_path`, `random_seed`, `random_yaw`, `random_offset`, `random_scale`, `snap_to_ground`, `ground_collision_mask`, `ground_ray_length`
+
+- **Methods:** `placement_offsets(length, placement_mode, step, copies, start, end, closed) -> PackedFloat32Array` (static), `generated_nodes() -> Array[Node]`, `placement_transforms() -> Array[Transform3D]`, `regenerate() -> Array[Node]`, `bake(undo_redo) -> Array[Node]`
 
 ### `ResourceWarningsPanel`
 

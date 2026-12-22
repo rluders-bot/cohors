@@ -1,0 +1,77 @@
+---
+title: Map authoring
+description: Place fence posts, trees, and rocks along a Path3D with PathScatter3D, then bake them into plain nodes.
+---
+
+<Status state="done" /> `PathScatter3D` is a `@tool` node that places copies of a scene along its parent
+`Path3D`. Draw the path with Godot's path tools; the copies follow it while you edit. It runs at runtime
+too, so a procedural map can build a `Path3D` in code and add a `PathScatter3D` to it.
+
+<Steps>
+  <Step>Add a `Path3D` and draw its curve.</Step>
+  <Step>Add a `PathScatter3D` as a child of the `Path3D` and set `scene` (a fence post, a tree).</Step>
+  <Step>Pick `mode`: `SPACING` (one copy every `spacing` metres) or `COUNT` (`count` copies, evenly spread).</Step>
+  <Step>Tune the offsets, alignment, randomness, and ground snap. The copies regenerate on every change.</Step>
+  <Step>Press **Bake** when the layout is final, to edit the copies by hand.</Step>
+</Steps>
+
+## Settings
+
+| Export | Meaning |
+|---|---|
+| `scene` | the `PackedScene` to place |
+| `mode` | `SPACING` or `COUNT` |
+| `spacing` | metres between two copies (`SPACING`); the remainder after the last whole step stays empty |
+| `count` | number of copies (`COUNT`), from the start to the end offset with both ends included; one copy sits at the start |
+| (both modes) | at most `MAX_COPIES` (10,000) copies per node |
+| `start_offset`, `end_offset` | metres of path left empty at each end; offsets that overlap place nothing |
+| `align_to_path` | turn each copy's -Z axis (Godot's forward) to the path's horizontal direction; copies stay upright |
+| `random_seed` | seed of every random value; the same seed and settings always give the same copies |
+| `random_yaw` | a random turn in [-`random_yaw`, `random_yaw`] degrees around the up axis |
+| `random_offset` | a random move in [-x, x], [-y, y], [-z, z] metres along the copy's axes (aligned: x is across the path, z along it) |
+| `random_scale` | a uniform scale in [x, y] (x is the minimum, y the maximum) |
+| `snap_to_ground` | cast a ray down from each placement (`ground_ray_length` metres above to the same below, on `ground_collision_mask`) and put the copy on the first hit; no hit keeps the path height |
+
+Distances are measured along the baked curve, in the `Path3D`'s local space. On a closed curve
+(`Curve3D.closed`) with no offsets, the last copy is dropped when it would land on the first.
+
+## Generated copies
+
+- The copies are real children of the `PathScatter3D`, saved with the scene (their owner is the scene's
+  root), named after the scene's root node plus an index (`FencePost0`, `FencePost1`, ...).
+- They regenerate when the curve changes (`Path3D.curve_changed`), when a setting changes, and when
+  the `PathScatter3D` itself moves. **Regenerate** in the inspector, or `regenerate()`, does it on demand
+  (after editing the placed scene, for example).
+- Regeneration replaces only the children it generated; other children you add are kept. Hand edits
+  to a generated copy are lost on the next regeneration: bake first.
+- In `_ready` the node generates its copies only when it has none, so a saved scene loads as saved.
+- Regeneration is deterministic, so undoing a setting or a curve edit in the editor restores the
+  previous copies: those edits are already undoable, and regeneration adds no undo step of its own.
+
+## Bake
+
+**Bake** (or `bake()`) moves the copies under the `Path3D`, keeping their global transforms, makes them
+plain nodes, and removes the `PathScatter3D`. In the editor it is one undoable action of the
+`EditorUndoRedoManager`; **Undo** puts the node and its copies back. From code, `bake(undo_redo)`
+records the same action in your own `UndoRedo`; without one the node is freed.
+
+## From code
+
+```gdscript
+var path := Path3D.new()
+path.curve = Curve3D.new()
+path.curve.add_point(Vector3.ZERO)
+path.curve.add_point(Vector3(20, 0, 0))
+add_child(path)
+
+var scatter := PathScatter3D.new()
+scatter.scene = preload("res://props/fence_post.tscn")
+scatter.spacing = 1.5
+path.add_child(scatter)  # generates 14 posts in _ready
+```
+
+`placement_offsets()` (static) and `placement_transforms()` return the offsets and the `Path3D`-local
+transforms without placing anything.
+
+The demo is `godot/demo/path_scatter/path_scatter_3d.tscn` (launcher entry **Path scatter**). Out of scope: a
+2D version and terrain snapping beyond the downward ray.
