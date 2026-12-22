@@ -1,0 +1,71 @@
+---
+title: "World: environment geometry and logistics"
+description: The shared environment geometry snapshot and its publisher, and the optional directed logistics graph.
+---
+
+Two world-level data layers that other modules read: the shared environment geometry (M8-10), which vision, cover, and line-of-fire queries read, and the optional logistics graph (M11-05). Both are plain C# with immutable snapshots, so a batch of queries reads exactly one generation or revision. See `docs/environment-geometry.md` and `docs/logistics.md` in the repository.
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here.
+
+#### `EnvironmentGeometryRuntime`
+
+The host wiring for the environment geometry: binds a `NavigationGridRuntime` and an optional `EnvironmentGeometryResource` to an `EnvironmentGeometryPublisher`. `commit()` publishes staged edits and navigation changes as one generation and returns it; it returns 0 when there is no grid or the authored data does not fit it. Setting either export drops the published geometry.
+Source: `addons/cohors/dotnet/Environment/EnvironmentGeometryRuntime.cs`.
+
+- **Exports:** `Navigation`, `Geometry`
+
+- **Methods:** `commit() -> int`, `has_snapshot()`, `get_generation()`, `get_source_revision()`, `get_chunk_source_revision(chunk)`, `stage_occlusion(cell, state, top_height) -> bool` (`state` is an `OcclusionState` value), `stage_terrain_tag(cell, tag) -> bool`, `occlusion_at(cell)`, `top_height_at(cell)`, `terrain_tag_at(cell)`, `ground_elevation_at(cell)`
+
+#### `EnvironmentGeometryResource`
+
+The authored companion layer saved as a Resource: per-cell occlusion and terrain tags for one `NavigationGridResource` layout. `Data` holds the serialized form; `set_cells` builds it and returns `""` or the error.
+Source: `addons/cohors/dotnet/Environment/EnvironmentGeometryResource.cs`.
+
+- **Exports:** `Data`
+
+- **Methods:** `set_cells(width, height, chunk_size, occlusion, top_height, terrain_tag) -> String`, `has_data()`, `width_cells()`, `height_cells()`, `chunk_size()`, `occlusion_at(x, y)`, `top_height_at(x, y)`, `terrain_tag_at(x, y)`
+
+### Environment geometry (C#)
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `EnvironmentGeometryPublisher` | class | Builds and publishes snapshots from a `NavigationWorld` plus optional authored occlusion and terrain data. The world is only read. |  |
+| `EnvironmentGeometrySnapshot` | class | An immutable, committed view of the geometry. Holding a reference is the whole pinning protocol: a batch that reads through one snapshot sees exactly one generation. |  |
+| `EnvironmentGeometryData` | class | The authored (baked) companion layer: per-cell occlusion and terrain tag in the chunk layout of a `NavigationWorld`, with no cell size or origin of its own. |  |
+| `EnvironmentCell` | record struct | One cell of a snapshot: ground elevation, occlusion state and its source, occluder top height (NaN when unknown), and terrain tag. |  |
+| `OcclusionState` | enum | Unknown, Open, Occluder. `Unknown` is the absence of data: never an implicit wall nor an implicit open cell, so consumers pick their own policy. |  |
+| `OcclusionSource` | enum | Where a cell's occlusion came from: None, Authored, or NavigationBlocked. |  |
+| `EnvironmentGeometryFormatException` | class | Raised when serialized geometry data is malformed, unsupported, or does not fit its grid. |  |
+
+### Logistics (C#)
+
+The explicit directed logistics graph (M11-05): no Node, no scene-tree scan, no navigation, and no resource balances. The host adds nodes, anchored to its entities or control points, and edges; changes are staged and applied by `Commit`; queries run on an immutable `LogisticsSnapshot`.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `LogisticsGraph` | class | The mutable graph: stage node and edge changes, then `Commit` them as one revision. |  |
+| `LogisticsSnapshot` | class | An immutable view at one revision and the home of every query. Queries are pure and give the same answer for the same snapshot and arguments. |  |
+| `LogisticsQueryCache` | class | An optional memo for repeated queries, tied to one revision; the first query after a commit that changed anything clears it. |  |
+| `NodeId` | record struct | A stable node identity, issued from 1 and never reused; 0 is invalid. |  |
+| `EdgeId` | record struct | A stable edge identity, with the same rules as `NodeId`. |  |
+| `NodeSpec` | record struct | What a host gives `AddNode`; `Anchor` is the world entity or control point the node stands for, only stored. |  |
+| `EdgeSpec` | record struct | What a host gives `AddEdge`: directed, with an optional capacity (null is unlimited) and a cost. |  |
+| `NodeInfo` | record | A read-only node as of one revision. |  |
+| `EdgeInfo` | record | A read-only edge as of one revision. |  |
+| `AccessPolicy` | class | Who may route through a node or edge: the owner team and an allow list chosen by the host. Immutable. |  |
+| `AccessMode` | enum | Public, OwnerOnly, AllowList. |  |
+| `MutationKind` | enum | The staged changes: add or remove a node or an edge, and set enabled, owner, capacity, or cost. |  |
+| `MutationStatus` | enum | Applied, StaleId, UnknownEndpoint, InvalidValue. |  |
+| `MutationOutcome` | record struct | One staged mutation's outcome, in staging order; a rejected mutation changes nothing. |  |
+| `CommitReport` | record | The result of `Commit`: the outcomes, and a `Revision` that advances by one only when something changed. |  |
+| `ConnectivityQuery` | record struct | Is the target reachable from the source for a requester, following edge direction? |  |
+| `ConnectivityResult` | record struct | The answer, with the lowest total cost and the hop count of the chosen route (ties: fewer hops, then lowest IDs). |  |
+| `ConnectivityStatus` | enum | Connected, Unreachable, UnknownNode. |  |
+| `UnreachableReason` | enum | None, SourceBlocked, TargetBlocked, NoRoute. |  |
+| `FlowQuery` | record struct | Can a demand in units per tick move from source to target, summed over every usable route? |  |
+| `FlowResult` | record | The maximum flow up to the demand and, when capacity is short, the bottleneck: the saturated edges of the minimum cut. |  |
+| `FlowStatus` | enum | Feasible, InsufficientCapacity, Unreachable, UnknownNode, InvalidDemand. |  |

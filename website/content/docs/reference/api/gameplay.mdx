@@ -221,6 +221,70 @@ Source: `addons/cohors/dotnet/Combat/ProjectileSimulationBridge.cs`.
 
 - **Methods (PascalCase, as declared):** `SetDamageSink(sink: Callable)`, `SetTargets(ids, positions)`, `Spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int`, `Cancel(id) -> bool`, `Step(dt)`, `GetStates() -> Dictionary`, `DrainEvents() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `SetDamageSink`.
 
+#### `BuildingDefinition`
+
+A Resource with one building's placement data, authored in the editor: the opaque definition key, the footprint, and the work its construction site needs. No logic and no scene: what the key means and which scene your game spawns on completion stay with your game. `ToFootprint()` builds the `Footprint` that `ConstructionSystem` places.
+Source: `addons/cohors/dotnet/Construction/BuildingDefinition.cs`.
+
+- **Exports:** `DefinitionKey`, `Size`, `Outline`, `RequiredWork`, `PassiveWorkPerTick`
+
+#### `ConstructionBridge`
+
+The GDScript handle on one `ConstructionSystem`. The C# core owns validation, the atomic commit, the site lifecycle, and the work accounting; GDScript supplies the placement world (an object with `query`, `try_reserve`, `release`, and `is_reserved`) and named constraint Callables. Requests and sites are Dictionaries.
+Source: `addons/cohors/dotnet/Construction/ConstructionBridge.cs`.
+
+- **Signals:** `site_placed(site: Dictionary)`, `site_started(site: Dictionary)`, `site_completed(site: Dictionary)`, `site_cancelled(site: Dictionary, detail: String, reservation_released: bool)`, `site_failed(site: Dictionary, detail: String, reservation_released: bool)`
+
+- **Methods:** `configure(world) -> bool`, `add_constraint(name, check) -> bool`, `remove_constraint(name) -> bool`, `preview(request) -> Dictionary`, `commit(request) -> Dictionary`, `commit_batch(requests) -> Array[Dictionary]`, `contribute_batch(sites, builders, amounts, tick) -> PackedInt32Array` (one `ContributionStatus` per entry), `step() -> int`, `cancel(site, detail) -> bool`, `fail(site, detail) -> bool`, `get_site(site) -> Dictionary`, `get_tick()`, `get_active_site_count()`, `get_constraint_count()`
+
+#### `ContainmentBridge`
+
+The GDScript handle on one `ContainmentRegistry`: membership, capacity, exit validation, and destruction outcomes stay in the registry and its rules; this class converts IDs and positions and turns registry events into signals. Calls that can fail return `""` on success, otherwise the `ContainmentResult` name.
+Source: `addons/cohors/dotnet/Gameplay/ContainmentBridge.cs`.
+
+- **Signals:** `occupant_entered(container: int, occupant: int)`, `occupant_left(container: int, occupant: int, kind: String, position: Variant)`, `container_destroyed(container: int)`
+
+- **Methods:** `set_acceptance(acceptance)`, `set_passable(passable)`, `register_container(container, capacity, suspend_occupants, destroy_occupants) -> bool`, `register_transport(container, capacity, unload_radius, position, destroy_occupants) -> bool`, `register_garrison(container, capacity, exit_radius, exit_point, destroy_occupants) -> bool`, `enter(container, occupant) -> String`, `exit(occupant, position) -> String`, `eject(occupant) -> String`, `notify_destroyed(id) -> bool`, `is_spatial(id)`, `is_contained(id)`, `is_suspended(id)`, `is_container(id)`, `container_of(occupant)`, `get_occupants(container)`, `get_contained()`, `free_slots(container)`, `bind_entity_events(channel) -> bool`, `unbind_entity_events()`
+
+#### `ControlPointsBridge`
+
+The GDScript handle on `ControlPoints`: the registry, one batched evaluation per simulation tick, and the transition events. Ownership goes through the GDScript `OwnershipService` by way of `AnchorOwnership`, so a point is owned by whoever owns its anchor entity. `get_state` returns a `ControlPointState` value, or -1 for an unknown point.
+Source: `addons/cohors/dotnet/Gameplay/ControlPointsBridge.cs`.
+
+- **Methods:** `configure(ownership_service) -> bool`, `add_point(id, policy: Dictionary, position: Vector2, anchor) -> bool`, `remove_point(id) -> bool`, `has_point(id)`, `get_ids()`, `get_state(id)`, `get_progress(id)`, `get_owner(id)`, `get_capturer(id)`, `get_revision(id)`, `get_anchor(id)`, `get_position(id)`, `get_radius(id)`, `set_locked(id, locked, tick) -> bool`, `set_disabled(id, disabled, tick) -> bool`, `evaluate(tick, points, entities, teams) -> bool` (one presence per index), `drain_events() -> Array[Dictionary]`
+
+#### `CoverBridge`
+
+The GDScript handle on the cover and terrain queries: the same contract as `CoverQuery`, over a grid and a shared geometry publisher that the bridge owns. Edits are staged and become visible on `Commit`.
+Source: `addons/cohors/dotnet/Combat/CoverBridge.cs`.
+
+- **Methods (PascalCase, as declared):** `Configure(widthCells, heightCells, cellSize, origin)`, `SetElevation(cell, elevation) -> bool`, `SetOccluder(cell, topHeight) -> bool`, `ClearOccluder(cell) -> bool`, `SetTerrainTag(cell, tag) -> bool`, `Commit()`, `GetRevision()`, `Query(attackerGround, attackerHeight, targetGround, targetHeight, targetRadius) -> Dictionary`, `GetTerrainFacts(ground) -> Dictionary`
+
+#### `HarvestModel`
+
+The GDScript face of the harvest task: a `HarvestTaskHandler` over the economy of an `EconomyModule`, with the host (`is_alive`, `move_to`, `in_range`) and the policy (`select_node`, `resource_type`, `capacity`, `collect_amount`, `interaction_range`, `select_drop_off`, `drop_off_stock`, `should_continue`) supplied as GDScript objects. It is itself a `TaskSchedulerModel` handler. `harvest_event` reports each workflow event; `result` is `""` until `finished`.
+Source: `addons/cohors/dotnet/Gameplay/HarvestModel.cs`. Contracts and events: C-17, C-23.
+
+- **Signals:** `harvest_event(kind: String, collector: int, node: int, drop_off: int, type: String, amount: int, result: String)`
+
+- **Methods:** `configure(economy, host, policy) -> bool`, `is_configured()`, `is_eligible(owner, task, payload, subject) -> bool`, `update(task, owner, payload, tick, ticks_running, resumed)`, `on_interrupted(task, owner, reason)`, `on_ended(task, owner, state, reason)`, `get_carried(collector)`, `get_carried_type(collector)`, `get_phase(collector)`, `get_node(collector)`, `get_deliveries(collector)`, `forget(collector) -> Dictionary`
+
+#### `LineOfFireBridge`
+
+The GDScript handle on the direct-fire query, for demos and scripts. It owns a small `NavigationWorld` and an `EnvironmentGeometryPublisher`: occluder edits are staged and published by `Commit`, and `QueryBatch` answers one `LineOfFireOutcome` per segment.
+Source: `addons/cohors/dotnet/Combat/LineOfFireBridge.cs`.
+
+- **Methods (PascalCase, as declared):** `Configure(width, height, origin, cellSize)`, `SetOccluder(x, y, topHeight)`, `ClearOccluder(x, y)`, `Commit() -> int` (the snapshot generation), `GetRevision()`, `QueryBatch(starts, ends) -> PackedInt32Array`
+
+#### `SquadRegistryBridge`
+
+The GDScript face over one shared `SquadRegistry`: every squad created here lives in the same registry, so the one-squad-per-entity rule, atomic transfer, and batches hold across all of them. `create_squad` returns a `SquadBridge` bound to this registry.
+Source: `addons/cohors/dotnet/Gameplay/SquadRegistryBridge.cs`. Contracts and events: C-19.
+
+- **Signals:** `squad_created(squad)`, `squad_dissolved(squad)`, `member_added(squad, member)`, `member_removed(squad, member, reason: String)`, `leader_changed(squad, leader)`
+
+- **Methods:** `create_squad(id = 0) -> SquadBridge`, `dissolve(squad) -> bool`, `has_squad(squad)`, `get_squads()`, `squad_of(member)`, `set_alive(member, alive)`, `transfer(member, to_squad) -> bool`, `notify_destroyed(member) -> bool`, `apply(changes) -> Array` (an atomic batch), `bind_entity_events(channel) -> bool`, `unbind_entity_events()`
+
 ### C# types
 
 Plain C# types for gameplay code in the `RTSFramework` assembly.
@@ -243,6 +307,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `HarvestPhase` | enum | Where a harvest workflow is: selecting, moving to the node, gathering, moving to the drop-off, delivering, or done. | C-17 |
 | `HarvestResult` | enum | How a workflow ended: completed, cancelled, no node available, node unreachable, or no drop-off available. | C-17 |
 | `HarvestWorkflow` | class | A generic gather-and-deliver loop for one collector over `ResourceEconomy`. It moves nothing itself; it asks an `IHarvestHost` and decides through an `IHarvestPolicy`. | C-17 |
+| `HarvestTaskHandler` | class | Plugs `HarvestWorkflow` into the task scheduler: register it for a task kind; the task's owner is the collector and its payload the packed `EntityId` of the node to harvest. | C-17, C-23 |
 | `IAbilityCostPolicy` | interface | Your extension point for ability costs: reserve all-or-nothing, commit, or release a reservation untouched. | C-19 |
 | `IAbilityHandler` | interface | The game-specific effect of an ability, run when an activation is accepted. A rejection or exception releases the cost and starts no cooldown. | C-19 |
 | `IHarvestHost` | interface | The movement and entity capability a harvest workflow requests: liveness, moving to a target, and proximity. | C-17 |
@@ -364,3 +429,77 @@ An explicit container-to-occupant relationship over entity IDs, separate from sq
 | `OccupantMode` | enum | What the host wants an occupant to be while inside: still simulated, or skipped by the host's systems. |  |
 | `StagedKind` | enum | Whether a staged request is an enter or an exit. |  |
 | `StagedOutcome` | record struct | The outcome of one staged request applied by `Commit`. |  |
+| `AnchoredContainmentRules` | class | Rules anchored at one point: occupants leave within `ExitRadius` of the anchor, on a position the host accepts, and a forced ejection places them on the anchor. The anchor is read on every check, so a moving container unloads where it is now. |  |
+| `GarrisonRules` | class | The building (garrison) adapter: occupants stay `Active` by default, for example to fire from inside, and leave within the exit radius. |  |
+| `TransportRules` | class | The transport adapter: cargo is `Suspended` by default and unloads around the transport's current position. |  |
+| `ContainmentTargetSource` | class | A targeting adapter: an `ITargetSource` that hides contained entities, so a target inside a container resolves as missing. |  |
+| `ContainmentVisionBackend` | class | A vision adapter: an `IVisionBackend` that keeps contained entities out of the wrapped backend; a contained viewer reveals nothing and a contained target is never seen. | C-15 |
+
+### Status effects (C#)
+
+Tick-driven status effects (M10-03): explicit source, target, start tick, and lifecycle state; explicit stacking; modifiers contributed through an injected `IEffectModifierSink`. The framework defines no effect; your game's meaning lives in an `IEffectHandler`. See `docs/status-effects.md` in the repository.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `StatusEffectSystem` | class | Applies, ticks, stacks, and ends effect instances; requests made during a tick commit at its end, in request order. | C-19 |
+| `EffectDefinition` | record | An immutable definition: stable ID, tick-based timings, the stacking policy, and the dispel, transfer, and source-destruction policies. |  |
+| `EffectDefinitionId` | record struct | A stable, game-authored definition key, kept across versions and saves. |  |
+| `EffectInstanceId` | record struct | A runtime instance's identity, issued in application order and never reused; 0 is invalid. |  |
+| `EffectApplication` | record struct | A request to apply a definition from a source to a target. |  |
+| `EffectApplyOutcome` | enum | Started, Refreshed, Replaced, RejectedStacking, RejectedImmune, RejectedInvalidEntity, UnknownDefinition. |  |
+| `EffectApplyResult` | record struct | The outcome of one application and the instance it started or changed. |  |
+| `EffectState` | enum | Active, Expired, Removed; the last two are terminal and only seen in an end event's snapshot. |  |
+| `EffectEndReason` | enum | Why an instance ended: expired, removed, dispelled, target destroyed, source destroyed, or replaced. |  |
+| `EffectEvent` | record struct | A lifecycle transition; `Reason` is set when it ends. |  |
+| `EffectEventKind` | enum | Started, Refreshed, Transferred, Periodic, Ended. |  |
+| `EffectSnapshot` | record struct | An immutable view of one instance at one moment. |  |
+| `EffectModifier` | record struct | One modifier an effect contributes while active; the sink gives `Attribute` and `Op` their meaning. |  |
+| `EffectContext` | class | What handlers receive; applications and removals asked for here are queued and committed at the end of the same tick. |  |
+| `EffectCapabilities` | class | The public capabilities (damage, economy, and so on) injected into effect handlers. No scene tree. |  |
+| `StackingPolicy` | enum | What a second application of the same definition does: Independent, RefreshDuration, Replace, BoundedStack, or Reject. Every definition picks one. |  |
+| `SourceDestroyedPolicy` | enum | Keep or remove an effect when its source entity is destroyed. |  |
+| `IEffectHandler` | interface | Your game's meaning for an effect; its callbacks run after the system's own state is committed. |  |
+| `IEffectImmunityPolicy` | interface | An optional host policy that refuses applications (game-specific immunities). |  |
+| `IEffectModifierSink` | interface | The injected capability that owns modifier state, keyed by effect instance; the effect system never evaluates attributes itself. |  |
+| `AttributeSetEffectSink` | class | The `IEffectModifierSink` over an `AttributeSet`: effect modifiers become `ModifierSpec` entries, tracked per instance so each one is removed again. |  |
+
+### Control points (C#)
+
+Discrete control points (M11-02): objective points with capture progress, not a territory model. A point is a stable identity with an optional anchor entity and a capture policy; ownership is read from and committed to an `IControlPointOwnership` authority, never stored by the point. See [`ControlPointsBridge`](#controlpointsbridge) for the GDScript face.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `ControlPoints` | class | The registry and the batched per-tick evaluation of every point; transitions are buffered as events. |  |
+| `ControlPointId` | record struct | The stable identity of one point, chosen by the host and never reused. |  |
+| `ControlPointPolicy` | record | The game-authored capture policy: radius and integer rates in progress units per tick, so results are exact. |  |
+| `ControlPointPresence` | record struct | One eligible entity inside one point on the tick being evaluated. |  |
+| `ControlPointState` | enum | Neutral, Owned, Contested, Locked, Disabled. |  |
+| `ControlPointStateChanged` | record struct | A point changed lifecycle state this tick. |  |
+| `ControlPointCaptured` | record struct | Ownership moved to a team; `PreviousOwner` is `NoOwner` for a neutral point. |  |
+| `ControlPointNeutralized` | record struct | An owner lost the point to neutral. |  |
+| `ControlPointTransferRejected` | record struct | The ownership authority refused a transfer; the point keeps its owner and retries next tick. |  |
+| `IControlPointOwnership` | interface | The ownership authority: reads a point's owner and commits a change atomically. `NoOwner` is the neutral owner. |  |
+| `AnchorOwnership` | class | The `IControlPointOwnership` over the GDScript `OwnershipService`: a point is owned by whoever owns its anchor entity, and a transfer is one `commit_request`. |  |
+| `SpatialPresenceAdapter` | class | Builds the presence snapshot from an `ISpatialIndex` in one batched query, so the host never scans the scene tree. | C-10 |
+| `PlanePointF` | record struct | A float point on the simulation plane (a control point's world position). |  |
+
+### Cover and line of fire (C#)
+
+Read-only combat queries over the shared environment geometry (see [World](./world)). They report generic facts and attach no damage, accuracy, or penetration meaning; your game maps them through an `ICombatFactsPolicy`. See `docs/combat.md` in the repository.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `CoverQuery` | class | Directional cover and terrain facts (M8-09): pure, allocation-free kernels over an `ICoverGeometry`. They read, never mutate, and fire no events. |  |
+| `CoverRequest` | record struct | An attacker-target pair, with absolute heights and the target's footprint radius. |  |
+| `CoverResult` | record struct | A target's directional exposure from one attacker: the fraction of sample rays that reach it, and the first blocking cell. |  |
+| `CoverClass` | enum | None, Light, Heavy, Full: a descriptor of geometry only. |  |
+| `TerrainFacts` | record struct | Generic terrain facts for one position. No balance values and no navigation cost. |  |
+| `EnvironmentQueryStatus` | enum | Ok, InvalidInput, OutOfBounds; anything other than `Ok` leaves the value fields at their defaults. |  |
+| `ICoverGeometry` | interface | Read-only environment data for the combat queries; `Revision` changes whenever any cell would read differently. |  |
+| `SnapshotCoverGeometry` | class | The `ICoverGeometry` over one committed `EnvironmentGeometrySnapshot`, so a query batch sees exactly one generation. |  |
+| `ICombatFactsPolicy` | interface | Your extension point: maps the generic facts to your game's own modifier type. Cohors ships no implementation with numbers. |  |
+| `LineOfFire` | class | The authoritative direct-fire query (M8-08): is the straight segment between two points free of occluders in an `EnvironmentGeometrySnapshot`? No physics or scene tree. |  |
+| `LineOfFireQuery` | record struct | One direct-fire segment; use `From2D` in 2D, which has no height axis. |  |
+| `LineOfFirePolicy` | record struct | The collision policy; `IgnoreEndpointCells` (default true) skips the cells that contain the endpoints. |  |
+| `LineOfFireResult` | record struct | The answer to one query, valid while the current snapshot has the same `Generation`. |  |
+| `LineOfFireOutcome` | enum | Clear, Blocked, InvalidInput, OutOfBounds, UnsupportedGeometry; only `Clear` authorizes a shot. |  |

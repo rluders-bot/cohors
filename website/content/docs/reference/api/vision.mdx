@@ -65,6 +65,16 @@ Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/
 
 - **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `get_viewers() -> Array[Dictionary]`, `get_tick() -> int`, `step_backend() -> void`
 
+### `VisionRayDebug3D`
+
+A debug overlay (M8-07) that draws why one viewer cell does or does not see a target cell under the height-aware policy: a line from the eye to the target, and a bar per sampled cell, red when it occludes and green when the ray clears it. The first blocking cell gets a yellow marker. Pass it the Dictionary that `VisionManager.trace_ray()` returns, so it cannot disagree with the backend.
+
+Extends `Node3D`. Source: `addons/cohors/features/vision/vision_ray_debug_3d.gd`.
+
+- **Exports:** `clear_color`, `blocked_color`, `first_blocker_color`, `ray_color`, `cell_size`
+
+- **Methods:** `show_trace(trace, viewer_cell, target_cell) -> int`, `clear() -> void`
+
 ## C# types
 
 ### Types you use from GDScript
@@ -102,3 +112,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `VisionImplementation` | enum | Which IVisionBackend VisionBackends.Create returns. |  |
 | `VisionTarget` | record struct | An entity whose visibility is tracked: it is revealed to a team when its cell is visible to it. |  |
 | `VisionViewer` | record struct | A unit that sees: position on the grid plane, sight radius, team, and an optional facing cone. | C-15 |
+| `VisionPolicy` | enum | The occlusion policy of `GridVisionBackend` (M8-07): `Flat` (the default) or `HeightAware2_5D`, active once `EnableHeightAware` was called and an environment snapshot is set. |  |
+| `HeightAwareOptions` | record | Settings of the height-aware policy in world units: how far above its ground a blocked cell with no explicit occluder top occludes, and the sample height. |  |
+| `VisionRayTrace` | record | The result of `GridVisionBackend.TraceRay`, for debug views; `InBounds` is false when an endpoint is outside the grid, the eye height is not finite, or the height-aware policy is not active. |  |
+| `VisionRaySample` | record struct | One cell a debug trace sampled: the ray height at the cell, the cell's occluder top, and whether it occluded. |  |

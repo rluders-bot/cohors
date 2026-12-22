@@ -7,6 +7,42 @@ Navigation (C-07, C-08) answers path queries over a grid or a Godot navmesh in 2
 
 ## GDScript types
 
+### `DomainConnector`
+
+The only way a path may change movement domain (M11-01): it joins one position in `from_domain` to one position in `to_domain`, such as a ramp, a shore access, a landing pad, or a portal. Positions are `Vector2` in 2D and `Vector3` in 3D, in each domain's own space. `kind` is a label for tools; `cost` is the extra path cost of the crossing.
+
+Extends `Resource`. Contracts and events: C-07. Source: `addons/cohors/features/navigation/domain_connector.gd`.
+
+- **Exports:** `id`, `kind`, `from_domain`, `to_domain`, `from_position`, `to_position`, `cost`, `bidirectional`
+
+- **Methods:** `leaves(domain_id) -> bool`, `other_side(domain_id) -> StringName`, `entry_position(domain_id) -> Variant`, `exit_position(domain_id) -> Variant`, `get_warnings() -> PackedStringArray`, `is_valid() -> bool`
+
+### `DomainNavigation`
+
+Domain-aware path queries over the existing navigation backend contract (M11-01). Each registered `MovementDomain` is bound to a backend, and a query runs on the backend of the domain its `NavigationProfile` selects, so a path stays inside one domain. A route crosses domains only through a `DomainConnector`, as an Array of legs `{domain, path, connector}`; it is empty when there is none. Queries are deterministic. Refusals return a `Reason`, where `OK` is 0.
+
+Extends `RefCounted`. Contracts and events: C-07. Source: `addons/cohors/features/navigation/domain_navigation.gd`.
+
+- **Methods:** `bind_backend(domain_id, backend) -> Reason`, `get_backend(domain_id) -> Object`, `add_connector(connector) -> Reason`, `remove_connector(id) -> bool`, `connector_ids() -> Array[StringName]`, `validate_domain(domain_id) -> Reason`, `validate_query(profile, from) -> Reason`, `find_path(profile, from, to) -> Variant`, `find_paths(profile, queries) -> Array`, `is_reachable(profile, from, to) -> bool`, `find_route(from_domain, from, to_domain, to) -> Array`, `find_routes(queries) -> Array`, `get_revision() -> String`, `get_route_cache_stats() -> Dictionary`
+
+### `MovementDomain`
+
+A stable, registered identifier for one way of moving through the map (ground, water, air) with explicit query semantics (M11-01). It names the spatial dimension it serves; the navigation data behind it is whatever backend your game binds in `DomainNavigation`. `GROUND` is the domain every `NavigationProfile` selects by default.
+
+Extends `Resource`. Contracts and events: C-07. Source: `addons/cohors/features/navigation/movement_domain.gd`.
+
+- **Exports:** `id`, `display_name`, `dimension` (0 any, 2, or 3)
+
+- **Methods:** `accepts_dimension(backend_dimension) -> bool`, `is_compatible_with(other) -> bool`, `get_warnings() -> PackedStringArray`, `is_valid() -> bool`
+
+### `MovementDomainRegistry`
+
+The set of registered `MovementDomain`s (M11-01). A new registry already holds the ground domain, so a game that registers nothing keeps the ground-only behaviour. IDs are unique and listed in sorted order.
+
+Extends `RefCounted`. Contracts and events: C-07. Source: `addons/cohors/features/navigation/movement_domain_registry.gd`.
+
+- **Methods:** `register(domain) -> bool`, `has(id) -> bool`, `get_domain(id) -> MovementDomain`, `ids() -> Array[StringName]`
+
 ### `MovementProfile`
 
 A Resource with the steering configuration: speed, acceleration, arrival, separation, and avoidance. Bind it to units; lengths are world units.
