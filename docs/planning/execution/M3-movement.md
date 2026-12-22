@@ -456,12 +456,12 @@ numbers pass; tune the system.
 
 ## M3 completion checklist
 
-- [ ] Movement has one owner and one integration step.
-- [ ] Steering stages are deterministic and tested.
-- [ ] The spatial hash is batched in C# and C++.
-- [ ] Native steering matches the C# reference within tolerance.
-- [ ] Formations are authorable and assign slots deterministically.
-- [ ] The duplicate movement path is removed.
-- [ ] 1,000 units traverse a choke point in 2D and 3D.
-- [ ] The crowd report compares against the baseline and budgets.
-- [ ] No per-entity-per-frame cross-tier call was introduced.
+- [x] Movement has one owner and one integration step. (#176, #180)
+- [x] Steering stages are deterministic and tested. (#173)
+- [x] The spatial hash is batched in C# and C++. (#175, #177)
+- [x] Native steering matches the C# reference within tolerance. (#178)
+- [x] Formations are authorable and assign slots deterministically. (#174, #179)
+- [x] The duplicate movement path is removed. (#180)
+- [x] 1,000 units traverse a choke point in 2D and 3D. (#181)
+- [x] The crowd report compares against the baseline and budgets. (#181)
+- [x] No per-entity-per-frame cross-tier call was introduced. (#173–#181)

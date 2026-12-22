@@ -411,11 +411,11 @@ built only from public modules, in both dimensions.
 
 ## M6 completion checklist
 
-- [ ] Damage, attack, and projectiles use one combat model and emit events.
-- [ ] Resources collect and deplete through the economy module.
-- [ ] Production queues advance on the tick and emit progress.
-- [x] Squads share orders and abilities respect cooldowns.
-- [x] Both feature demos (M6-07, M6-08) run in 2D and 3D from public modules.
-- [ ] The old combat bugs and typo lookups are gone.
-- [ ] Every system has a recorded language tier and a benchmark where required.
-- [ ] No prototype combat, resource, or construction script remains in the addon.
+- [x] Damage, attack, and projectiles use one combat model and emit events. (#197, #199, #198)
+- [x] Resources collect and deplete through the economy module. (#200)
+- [x] Production queues advance on the tick and emit progress. (#202)
+- [x] Squads share orders and abilities respect cooldowns. (#206)
+- [x] Both feature demos (M6-07, M6-08) run in 2D and 3D from public modules. (#210, #317)
+- [x] The old combat bugs and typo lookups are gone. (#197, #198, #199)
+- [x] Every system has a recorded language tier and a benchmark where required. (#197–#206)
+- [x] No prototype combat, resource, or construction script remains in the addon. (#197–#202)

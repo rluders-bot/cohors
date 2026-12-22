@@ -519,11 +519,11 @@ and order events from channels.
 
 ## M1 completion checklist
 
-- [ ] Every entity has a stable ID with generation.
-- [ ] The registry resolves and recycles IDs safely.
-- [ ] Components are resolved by type.
-- [ ] Selection and commands use IDs.
-- [ ] Events travel through channels, not global placeholder state.
-- [ ] Modules declare inputs, outputs, dependencies, and backends.
-- [ ] The 2D and 3D demos both select and issue commands.
-- [ ] No task in this milestone added per-entity per-frame cross-tier work.
+- [x] Every entity has a stable ID with generation. (#148, #152)
+- [x] The registry resolves and recycles IDs safely. (#150)
+- [x] Components are resolved by type. (#153)
+- [x] Selection and commands use IDs. (#154, #155)
+- [x] Events travel through channels, not global placeholder state. (#149, #158)
+- [x] Modules declare inputs, outputs, dependencies, and backends. (#151)
+- [x] The 2D and 3D demos both select and issue commands. (#156)
+- [x] No task in this milestone added per-entity per-frame cross-tier work. (#148–#158)

@@ -460,12 +460,12 @@ Node path available for special units.
 
 ## M4 completion checklist
 
-- [ ] `SimulationWorld` runs a fixed tick without SceneTree access.
-- [ ] SoA storage holds 10,000 entities without an object per unit.
-- [ ] Snapshots are double-buffered and dirty-ID based.
-- [ ] Node and MultiMesh presentation adapters work in 2D and 3D.
-- [ ] Selection and commands use IDs and the spatial index.
-- [ ] Replays are reproducible from seed and command log.
-- [ ] The tick tier decision is measured and recorded.
-- [ ] The 5,000-unit demo meets or reports against the budgets.
-- [ ] No per-entity-per-frame cross-tier calls exist in the demo paths.
+- [x] `SimulationWorld` runs a fixed tick without SceneTree access. (#183)
+- [x] SoA storage holds 10,000 entities without an object per unit. (#184)
+- [x] Snapshots are double-buffered and dirty-ID based. (#182)
+- [x] Node and MultiMesh presentation adapters work in 2D and 3D. (#186, #189)
+- [x] Selection and commands use IDs and the spatial index. (#187)
+- [x] Replays are reproducible from seed and command log. (#185)
+- [x] The tick tier decision is measured and recorded. (#190)
+- [x] The 5,000-unit demo meets or reports against the budgets. (#193)
+- [x] No per-entity-per-frame cross-tier calls exist in the demo paths. (#192, #193)

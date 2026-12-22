@@ -1,6 +1,6 @@
 # Development Sequence, Status, and Blocked Items
 
-Status snapshot: **2026-12-14**. This file is the single place that answers *what is next, what is
+Status snapshot: **2026-12-22**. This file is the single place that answers *what is next, what is
 blocked, and why*. Task scope lives in the per-milestone files; this file only orders them. Update the
 Status column in the same PR that merges a task.
 
@@ -118,8 +118,24 @@ the listed tasks · **External** waiting on something outside the repository (se
   `docs/performance/crowd/README.md`.
 - M4-01: the `SimulationWorld` facade (C-12): fixed 30 Hz step with an external capped accumulator, five timed
   stages, a Node driver and a GDScript facade; see `docs/simulation.md`.
-- The addon and demo are still the GDScript prototype. It is replaced task by task with no
-  compatibility layer (ADR-027).
+- M4-02 to M4-09: SoA entity storage and the single ID allocator (#184), the double-buffered
+  `SnapshotBuffer` (#182), presentation adapters by `EntityId` (#186) and the MultiMesh backend (#189),
+  selection and commands on snapshots and the spatial index (#187), determinism and replay tests
+  (#185), the tick tier decision (ADR-028, #190), and the 5,000-unit demo and report (#193).
+  **M4 is complete.**
+- M5-01 to M5-05: grid vision in C# (#194) and C++ (#196), `VisionManager` on the backend with no
+  per-unit nodes (#195), the minimap on IDs (#208), and 2D/3D parity tests and an overlay (#240).
+  **M5 is complete.**
+- M6-01 to M6-08: damage (#197), attack rules (#199), projectiles split into simulation and
+  presentation (#198), economy (#200), production queues (#202), squads and abilities (#206), and the
+  economy (#210) and combat (#317) feature demos. **M6 is complete.**
+- M7-01 to M7-05: editor modules (#203), the debug dock (#201), the API reference, tutorials, and
+  changelog (#244), the release pipeline (#204), and the 5k/10k report with the console decision (#205).
+  Every M7 task is merged; the `0.1.0` release itself is not tagged yet (see the M7 completion
+  checklist).
+- Every task in §3 is Done or Cancelled; none is Ready or Blocked. The prototype has been replaced
+  task by task with no compatibility layer (ADR-027). Post-plan work (M8–M11 feature tasks and the
+  legacy issues in §7) is tracked on GitHub.
 
 ## 2. Phases
 
@@ -227,9 +243,9 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 |---|---|---|---|---|
 | 1 | **M4-01** Add the `SimulationWorld` facade with a fixed tick | #96 | M1-01, M1-09, M3-02, M2-07 | Done |
 | 2 | **M4-02** Add SoA entity storage and the ID allocator | #97 | M4-01, M1-02 | Done |
-| 3 | **M4-03** Add the double-buffered `SnapshotBuffer` with dirty IDs | #98 | M4-02 | Blocked |
-| 4 | **M4-07** Add determinism-friendly rules and replay tests | #102 | M4-01, M4-02 | Blocked |
-| 5 | **M4-04** Add presentation adapters by `EntityId` | #99 | M4-03, M1-03 | Blocked |
+| 3 | **M4-03** Add the double-buffered `SnapshotBuffer` with dirty IDs | #98 | M4-02 | Done |
+| 4 | **M4-07** Add determinism-friendly rules and replay tests | #102 | M4-01, M4-02 | Done |
+| 5 | **M4-04** Add presentation adapters by `EntityId` | #99 | M4-03, M1-03 | Done |
 | 6 | **M4-05** Add the MultiMesh presentation backend for 2D and 3D | #100 | M4-04 | Done |
 | 7 | **M4-06** Move selection and commands onto snapshots and the spatial index | #101 | M4-04, M1-08, M1-09, M3-03 | Done |
 | 8 | **M4-08** Decide the tick tier from measurement, and record it | #103 | M4-03, M4-05, M0.5-03 | Done |
@@ -242,7 +258,7 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 | 1 | **M5-01** Add the vision backend with grid visibility, C# interim | #105 | M2-03, M1-03 | Done |
 | 2 | **M5-02** Port grid visibility to C++ with equivalence tests | #106 | M2-08, M5-01 | Done |
 | 3 | **M5-03** Move `VisionManager` onto the backend and remove per-unit nodes | #107 | M5-01, M4-06 | Done |
-| 4 | **M5-04** Move the minimap to IDs and the vision backend | #108 | M5-03 | Blocked |
+| 4 | **M5-04** Move the minimap to IDs and the vision backend | #108 | M5-03 | Done |
 | 5 | **M5-05** Add 2D/3D vision parity tests and an overlay | #109 | M5-03, M5-04 | Done |
 
 ### M6
@@ -250,12 +266,12 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 | # | Task | Issue | Depends on | Status |
 |---|---|---|---|---|
 | 1 | **M6-04** Add the resource economy and collectable module | #113 | M1-04, M1-06 | Done |
-| 2 | **M6-01** Add the damage model and damageable component in C# | #110 | M1-04, M1-06, M4-01 | Blocked |
+| 2 | **M6-01** Add the damage model and damageable component in C# | #110 | M1-04, M1-06, M4-01 | Done |
 | 3 | **M6-05** Add construction and production queues as a module | #114 | M6-04, M1-04, M4-01 | Done |
 | 4 | **M6-02** Add attack, targeting, and range rules in C# | #111 | M6-01, M3-03 | Done |
 | 5 | **M6-07** Add the economy and production feature demo in 2D and 3D | #116 | M6-04, M6-05 | Done |
 | 6 | **M6-06** Add minimal squads and abilities | #115 | M6-02, M6-04, M3-07 | Done |
-| 7 | **M6-03** Split projectiles into simulation and presentation in 2D and 3D | #112 | M6-02, M4-04 | Blocked |
+| 7 | **M6-03** Split projectiles into simulation and presentation in 2D and 3D | #112 | M6-02, M4-04 | Done |
 | 8 | **M6-08** Add the combat and squads feature demo in 2D and 3D | #307 | M6-02, M6-03, M6-06 | Done |
 
 ### M7
@@ -264,9 +280,9 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 |---|---|---|---|---|
 | 1 | **M7-01** Add editor module registration, inspectors, and validation | #117 | M0-07, M1-05, M2-01, M3-06 | Done |
 | 2 | **M7-03** Write the API reference, tutorials, and changelog | #119 | M6-07 | Done |
-| 3 | **M7-04** Add the release pipeline and the `0.x` Asset Library package | #120 | M7-03 | Ready |
-| 4 | **M7-02** Add the debug dock and profiler overlays | #118 | M2-11, M3-05, M5-05 | Blocked |
-| 5 | **M7-05** Publish the 5k/10k report and the console validation decision | #121 | M4-09, M7-04 | Blocked |
+| 3 | **M7-04** Add the release pipeline and the `0.x` Asset Library package | #120 | M7-03 | Done |
+| 4 | **M7-02** Add the debug dock and profiler overlays | #118 | M2-11, M3-05, M5-05 | Done |
+| 5 | **M7-05** Publish the 5k/10k report and the console validation decision | #121 | M4-09, M7-04 | Done |
 
 Retired: **M1-07** (#72) — prototype combat fixes; superseded by M6-01/M6-02 (ADR-027).
 
@@ -499,9 +515,8 @@ flowchart LR
   classDef done fill:#d1fadf,stroke:#12b76a;
   classDef ready fill:#dbeafe,stroke:#2563eb;
   classDef cancelled fill:#f2f4f7,stroke:#98a2b3,stroke-dasharray: 4 3;
-  class M0_01,M0_06,M0_02,M0_03,M0_12,M0_04,M0_07,M0_08,M0_05,M0_09,M0_11,M0_10,M0_5_01,M0_5_02,M0_5_03,M1_01,M1_04,M1_02,M1_05,M1_03,M1_06,M1_08,M1_09,M1_10,M1_11,M2_01,M2_02,M2_03,M2_04,M2_05,M2_06,M2_07,M2_08,M2_09,M2_10,M2_11,M3_01,M3_06,M3_03,M3_02,M3_08,M3_04,M3_05,M3_07 done;
+  class M0_01,M0_06,M0_02,M0_03,M0_12,M0_04,M0_05,M0_07,M0_08,M0_09,M0_11,M0_10,M0_5_01,M0_5_02,M0_5_03,M1_01,M1_04,M1_02,M1_05,M1_03,M1_06,M1_08,M1_09,M1_10,M1_11,M2_01,M2_03,M2_08,M2_02,M2_04,M2_05,M2_06,M2_07,M2_09,M2_10,M2_11,M3_01,M3_06,M3_03,M3_04,M3_02,M3_05,M3_08,M3_07,M3_09,M4_01,M4_02,M4_03,M4_07,M4_04,M4_05,M4_06,M4_08,M4_09,M5_01,M5_02,M5_03,M5_04,M5_05,M6_04,M6_01,M6_05,M6_02,M6_07,M6_06,M6_03,M6_08,M7_01,M7_03,M7_04,M7_02,M7_05 done;
   class M0_5_04 cancelled;
-  class M3_09,M4_01 ready;
 ```
 
 ## 5. Blockers, gates, and decisions

@@ -543,15 +543,15 @@ dirty.
 
 ## M2 completion checklist
 
-- [ ] The backend contract and profile are used by both the navmesh and grid backends.
-- [ ] The grid world is deterministic, serializable, and chunk-revisioned.
-- [ ] A level can be baked in the editor and updated at runtime.
-- [ ] A* and Dijkstra work in C# and C++ with equivalence tests.
-- [ ] Flow fields work in C# and C++ with cache invalidation and batch sampling.
-- [ ] The native extension builds and loads in CI.
-- [ ] Debug overlays show grid, cost, flow, and path in 2D and 3D.
-- [ ] No per-unit `NavigationAgent` is required by the backend.
-- [ ] Benchmarks compare the baseline, the C# interim, and the C++ kernels.
+- [x] The backend contract and profile are used by both the navmesh and grid backends. (#160, #161, #166)
+- [x] The grid world is deterministic, serializable, and chunk-revisioned. (#162)
+- [x] A level can be baked in the editor and updated at runtime. (#164, #165)
+- [x] A* and Dijkstra work in C# and C++ with equivalence tests. (#166, #168)
+- [x] Flow fields work in C# and C++ with cache invalidation and batch sampling. (#167, #169)
+- [x] The native extension builds and loads in CI. (#163)
+- [x] Debug overlays show grid, cost, flow, and path in 2D and 3D. (#171)
+- [x] No per-unit `NavigationAgent` is required by the backend. (#161)
+- [x] Benchmarks compare the baseline, the C# interim, and the C++ kernels. (#168, #169; against the M0.5 baseline in the crowd report, #181)
 
 ## Deferred to later milestones
 

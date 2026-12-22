@@ -555,16 +555,16 @@ dependency is reported missing. Benchmarks are not demos: workload scenes stay i
 
 ## M0 completion checklist
 
-- [ ] The pinned .NET editor opens the project.
-- [ ] `dotnet build` is green in CI.
-- [ ] Headless import is green in CI.
-- [ ] The test runner executes both languages.
-- [ ] Windows and Linux exports are produced.
-- [ ] The benchmark smoke scenario writes JSON and Markdown.
-- [ ] The plugin registration table works and no commented registration code remains.
-- [ ] The launcher and the 2D and 3D sandbox scenes boot headless.
-- [ ] ADR-015 names the exact engine and SDK versions.
-- [ ] The `Raycaster` autoload is gone; prototype code replaced by a seam is deleted.
+- [x] The pinned .NET editor opens the project. (#124, #131)
+- [x] `dotnet build` is green in CI. (#132)
+- [x] Headless import is green in CI. (#132)
+- [x] The test runner executes both languages. (#135)
+- [x] Windows and Linux exports are produced. (#132)
+- [x] The benchmark smoke scenario writes JSON and Markdown. (#138)
+- [x] The plugin registration table works and no commented registration code remains. (#136)
+- [x] The launcher and the 2D and 3D sandbox scenes boot headless. (#140, #141)
+- [x] ADR-015 names the exact engine and SDK versions. (#124, #131)
+- [x] The `Raycaster` autoload is gone; prototype code replaced by a seam is deleted. (#142)
 
 ## Deferred to later milestones
 
