@@ -10,7 +10,7 @@ namespace RTSFramework.Core;
 public partial class FrameworkInteropProbe : Node
 {
 	/// <summary>Pure and deterministic: the same seed always returns the same value.</summary>
-	public int ComputeChecksum(int seed)
+	public int compute_checksum(int seed)
 	{
 		return unchecked(seed * 31 + 7);
 	}

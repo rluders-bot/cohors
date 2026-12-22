@@ -105,7 +105,7 @@ that bridge's runtime, so the handler, cost, cooldown and results are the abilit
   in the runtime's target table, so strategic abilities use target kind none, a ground point with range 0, or an
   entity with rule any and range 0. A handler sees `get_team_owner(team)` as its `owner`.
 - `commit(tick)` returns `{tick, kind, team, error, detail}` per staged change (`error` is "" or the `TeamError`
-  name); call it before the ability bridge's `Tick(tick)` and read activation outcomes from `DrainResults()`.
+  name); call it before the ability bridge's `tick(tick)` and read activation outcomes from `drain_results()`.
 - `get_cooldown_remaining(team, capability)` is -1 until the team's first activation of it.
 
 Covered by `godot/tests/gdscript/test_team_context_bridge.gd`.

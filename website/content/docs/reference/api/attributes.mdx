@@ -63,10 +63,10 @@ These are Godot classes: create them with `load("res://addons/cohors/dotnet/<pat
 The GDScript handle on one `AttributeSet`. Entity IDs are the signed 64-bit values from `EntityId`; every entity method takes packed arrays so a whole group crosses the boundary in one call. Errors come back as the `AttributeError` name (`""` for success), and a rejected batch changes nothing.
 Source: `addons/cohors/dotnet/Attributes/AttributeBridge.cs`.
 
-- **Methods (PascalCase):** `Configure(definitions) -> String`, `IsConfigured()`, `GetRevision()`, `GetAttributeId(key) -> int` (`-1` if unknown; resolve once at setup), `SetBaseBatch(entities, attribute, values) -> String`, `AddModifierBatch(entities, attribute, op, value, source_value, source_kind, priority, expires_at_tick) -> PackedInt64Array`, `GetLastError()`, `RemoveModifierBatch(modifier_ids) -> int`, `RemoveBySource(source_value, source_kind) -> int`, `ExpireDue(tick) -> int`, `RemoveEntities(entities) -> int`, `Recompute() -> int`, `EvaluateBatch(entities, attribute) -> PackedFloat32Array`
-- `Configure` takes an Array of Dictionaries with `id`, `key`, `unit`, `default`, `min`, `max`. On error the previous configuration is kept.
-- In `AddModifierBatch`, `op` is `0` add, `1` multiply, `2` override; `source_kind` is `0` owner key, `1` entity; `expires_at_tick` below `0` means no expiry. It returns an empty array on rejection; check `GetLastError()`.
-- `EvaluateBatch` gives `NaN` for an unknown entity.
+- **Methods:** `configure(definitions) -> String`, `is_configured()`, `get_revision()`, `get_attribute_id(key) -> int` (`-1` if unknown; resolve once at setup), `set_base_batch(entities, attribute, values) -> String`, `add_modifier_batch(entities, attribute, op, value, source_value, source_kind, priority, expires_at_tick) -> PackedInt64Array`, `get_last_error()`, `remove_modifier_batch(modifier_ids) -> int`, `remove_by_source(source_value, source_kind) -> int`, `expire_due(tick) -> int`, `remove_entities(entities) -> int`, `recompute() -> int`, `evaluate_batch(entities, attribute) -> PackedFloat32Array`
+- `configure` takes an Array of Dictionaries with `id`, `key`, `unit`, `default`, `min`, `max`. On error the previous configuration is kept.
+- In `add_modifier_batch`, `op` is `0` add, `1` multiply, `2` override; `source_kind` is `0` owner key, `1` entity; `expires_at_tick` below `0` means no expiry. It returns an empty array on rejection; check `get_last_error()`.
+- `evaluate_batch` gives `NaN` for an unknown entity.
 
 #### `AttributeBenchmark`
 

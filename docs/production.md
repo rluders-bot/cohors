@@ -11,7 +11,7 @@ instantiates a scene.
 |---|---|---|
 | `ProductionQueue` | `addons/cohors/dotnet/Production/ProductionQueue.cs` | The rules: order, capacity, per-item duration, progress, cancel, completion. Plain C#. |
 | `ProductionSystem` | `.../ProductionSystem.cs` | One queue per producer `EntityId`, all advanced by `Step()` once per simulation tick. For simulation entities. |
-| `ProductionModel` | `.../ProductionModel.cs` | GDScript-facing handle on one queue; Godot signals `Queued/Started/Progress/Completed`. |
+| `ProductionModel` | `.../ProductionModel.cs` | GDScript-facing handle on one queue; Godot signals `queued`, `started`, `progress`, `completed`. |
 | `ProductionComponent` | `addons/cohors/features/construction/production_component.gd` | The Node path for buildings. Maps item handles to `PackedScene`s, emits GDScript signals and E-06 events. Replaces `QueueComponent` and `ConstructionManager` (ADR-027: deleted, no shim). |
 
 Both paths run the same `ProductionQueue`, so a Node building and a simulation building follow the same rules.

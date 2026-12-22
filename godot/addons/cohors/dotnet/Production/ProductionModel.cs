@@ -13,10 +13,10 @@ namespace RTSFramework.Production;
 [GlobalClass]
 public partial class ProductionModel : RefCounted
 {
-	[Signal] public delegate void QueuedEventHandler(long handle, int index);
-	[Signal] public delegate void StartedEventHandler(long handle);
-	[Signal] public delegate void ProgressEventHandler(long handle, double progress);
-	[Signal] public delegate void CompletedEventHandler(long handle);
+	[Signal] public delegate void queuedEventHandler(long handle, int index);
+	[Signal] public delegate void startedEventHandler(long handle);
+	[Signal] public delegate void progressEventHandler(long handle, double progress);
+	[Signal] public delegate void completedEventHandler(long handle);
 
 	private ProductionQueue _queue;
 
@@ -81,16 +81,16 @@ public partial class ProductionModel : RefCounted
 		switch (e.Kind)
 		{
 			case ProductionEventKind.Queued:
-				EmitSignal(SignalName.Queued, e.Item.Handle, e.Index);
+				EmitSignal(SignalName.queued, e.Item.Handle, e.Index);
 				break;
 			case ProductionEventKind.Started:
-				EmitSignal(SignalName.Started, e.Item.Handle);
+				EmitSignal(SignalName.started, e.Item.Handle);
 				break;
 			case ProductionEventKind.Progress:
-				EmitSignal(SignalName.Progress, e.Item.Handle, e.Progress);
+				EmitSignal(SignalName.progress, e.Item.Handle, e.Progress);
 				break;
 			case ProductionEventKind.Completed:
-				EmitSignal(SignalName.Completed, e.Item.Handle);
+				EmitSignal(SignalName.completed, e.Item.Handle);
 				break;
 		}
 	}

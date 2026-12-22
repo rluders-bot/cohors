@@ -40,7 +40,7 @@ func _ready() -> void:
 		_scale = 20.0
 	var factory := ProjectileAdapter3D.factory() if dimension == 3 else ProjectileAdapter2D.factory()
 	presenter = ProjectilePresenter.new(simulation, factory, _root)
-	simulation.SetDamageSink(_apply_damage)
+	simulation.set_damage_sink(_apply_damage)
 	for m in [ProjectileData.Motion.INSTANT, ProjectileData.Motion.TRAVELLING, ProjectileData.Motion.ARCING]:
 		var d := ProjectileData.new()
 		d.motion = m
@@ -61,7 +61,7 @@ func _process(delta: float) -> void:
 		_acc -= TICK
 		_tick()
 	presenter.sync(_acc / TICK)
-	_label.text = "target health %d  in flight %d" % [health, simulation.Count]
+	_label.text = "target health %d  in flight %d" % [health, simulation.count]
 
 
 func _exit_tree() -> void:
@@ -77,13 +77,13 @@ func _tick() -> void:
 		var start := _origin + Vector3(-6, 0, 0) * _scale
 		for d in _data:
 			d.spawn(simulation, _shooter, _target, start)
-	simulation.Step(TICK)
+	simulation.step(TICK)
 	presenter.flush_effects()
 
 
 func _move_target() -> void:
 	_target_pos = _origin + Vector3(6.0, 0.0, sin(_clock) * 3.0) * _scale
-	simulation.SetTargets(PackedInt64Array([_target]), PackedVector3Array([_target_pos]))
+	simulation.set_targets(PackedInt64Array([_target]), PackedVector3Array([_target_pos]))
 
 
 # The only place damage happens: the demo's stand-in for a DamageableComponent.

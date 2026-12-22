@@ -24,7 +24,7 @@ func _init(simulation: ProjectileSimulationBridge, factory: Callable, parent: No
 ## Call once per rendered frame with the interpolation alpha. Binds new projectiles, moves bound ones,
 ## and unbinds those the simulation finished.
 func sync(alpha: float) -> void:
-	_snapshot.load_states(_simulation.GetStates())
+	_snapshot.load_states(_simulation.get_states())
 	for id in _snapshot.entity_ids():
 		if not bindings.is_bound(id):
 			bindings.bind(id)
@@ -34,7 +34,7 @@ func sync(alpha: float) -> void:
 ## Drains the simulation's events and emits `effect` for each. Call after the simulation tick; if the
 ## host drains events itself, skip this and call `emit_effect` per event.
 func flush_effects() -> int:
-	var events: Array = _simulation.DrainEvents()
+	var events: Array = _simulation.drain_events()
 	for e in events:
 		emit_effect(e)
 	return events.size()

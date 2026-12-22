@@ -149,7 +149,7 @@ Extends `PresentationSnapshot`. Source: `addons/cohors/features/combat/presentat
 
 ### Types you use from GDScript
 
-These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods and signals by the snake_case names listed here (exported properties keep their C# names).
 
 #### `AbilityDefinition`
 
@@ -181,7 +181,7 @@ Source: `addons/cohors/dotnet/Gameplay/AbilityLibraryBridge.cs`. Contracts and e
 The GDScript handle on one `AbilityRuntime`: tick-owned ability execution with per-owner slots, cooldowns, charges, and cast times counted in ticks. The boundary is crossed in batches: target states arrive as one packed array per tick and results leave as one Array per tick. A handler Callable runs only when an activation is accepted.
 Source: `addons/cohors/dotnet/Gameplay/AbilityRuntimeBridge.cs`. Contracts and events: C-19.
 
-- **Methods (PascalCase, as declared):** `SetCostCallables(reserve, commit, release)`, `SetTargetStates(ids, data) -> bool`, `RegisterAbility(definition, handler) -> bool`, `Grant(owner, abilityId) -> int` (the slot), `GrantDuplicate(owner, abilityId) -> int`, `RevokeSlot(owner, slot) -> bool`, `RemoveOwner(owner) -> bool`, `Submit(owner, slot, targetKind, targetEntity, x, y) -> int` (the request sequence, resolved at the next `Tick`), `CancelRequest(sequence) -> bool`, `Cancel(owner) -> bool`, `Interrupt(owner, reason) -> bool`, `Tick(tick)`, `GetCooldownRemaining(owner, slot) -> int`, `GetCharges(owner, slot) -> int`, `DrainResults() -> Array[Dictionary]`
+- **Methods:** `set_cost_callables(reserve, commit, release)`, `set_target_states(ids, data) -> bool`, `register_ability(definition, handler) -> bool`, `grant(owner, abilityId) -> int` (the slot), `grant_duplicate(owner, abilityId) -> int`, `revoke_slot(owner, slot) -> bool`, `remove_owner(owner) -> bool`, `submit(owner, slot, targetKind, targetEntity, x, y) -> int` (the request sequence, resolved at the next `tick`), `cancel_request(sequence) -> bool`, `cancel(owner) -> bool`, `interrupt(owner, reason) -> bool`, `tick(tick)`, `get_cooldown_remaining(owner, slot) -> int`, `get_charges(owner, slot) -> int`, `drain_results() -> Array[Dictionary]`
 - **Definition keys:** `id`, `target_kind` (0 none, 1 self, 2 entity, 3 ground point), `target_rule` (0 hostile, 1 friendly, 2 any), `range`, `cooldown_ticks`, `cast_ticks`, `max_charges`, `charge_recharge_ticks`, `passive`, `cost`, `payload`.
 - **Handler:** `func(owner: int, target_kind: int, target: int, x: float, y: float, tick: int, payload) -> Dictionary`, returning `{ok: bool, reason: String, payload: Variant}`.
 
@@ -190,14 +190,14 @@ Source: `addons/cohors/dotnet/Gameplay/AbilityRuntimeBridge.cs`. Contracts and e
 The GDScript-facing handle on the attack rules for simulation or Node entities.
 Source: `addons/cohors/dotnet/Combat/AttackBridge.cs`.
 
-- **Methods (PascalCase, as declared):** `Configure(range, damage, cooldownSeconds, maxHeightDifference)`, `GetRange()`, `GetDamage()`, `GetCooldownRemaining()`, `Tick(deltaSeconds)`, `InRange(attackerGround, targetGround)`, `Check(...)`, `Start()`
+- **Methods:** `configure(range, damage, cooldownSeconds, maxHeightDifference)`, `get_range()`, `get_damage()`, `get_cooldown_remaining()`, `tick(deltaSeconds)`, `in_range(attackerGround, targetGround)`, `check(...)`, `start()`
 
 #### `DamageModelBridge`
 
 The GDScript-facing handle on one damage model.
 Source: `addons/cohors/dotnet/Combat/DamageModelBridge.cs`.
 
-- **Methods (PascalCase, as declared):** `Configure(maxHealth, isRepairable)`, `SetRepairable(isRepairable)`, `GetMaxHealth()`, `GetCurrentHealth()`, `IsAlive()`, `ApplyDamage(amount) -> Dictionary`, `Repair(amount) -> int`
+- **Methods:** `configure(maxHealth, isRepairable)`, `set_repairable(isRepairable)`, `get_max_health()`, `get_current_health()`, `is_alive()`, `apply_damage(amount) -> Dictionary`, `repair(amount) -> int`
 
 #### `EconomyModule`
 
@@ -222,7 +222,7 @@ Source: `addons/cohors/dotnet/Gameplay/SquadBridge.cs`. Contracts and events: C-
 The GDScript-facing handle on one production queue, with `queued`, `started`, `progress`, and `completed` signals.
 Source: `addons/cohors/dotnet/Production/ProductionModel.cs`. Contracts and events: C-18, E-06.
 
-- **Signals:** `Queued`, `Started`, `Progress`, `Completed`
+- **Signals:** `queued`, `started`, `progress`, `completed`
 
 - **Methods:** `configure(producer, max_queue_size, cancel_refund_fraction)`, `enqueue(handle, kind, duration_seconds, cost)`, `advance(seconds)`, `cancel(index)`, `clear()`, `get_count()`, `get_max_size()`, `is_full()`, `is_empty()`, `is_producing()`, `get_progress()`, `get_handle(index)`
 
@@ -231,7 +231,7 @@ Source: `addons/cohors/dotnet/Production/ProductionModel.cs`. Contracts and even
 The GDScript-facing handle on the projectile simulation: spawn projectiles and read their states.
 Source: `addons/cohors/dotnet/Combat/ProjectileSimulationBridge.cs`.
 
-- **Methods (PascalCase, as declared):** `SetDamageSink(sink: Callable)`, `SetTargets(ids, positions)`, `Spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int`, `Cancel(id) -> bool`, `Step(dt)`, `GetStates() -> Dictionary`, `DrainEvents() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `SetDamageSink`.
+- **Methods:** `set_damage_sink(sink: Callable)`, `set_targets(ids, positions)`, `spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int`, `cancel(id) -> bool`, `step(dt)`, `get_states() -> Dictionary`, `drain_events() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `set_damage_sink`.
 
 #### `BuildingDefinition`
 
@@ -267,10 +267,10 @@ Source: `addons/cohors/dotnet/Gameplay/ControlPointsBridge.cs`.
 
 #### `CoverBridge`
 
-The GDScript handle on the cover and terrain queries: the same contract as `CoverQuery`, over a grid and a shared geometry publisher that the bridge owns. Edits are staged and become visible on `Commit`.
+The GDScript handle on the cover and terrain queries: the same contract as `CoverQuery`, over a grid and a shared geometry publisher that the bridge owns. Edits are staged and become visible on `commit`.
 Source: `addons/cohors/dotnet/Combat/CoverBridge.cs`.
 
-- **Methods (PascalCase, as declared):** `Configure(widthCells, heightCells, cellSize, origin)`, `SetElevation(cell, elevation) -> bool`, `SetOccluder(cell, topHeight) -> bool`, `ClearOccluder(cell) -> bool`, `SetTerrainTag(cell, tag) -> bool`, `Commit()`, `GetRevision()`, `Query(attackerGround, attackerHeight, targetGround, targetHeight, targetRadius) -> Dictionary`, `GetTerrainFacts(ground) -> Dictionary`
+- **Methods:** `configure(widthCells, heightCells, cellSize, origin)`, `set_elevation(cell, elevation) -> bool`, `set_occluder(cell, topHeight) -> bool`, `clear_occluder(cell) -> bool`, `set_terrain_tag(cell, tag) -> bool`, `commit()`, `get_revision()`, `query(attackerGround, attackerHeight, targetGround, targetHeight, targetRadius) -> Dictionary`, `get_terrain_facts(ground) -> Dictionary`
 
 #### `HarvestModel`
 
@@ -283,10 +283,10 @@ Source: `addons/cohors/dotnet/Gameplay/HarvestModel.cs`. Contracts and events: C
 
 #### `LineOfFireBridge`
 
-The GDScript handle on the direct-fire query, for demos and scripts. It owns a small `NavigationWorld` and an `EnvironmentGeometryPublisher`: occluder edits are staged and published by `Commit`, and `QueryBatch` answers one `LineOfFireOutcome` per segment.
+The GDScript handle on the direct-fire query, for demos and scripts. It owns a small `NavigationWorld` and an `EnvironmentGeometryPublisher`: occluder edits are staged and published by `commit`, and `query_batch` answers one `LineOfFireOutcome` per segment.
 Source: `addons/cohors/dotnet/Combat/LineOfFireBridge.cs`.
 
-- **Methods (PascalCase, as declared):** `Configure(width, height, origin, cellSize)`, `SetOccluder(x, y, topHeight)`, `ClearOccluder(x, y)`, `Commit() -> int` (the snapshot generation), `GetRevision()`, `QueryBatch(starts, ends) -> PackedInt32Array`
+- **Methods:** `configure(width, height, origin, cellSize)`, `set_occluder(x, y, topHeight)`, `clear_occluder(x, y)`, `commit() -> int` (the snapshot generation), `get_revision()`, `query_batch(starts, ends) -> PackedInt32Array`
 
 #### `SquadRegistryBridge`
 

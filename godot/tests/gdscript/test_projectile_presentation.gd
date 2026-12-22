@@ -30,8 +30,8 @@ func _sink(target: int, amount: int, source: int) -> int:
 
 func _sim() -> ProjectileSimulationBridge:
 	var sim := ProjectileSimulationBridge.new()
-	sim.SetDamageSink(_sink)
-	sim.SetTargets(PackedInt64Array([_target]), PackedVector3Array([Vector3(10, 0, 0)]))
+	sim.set_damage_sink(_sink)
+	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(10, 0, 0)]))
 	return sim
 
 
@@ -55,16 +55,16 @@ func test_visual_follows_state_and_damage_comes_from_the_simulation() -> void:
 	var presenters := _presenters(sim)
 	_data().spawn(sim, _source, _target, Vector3.ZERO)
 	for i in 5:
-		sim.Step(0.1)
+		sim.step(0.1)
 		for p: ProjectilePresenter in presenters:
 			p.sync(1.0)
-	var v2 := presenters[0].bindings.adapter_for(sim.GetStates()["ids"][0]).visual() as Node2D
-	var v3 := presenters[1].bindings.adapter_for(sim.GetStates()["ids"][0]).visual() as Node3D
+	var v2 := presenters[0].bindings.adapter_for(sim.get_states()["ids"][0]).visual() as Node2D
+	var v3 := presenters[1].bindings.adapter_for(sim.get_states()["ids"][0]).visual() as Node3D
 	assert_float(v2.position.x).is_equal_approx(5.0, 0.01)
 	assert_float(v3.position.x).is_equal_approx(5.0, 0.01)
 	assert_int(_damage_calls.size()).is_equal(0)
 	for i in 5:
-		sim.Step(0.1)
+		sim.step(0.1)
 	assert_int(_damage_calls.size()).is_equal(1)
 	assert_array(_damage_calls[0]).is_equal([_target, 7, _source])
 
@@ -78,7 +78,7 @@ func test_finished_projectile_is_unbound_and_effect_emitted() -> void:
 	p.sync(1.0)
 	assert_int(p.bindings.bound_count()).is_equal(1)
 	for i in 12:
-		sim.Step(0.1)
+		sim.step(0.1)
 	assert_int(p.flush_effects()).is_equal(1)
 	p.sync(1.0)
 	assert_int(p.bindings.bound_count()).is_equal(0)
@@ -89,24 +89,24 @@ func test_finished_projectile_is_unbound_and_effect_emitted() -> void:
 func test_target_gone_in_flight_reports_without_damage() -> void:
 	var sim := _sim()
 	_data().spawn(sim, _source, _target, Vector3.ZERO)
-	sim.Step(0.1)
-	sim.SetTargets(PackedInt64Array(), PackedVector3Array())
-	sim.Step(0.1)
-	var events: Array = sim.DrainEvents()
+	sim.step(0.1)
+	sim.set_targets(PackedInt64Array(), PackedVector3Array())
+	sim.step(0.1)
+	var events: Array = sim.drain_events()
 	assert_str(events[0]["outcome"]).is_equal("target_lost")
 	assert_int(_damage_calls.size()).is_equal(0)
-	assert_int(sim.Count).is_equal(0)
+	assert_int(sim.count).is_equal(0)
 
 
 func test_timeout_reports_without_damage() -> void:
 	var sim := _sim()
-	sim.SetTargets(PackedInt64Array([_target]), PackedVector3Array([Vector3(1000, 0, 0)]))
+	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(1000, 0, 0)]))
 	var d := _data()
 	d.lifetime = 0.3
 	d.spawn(sim, _source, _target, Vector3.ZERO)
 	for i in 4:
-		sim.Step(0.1)
-	assert_str(sim.DrainEvents()[0]["outcome"]).is_equal("timeout")
+		sim.step(0.1)
+	assert_str(sim.drain_events()[0]["outcome"]).is_equal("timeout")
 	assert_int(_damage_calls.size()).is_equal(0)
 
 
@@ -116,22 +116,22 @@ func test_projectiles_share_a_target_and_arcs_lift_the_visual() -> void:
 	_data(ProjectileData.Motion.ARCING).spawn(sim, _source, _target, Vector3.ZERO)
 	_data().spawn(sim, _source, _target, Vector3.ZERO)
 	for i in 5:
-		sim.Step(0.1)
+		sim.step(0.1)
 	p2.sync(1.0)
 	assert_int(p2.bindings.bound_count()).is_equal(2)
-	var ids: PackedInt64Array = sim.GetStates()["ids"]
+	var ids: PackedInt64Array = sim.get_states()["ids"]
 	var arc := p2.bindings.adapter_for(ids[0]).visual() as Node2D
 	var flat := p2.bindings.adapter_for(ids[1]).visual() as Node2D
 	assert_float(arc.position.y).is_less(flat.position.y) # higher on screen
 	for i in 6:
-		sim.Step(0.1)
+		sim.step(0.1)
 	assert_int(_damage_calls.size()).is_equal(2)
 
 
 func test_invalid_target_spawns_nothing() -> void:
 	var sim := _sim()
 	assert_int(_data().spawn(sim, _source, EntityId.INVALID, Vector3.ZERO)).is_equal(EntityId.INVALID)
-	assert_int(sim.Count).is_equal(0)
+	assert_int(sim.count).is_equal(0)
 
 
 func test_visual_scripts_never_call_apply_damage() -> void:

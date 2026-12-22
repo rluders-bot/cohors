@@ -132,7 +132,7 @@ public partial class TeamContextBridge : RefCounted
 	/// Applies the tick boundary and returns one Dictionary per staged change, in staging order: <c>tick</c>,
 	/// <c>kind</c> (Grant, Revoke, Remap, Eliminate, Activate), <c>team</c>, <c>error</c> ("" or the
 	/// <see cref="TeamError"/> name) and <c>detail</c>. An accepted Activate means the request was staged in the
-	/// ability runtime; its outcome comes from that runtime's <c>DrainResults()</c> after its <c>Tick</c>.
+	/// ability runtime; its outcome comes from that runtime's <c>drain_results()</c> after its <c>tick</c>.
 	/// </summary>
 	public Array<Dictionary> commit(long tick)
 	{

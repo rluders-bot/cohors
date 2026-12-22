@@ -111,9 +111,9 @@ flowchart LR
 
 `AbilityRuntimeBridge` runs tick-owned abilities for any owner id (entity, squad, building or player). Register a
 definition Dictionary (`id`, `target_kind`, `target_rule`, `range`, `cooldown_ticks`, `cast_ticks`, `max_charges`,
-`charge_recharge_ticks`, `cost`, `payload`, `passive`) with a handler, `Grant` it to an owner, `Submit` requests,
-and call `Tick(tick)` once per simulation tick. Requests are validated and resolved in submission order at the
-tick boundary; read the outcomes with `DrainResults()`.
+`charge_recharge_ticks`, `cost`, `payload`, `passive`) with a handler, `grant` it to an owner, `submit` requests,
+and call `tick(tick)` once per simulation tick. Requests are validated and resolved in submission order at the
+tick boundary; read the outcomes with `drain_results()`.
 
 - **Handler:** `func(owner: int, target_kind: int, target_entity: int, x: float, y: float, tick: int, payload) -> Dictionary`
   returning `{"ok": bool, "reason": String, "payload": Variant}`. It runs only for accepted activations; a
@@ -287,7 +287,7 @@ The framework defines no factions, generals or balance values. Details: the inte
 **From GDScript**, use `TeamContextBridge`. `configure(attribute_bridge, ability_runtime_bridge)` shares the
 attribute IDs of an `AttributeBridge` and activates capabilities through an `AbilityRuntimeBridge` (pass `null` for
 no activation); there is no second modifier or ability engine. Each simulation tick, call `commit(tick)` and then the
-ability bridge's `Tick(tick)`.
+ability bridge's `tick(tick)`.
 
 ```gdscript
 var teams := TeamContextBridge.new()
@@ -299,7 +299,7 @@ teams.stage_activate(1, "strategic.airstrike", 3, 0, cell.x, cell.y)          # 
 for result in teams.commit(tick):     # {tick, kind, team, error, detail}, in staging order
 	if result["error"] != "":
 		push_warning(result["error"])
-abilities.Tick(tick)                  # cost, cooldown and handler are the ability runtime's
+abilities.tick(tick)                  # cost, cooldown and handler are the ability runtime's
 var speeds := teams.evaluate_entities(unit_ids, unit_teams, BUILD_SPEED)  # entity value, then team modifiers
 ```
 
@@ -353,9 +353,9 @@ inputs. Melee and other weapons leave the option off and are unchanged.
   navigation-blocked cell), the attack fails with `line_of_fire_unavailable`. A blocked path fails with
   `line_of_fire_blocked`. Neither starts the cooldown or applies damage. `AttackSystem.LastLineOfFire` holds the blocking cell of the latest attempt.
 - `LineOfFire.QueryBatch` answers many segments against one snapshot with no per-query allocation; GDScript uses
-  `LineOfFireBridge.QueryBatch` with `Vector3(x, height, z)` points.
+  `LineOfFireBridge.query_batch` with `Vector3(x, height, z)` points.
 - **Projectile launches are not checked for you.** `AttackSystem` runs the query, but `ProjectileAttackComponent.launch`
-  and `AttackBridge.Check` do not, and a clear answer at launch is not an impact rule: call `LineOfFire` yourself before
+  and `AttackBridge.check` do not, and a clear answer at launch is not an impact rule: call `LineOfFire` yourself before
   launching a direct-fire projectile. Hit and damage still come from projectile simulation only.
 
 See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md#direct-fire-line-of-fire-m8-08) for the full semantics.

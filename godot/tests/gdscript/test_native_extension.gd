@@ -30,7 +30,7 @@ func test_batch_checksum_crosses_the_boundary() -> void:
 	var values := PackedInt32Array([3, 14, -15, 92])
 	var expected := 0
 	for value in values:
-		expected += probe.ComputeChecksum(value)
+		expected += probe.compute_checksum(value)
 	probe.free()
 	assert_int(ClassDB.class_call_static(CLASS, &"checksum", values)).is_equal(expected)
 

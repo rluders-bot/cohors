@@ -99,10 +99,10 @@ func configure(bridge: ConstructionBridge, producer: int, buildings: Array[Build
 		definitions = buildings
 	_model = load(MODEL_SCRIPT).new()
 	_model.configure(producer, max_queue_size, 0.0)
-	_model.connect(&"Queued", _on_queued)
-	_model.connect(&"Started", _on_started)
-	_model.connect(&"Progress", _on_progress)
-	_model.connect(&"Completed", _on_completed)
+	_model.connect(&"queued", _on_queued)
+	_model.connect(&"started", _on_started)
+	_model.connect(&"progress", _on_progress)
+	_model.connect(&"completed", _on_completed)
 	_queued.clear()
 	_ready_items.clear()
 	_next_request_id = request_id_base

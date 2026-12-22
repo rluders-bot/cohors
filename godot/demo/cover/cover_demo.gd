@@ -29,14 +29,14 @@ var _target_nodes: Array[Node] = []
 
 
 func _ready() -> void:
-	_bridge.Configure(WIDTH, HEIGHT, 1.0, Vector2.ZERO)
+	_bridge.configure(WIDTH, HEIGHT, 1.0, Vector2.ZERO)
 	for cell in LIGHT_WALL:
-		_bridge.SetOccluder(cell, 0.6)
+		_bridge.set_occluder(cell, 0.6)
 	for cell in HEAVY_WALL:
-		_bridge.SetOccluder(cell, 2.0)
+		_bridge.set_occluder(cell, 2.0)
 	for cell in TAGGED:
-		_bridge.SetTerrainTag(cell, TAGGED[cell])
-	_bridge.Commit()
+		_bridge.set_terrain_tag(cell, TAGGED[cell])
+	_bridge.commit()
 	_build_view()
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
@@ -93,8 +93,8 @@ func _marker(plane: Vector2, color: Color, height: float) -> Node:
 func _refresh() -> void:
 	var lines: Array[String] = ["Left click: move attacker. Policy is the demo's own."]
 	for position in TARGETS:
-		var r: Dictionary = _bridge.Query(_attacker, 1.0, position, 1.0, 0.3)
-		var tag: String = TAG_NAMES.get(_bridge.GetTerrainFacts(position)["tag"], "?")
+		var r: Dictionary = _bridge.query(_attacker, 1.0, position, 1.0, 0.3)
+		var tag: String = TAG_NAMES.get(_bridge.get_terrain_facts(position)["tag"], "?")
 		lines.append("target %s: %s exposure=%.2f cover=%s x%.1f tag=%s" % [
 			position, r["status"], r["exposure"], r["cover_class"], POLICY.get(r["cover_class"], 1.0), tag])
 	_label.text = "\n".join(lines)

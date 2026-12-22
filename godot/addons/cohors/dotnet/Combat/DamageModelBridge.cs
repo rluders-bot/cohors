@@ -13,18 +13,18 @@ public partial class DamageModelBridge : RefCounted
 {
 	private DamageModel _model = new(0);
 
-	public void Configure(int maxHealth, bool isRepairable)
+	public void configure(int maxHealth, bool isRepairable)
 	{
 		_model = new DamageModel(maxHealth, isRepairable);
 	}
 
-	public void SetRepairable(bool isRepairable) => _model.IsRepairable = isRepairable;
+	public void set_repairable(bool isRepairable) => _model.IsRepairable = isRepairable;
 
-	public int GetMaxHealth() => _model.MaxHealth;
-	public int GetCurrentHealth() => _model.CurrentHealth;
-	public bool IsAlive() => _model.IsAlive;
+	public int get_max_health() => _model.MaxHealth;
+	public int get_current_health() => _model.CurrentHealth;
+	public bool is_alive() => _model.IsAlive;
 
-	public Dictionary ApplyDamage(int amount)
+	public Dictionary apply_damage(int amount)
 	{
 		var r = _model.Apply(amount);
 		return new Dictionary
@@ -38,5 +38,5 @@ public partial class DamageModelBridge : RefCounted
 	}
 
 	/// <summary>Returns the health restored.</summary>
-	public int Repair(int amount) => _model.Repair(amount);
+	public int repair(int amount) => _model.Repair(amount);
 }

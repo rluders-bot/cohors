@@ -85,10 +85,10 @@ Fog of War, team and explored state are never inputs.
   `AttackSystem.Geometry`, so destroying or adding a blocker takes effect at the next commit, not mid-tick. A cached
   result is valid only while the snapshot generation equals `LineOfFireResult.Generation`; the kernel keeps no cache.
 - **Batches:** `LineOfFire.QueryBatch(snapshot, queries, results, policy)` answers every query against one
-  snapshot in input order with no allocation and no engine call; `LineOfFireBridge.QueryBatch` is the one-call
+  snapshot in input order with no allocation and no engine call; `LineOfFireBridge.query_batch` is the one-call
   GDScript form (`Vector3(x, height, z)` points, packed outcome ints).
 - **Validation, launch, impact:** this query is the pre-attack and launch-time check; `AttackSystem` runs it, but the projectile launch path
-  (`ProjectileAttackComponent.launch`, `AttackBridge.Check`) does not, so the host must call it and reject
+  (`ProjectileAttackComponent.launch`, `AttackBridge.check`) does not, so the host must call it and reject
   non-clear results before launching a direct-fire projectile. It is not an impact
   guarantee: `ProjectileSimulation` still resolves hits and damage by itself (unchanged, ground-plane distance),
   and a clear launch-time answer is not reused as a hit rule. Blockers or targets that move while a projectile
@@ -106,7 +106,7 @@ Demo: `demo/combat/line_of_fire_2d.tscn`, `line_of_fire_3d.tscn`. Tests: `tests/
 |---|---|---|
 | Simulation entity | `AttackSystem.TryAttack(attackerId, state, model, target)` | `AttackStarted`, `AttackCompleted`, `AttackFailed` buffers, plus the damage model's `DamageApplied`/`EntityDestroyed` (E-04) |
 | Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
-| Node entity, ranged | `ProjectileAttackComponent.launch(simulation, target_id, target)` spawns through `ProjectileSimulationBridge`; an optional `AttackTarget` (which must hold a unit; point handles are refused) is validated by the same `AttackBridge` rules | `projectile_launched(id)`; hits, timeouts and the damage sink are in [projectiles.md](projectiles.md). The host must provide targets (`SetTargets`) and call `SetDamageSink`; without a sink a hit applies zero damage |
+| Node entity, ranged | `ProjectileAttackComponent.launch(simulation, target_id, target)` spawns through `ProjectileSimulationBridge`; an optional `AttackTarget` (which must hold a unit; point handles are refused) is validated by the same `AttackBridge` rules | `projectile_launched(id)`; hits, timeouts and the damage sink are in [projectiles.md](projectiles.md). The host must provide targets (`set_targets`) and call `set_damage_sink`; without a sink a hit applies zero damage |
 
 `attack_failed(reason)` and `applied_damage(damage)` / `projectile_launched(id)` signals remain for
 one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.
@@ -163,7 +163,7 @@ stays as the caller-driven baseline and `AbilitySpec.FromDefinition` converts an
   and modifiers when M10-01 lands); there is no separate stat pipeline.
 - **Availability:** `AbilityRuntime.Availability` lets game policy (for example M8-05 research) gate abilities.
 - **GDScript:** `AbilityRuntimeBridge` takes definitions as Dictionaries and handlers as Callables, a packed
-  target table per tick (`SetTargetStates`) and returns results as one array (`DrainResults`). The handler runs
+  target table per tick (`set_target_states`) and returns results as one array (`drain_results`). The handler runs
   only on accepted activations. Tests: `tests/gdscript/test_ability_runtime_bridge.gd`.
 - **Examples** (in `tests/csharp/AbilityRuntimeTest.cs`): an entity ability (bolt via `AbilityEffectHandler`) and a
   player-level ability (ground-point scan owned by a player id, spending through the cost seam, no position needed).
@@ -218,8 +218,8 @@ attacker-target pair, the geometry and the heights.
 - **Navigation separation:** movement cost stays in `NavigationWorld`/`NavigationProfile`; the combat
   queries do not read it.
 
-GDScript uses the same contract through `CoverBridge` (`Configure`, `SetElevation`, `SetOccluder`,
-`ClearOccluder`, `SetTerrainTag`, `Commit`, `Query`, `GetTerrainFacts`), which owns a publisher; edits are
-staged until `Commit()`. It returns Dictionaries of the same fields (terrain tag as an int).
+GDScript uses the same contract through `CoverBridge` (`configure`, `set_elevation`, `set_occluder`,
+`clear_occluder`, `set_terrain_tag`, `commit`, `query`, `get_terrain_facts`), which owns a publisher; edits are
+staged until `commit()`. It returns Dictionaries of the same fields (terrain tag as an int).
 Tests: `tests/csharp/CoverQueryTest.cs` (including two game policies over the same facts),
 `tests/gdscript/test_cover_bridge.gd`.

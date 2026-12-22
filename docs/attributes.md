@@ -66,10 +66,10 @@ entity, a priority and an optional `ExpiresAtTick`. Nothing expires on its own:
 
 ## GDScript
 
-`AttributeBridge.Configure(definitions)` takes an array of
+`AttributeBridge.configure(definitions)` takes an array of
 `{id, key, unit, default, min, max}`; it returns `""` or the error name. Writes and reads are batches over
-`PackedInt64Array` entity IDs (`SetBaseBatch`, `AddModifierBatch`, `RemoveModifierBatch`, `EvaluateBatch`).
-`GetAttributeId(key)` resolves a key once at setup; do not look keys up per entity per frame.
+`PackedInt64Array` entity IDs (`set_base_batch`, `add_modifier_batch`, `remove_modifier_batch`, `evaluate_batch`).
+`get_attribute_id(key)` resolves a key once at setup; do not look keys up per entity per frame.
 
 ## Combat consumer
 

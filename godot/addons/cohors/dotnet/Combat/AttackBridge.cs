@@ -14,20 +14,20 @@ public partial class AttackBridge : RefCounted
 {
 	private AttackModel _model = new(new AttackProfile(0f, 0, 0f));
 
-	public void Configure(float range, int damage, float cooldownSeconds, float maxHeightDifference)
+	public void configure(float range, int damage, float cooldownSeconds, float maxHeightDifference)
 	{
 		_model = new AttackModel(new AttackProfile(range, damage, cooldownSeconds,
 			maxHeightDifference < 0f ? float.PositiveInfinity : maxHeightDifference));
 	}
 
-	public float GetRange() => _model.Profile.Range;
-	public int GetDamage() => _model.Profile.Damage;
-	public float GetCooldownRemaining() => _model.CooldownRemaining;
+	public float get_range() => _model.Profile.Range;
+	public int get_damage() => _model.Profile.Damage;
+	public float get_cooldown_remaining() => _model.CooldownRemaining;
 
-	public void Tick(float deltaSeconds) => _model.Tick(deltaSeconds);
+	public void tick(float deltaSeconds) => _model.Tick(deltaSeconds);
 
 	/// <summary>True when the target ground position is within range (boundary inclusive), ignoring height and cooldown.</summary>
-	public bool InRange(Vector2 attackerGround, Vector2 targetGround)
+	public bool in_range(Vector2 attackerGround, Vector2 targetGround)
 	{
 		var a = new AttackerState(new Vec2(attackerGround.X, attackerGround.Y), 0f, 0);
 		var t = new TargetState(new Vec2(targetGround.X, targetGround.Y), 0f, -1, true, false);
@@ -36,7 +36,7 @@ public partial class AttackBridge : RefCounted
 	}
 
 	/// <summary>"" when an attack may start now, otherwise the E-03 reason. Does not start the cooldown.</summary>
-	public string Check(Vector2 attackerGround, float attackerHeight, int attackerTeam,
+	public string check(Vector2 attackerGround, float attackerHeight, int attackerTeam,
 		Vector2 targetGround, float targetHeight, int targetTeam, bool targetAlive, bool targetIsEntity)
 	{
 		var a = new AttackerState(new Vec2(attackerGround.X, attackerGround.Y), attackerHeight, attackerTeam);
@@ -45,5 +45,5 @@ public partial class AttackBridge : RefCounted
 	}
 
 	/// <summary>Starts the cooldown after the caller applied the attack.</summary>
-	public void Start() => _model.Start();
+	public void start() => _model.Start();
 }

@@ -20,4 +20,4 @@ enum Motion { INSTANT = 0, TRAVELLING = 1, ARCING = 2 }
 
 ## Spawns this projectile in `simulation`. Returns its ID, or EntityId.INVALID for an invalid target.
 func spawn(simulation: ProjectileSimulationBridge, source: int, target: int, start: Vector3) -> int:
-	return simulation.Spawn(source, target, start, motion, speed, hit_radius, lifetime, damage, arc_height)
+	return simulation.spawn(source, target, start, motion, speed, hit_radius, lifetime, damage, arc_height)

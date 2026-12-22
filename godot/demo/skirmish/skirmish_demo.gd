@@ -116,11 +116,11 @@ func order_attack(target: int) -> int:
 
 
 func is_alive(id: int) -> bool:
-	return units.has(id) and (units[id] as Unit).health.IsAlive()
+	return units.has(id) and (units[id] as Unit).health.is_alive()
 
 
 func health_of(id: int) -> int:
-	return (units[id] as Unit).health.GetCurrentHealth() if units.has(id) else 0
+	return (units[id] as Unit).health.get_current_health() if units.has(id) else 0
 
 
 ## One fixed step: movement, then each unit's attack, in ID order so a run repeats.
@@ -129,14 +129,14 @@ func step() -> void:
 	ids.sort()
 	for id in ids:
 		var unit: Unit = units[id]
-		unit.attack.Tick(STEP)
-		if not unit.health.IsAlive():
+		unit.attack.tick(STEP)
+		if not unit.health.is_alive():
 			continue
 		_move(unit)
 	formed = _is_formed()
 	for id in ids:
 		var unit: Unit = units[id]
-		if unit.health.IsAlive() and unit.attack.GetDamage() > 0:
+		if unit.health.is_alive() and unit.attack.get_damage() > 0:
 			_try_attack(unit)
 	_refresh()
 
@@ -147,7 +147,7 @@ func _move(unit: Unit) -> void:
 	var goal := unit.goal
 	if _attack_ordered and unit.team == 0 and is_alive(target_id):
 		var enemy: Unit = units[target_id]
-		goal = enemy.pos if unit.pos.distance_to(enemy.pos) > unit.attack.GetRange() * 0.9 else unit.pos
+		goal = enemy.pos if unit.pos.distance_to(enemy.pos) > unit.attack.get_range() * 0.9 else unit.pos
 	unit.pos = unit.pos.move_toward(goal, SPEED * STEP)
 	GenreDemoView.place(dimension, unit.node, unit.pos)
 
@@ -161,15 +161,15 @@ func _try_attack(unit: Unit) -> void:
 		enemy = _nearest_enemy(unit)
 	if enemy == null:
 		return
-	var reason: String = unit.attack.Check(unit.pos, 0.0, unit.team, enemy.pos, 0.0, enemy.team, enemy.health.IsAlive(), true)
+	var reason: String = unit.attack.check(unit.pos, 0.0, unit.team, enemy.pos, 0.0, enemy.team, enemy.health.is_alive(), true)
 	if reason == "on_cooldown":
 		return
 	if not reason.is_empty():
 		if reason != "out_of_range":
 			orders_channel.emit(GameEvent.create(GameEvents.ORDER_FAILED, unit.id, enemy.id, null, {"reason": reason}))
 		return
-	unit.attack.Start()
-	var result: Dictionary = enemy.health.ApplyDamage(unit.attack.GetDamage())
+	unit.attack.start()
+	var result: Dictionary = enemy.health.apply_damage(unit.attack.get_damage())
 	var applied: int = result["applied"]
 	if applied <= 0:
 		return
@@ -187,7 +187,7 @@ func _nearest_enemy(unit: Unit) -> Unit:
 	var best: Unit = null
 	var best_d := INF
 	for other: Unit in units.values():
-		if other.team != unit.team and other.health.IsAlive():
+		if other.team != unit.team and other.health.is_alive():
 			var d := unit.pos.distance_to(other.pos)
 			if d < best_d:
 				best = other
@@ -220,8 +220,8 @@ func _spawn(team: int, pos: Vector2, hp: int, dmg: int, reach: float, cooldown: 
 	unit.pos = pos
 	unit.goal = pos
 	unit.mobile = mobile and team == 0
-	unit.health.Configure(hp, false)
-	unit.attack.Configure(reach, dmg, cooldown, -1.0)
+	unit.health.configure(hp, false)
+	unit.attack.configure(reach, dmg, cooldown, -1.0)
 	unit.node = GenreDemoView.marker(dimension, self, color, size)
 	GenreDemoView.place(dimension, unit.node, pos)
 	units[unit.id] = unit
