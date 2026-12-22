@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="BuildingDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" uid="uid://dlfpmlg2or22o" path="res://addons/cohors/dotnet/Construction/BuildingDefinition.cs" id="1_def"]
+
+[resource]
+script = ExtResource("1_def")
+DefinitionKey = "tower"
+Size = Vector2(1, 1)
+RequiredWork = 30
+PassiveWorkPerTick = 1
