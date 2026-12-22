@@ -161,6 +161,8 @@ func _marker(plane: Vector2, color: Color) -> Node:
 		rect.color = color
 		rect.size = Vector2.ONE * 0.8
 		rect.pivot_offset = rect.size * 0.5
+		# Clicks go through to _unhandled_input (barrage and recon), also over a marker.
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		node = rect
 	else:
 		var mesh := MeshInstance3D.new()

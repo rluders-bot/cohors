@@ -89,9 +89,14 @@ second registry or runtime: `configure(attribute_bridge, ability_runtime_bridge)
 registry the `AttributeBridge` holds and, when the ability bridge is not null, an `AbilityStrategicExecutor` over
 that bridge's runtime, so the handler, cost, cooldown and results are the ability bridge's.
 
-- Teams cross as `int`, entities as the packed 64-bit `EntityId`. Queries take packed arrays: `evaluate_teams`
-  and `evaluate_entities` (the adapter) return one float per item, NaN for what `TryEvaluate*` refuses, for
-  mismatched lengths, and after the attribute bridge was reconfigured (its registry is no longer the context's).
+- Teams cross as `int`, entities as the packed 64-bit `EntityId`. Queries take packed arrays and return one float
+  per item. `evaluate_teams` is NaN where `TryEvaluate` refuses (a negative or eliminated team, an unknown
+  attribute); it keeps reading the context's own registry after the attribute bridge is reconfigured.
+  `evaluate_entities` (the adapter) is NaN for an unknown entity or attribute, for mismatched lengths, and after
+  the attribute bridge was reconfigured (its registry is no longer the context's); an eliminated or negative team
+  gives the entity's own value.
+- Calling `configure` again releases the previous context's slots and staged requests in the ability runtime, so
+  their cooldowns reset; a failed `configure` changes nothing.
 - `stage_grant(team, key, modifiers, capabilities)`: modifiers are Dictionaries (`attribute`, `op` 0 add / 1
   multiply / 2 override, `value`, optional `priority`, `expires_at_tick`). A key outside `uint` returns false and
   stages nothing; every other refusal is a `commit` result.

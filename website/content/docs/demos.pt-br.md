@@ -38,7 +38,8 @@ direito alterna uma parede, e a sobreposição mostra a mudança de revisão do 
 
 A demonstração de Modificadores de equipe (`demo/teams/`, entrada "Team modifiers" no lançador) dá a duas
 equipes uma doutrina como dados da equipe, sem entidade de comandante, pelo `TeamContextBridge`: as unidades
-vermelhas constroem 1,5x mais rápido e a equipe vermelha tem um bombardeio; as azuis constroem +0,25 mais
-rápido e a azul tem um reconhecimento. As duas habilidades passam pelo runtime de habilidades, que controla as
+vermelhas recebem velocidade de construção x1,5 e a equipe vermelha tem um bombardeio; as azuis recebem +0,25 e
+a azul tem um reconhecimento. O marcador de cada unidade é escalado pela velocidade de construção lida pelo
+adaptador de equipe (nada é construído). As duas habilidades passam pelo runtime de habilidades, que controla as
 recargas. O clique esquerdo dispara o bombardeio vermelho no ponto e o clique direito o reconhecimento azul;
 R revoga ou concede de novo a doutrina vermelha e E elimina a equipe azul. Toda mudança vale no tick seguinte.

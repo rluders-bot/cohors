@@ -36,7 +36,8 @@ click toggles a wall and the overlay shows the chunk revision change.
 
 The Team modifiers demo (`demo/teams/`, launcher entry "Team modifiers") gives two teams a doctrine as data
 on their team, with no commander entity, through [`TeamContextBridge`](./systems/gameplay#team-modifiers): red
-units build 1.5x faster and red holds a barrage, blue units build +0.25 faster and blue holds a recon sweep. Both
+units get build speed x1.5 and red holds a barrage, blue units get +0.25 and blue holds a recon sweep; each
+unit's marker is scaled by its build speed as read through the team adapter (nothing is built). Both
 abilities run through the ability runtime, which owns their cooldowns. Left click fires the red barrage at the
 point, right click the blue recon; R revokes or re-grants the red doctrine and E eliminates blue. Every change
 applies at the next tick.

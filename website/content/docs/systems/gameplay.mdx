@@ -304,7 +304,9 @@ var speeds := teams.evaluate_entities(unit_ids, unit_teams, BUILD_SPEED)  # enti
 
 - **Queries:** `evaluate_teams`, `evaluate_entities`, `has_capability`, `get_capabilities` (sorted), `is_eliminated`,
   `get_revision`, `get_team_revision` and `get_cooldown_remaining(team, capability)` (-1 before the first activation).
-  A value the context cannot give (eliminated team, unknown entity or attribute) is NaN.
+  `evaluate_teams` is NaN for a negative or eliminated team or an unknown attribute. `evaluate_entities` is NaN for
+  an unknown entity or attribute; for an eliminated or negative team it returns the entity's own value, without
+  the team's modifiers.
 - **Lifecycle:** `stage_revoke(team, key)`, `stage_remap(from, to)` and `stage_eliminate(team)` apply at the next `commit`.
 - **Targets:** the runtime owner of a team is synthetic (`get_team_owner(team)`, the `owner` your handler
   receives) and has no position, so give strategic abilities target kind none, a ground point with range 0, or an
