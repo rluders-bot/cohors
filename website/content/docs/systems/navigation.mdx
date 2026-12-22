@@ -122,6 +122,10 @@ backend to two domains on purpose, so a ground query never sees water or air-onl
   never `null`.
 - `get_revision()` combines each backend's revision with the connector set (editing a connector counts).
   Cached routes are dropped when it changes and the cache is capped.
+- The `MovementSystem` asks `DomainNavigation` for each unit's path in the unit's domain (one batch per
+  domain) and clamps its steps on that domain's backend. A unit's domain is its `navigation_profile.domain`
+  (ground without one). The `demo/domains/` scenes show ground, water and air units with a shore and a
+  landing pad.
 
 ## NavigationWorld (C-08)
 
