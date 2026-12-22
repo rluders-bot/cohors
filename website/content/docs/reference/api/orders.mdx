@@ -1,6 +1,6 @@
 ---
 title: Selection, commands, formations
-description: SelectionManager, CommandManager, Command, CommandQueue, CommandValidator, FormationLayout and FormationAssignment.
+description: SelectionManager, ControlGroups, CommandManager, Command, CommandQueue, CommandValidator, FormationLayout and FormationAssignment.
 ---
 
 Selecting by ID (E-02), ordering through a validated queue (C-06, E-03), and formation layouts (C-11). See the [select and order tutorial](../../tutorials/select-and-order).
@@ -43,6 +43,18 @@ Extends `RefCounted`. Contracts and events: C-06. Source: `addons/cohors/feature
 
 - **Methods:** `validate(command, world) -> String`, `recipient_problem(command, id, world) -> String`, `in_bounds(position) -> bool`
 
+### `ControlGroups`
+
+Ten saved selections keyed by digit 0–9, each an ordered list of `EntityId`. Saving keeps only the IDs its `member_filter` accepts, without duplicates; saving an empty list clears the group. Groups are pruned on use: every read drops IDs the filter no longer accepts (despawned or converted entities) and erases a group left empty. `SelectionManager` owns one in `control_groups`.
+
+Extends `RefCounted`. Source: `addons/cohors/features/selection/control_groups.gd`.
+
+- **Properties:** `member_filter` (`func(ids: Array[int]) -> Array[int]`; unset keeps every ID)
+
+- **Signals:** `group_changed(digit)`, when a stored group is saved, cleared, or pruned
+
+- **Methods:** `save(digit, ids) -> bool` (false, group unchanged, for an invalid digit or a non-empty list with no member), `recall(digit) -> Array[int]`, `members(digit) -> Array[int]`, `clear(digit) -> void`, `digits() -> Array[int]`, `is_valid_digit(digit) -> bool` (static)
+
 ### `FormationAssignment`
 
 Plans a group move: assigns entities to the slots of a `FormationLayout` around an anchor and returns one world target per entity. It never moves anything.
@@ -75,15 +87,17 @@ Extends `BaseComponent`. Contracts and events: C-22. Source: `addons/cohors/feat
 
 ### `SelectionManager`
 
-Selects entities by `EntityId`: click, drag a box, or `select_ids()`. It keeps an insertion-ordered set, filters by team and `SelectableComponent`, and emits E-02 events on its channel.
+Selects entities by `EntityId`: click, drag a box, or `select_ids()`. It keeps an insertion-ordered set, filters by team and `SelectableComponent`, and emits E-02 events on its channel. It also owns the control groups: the `control_group_save_0`..`9` input actions (Ctrl+digit) save the selection, `control_group_0`..`9` (the digit) recall it, and a second recall of the same digit within `double_press_window` seconds centres `camera` on the group's centroid.
 
 Extends `BaseManager`. Contracts and events: C-01, C-02, C-03, C-04, C-12, E-02. Source: `addons/cohors/features/selection/selection_manager.gd`.
 
-- **Exports:** `selection_box`, `picking_profile`, `selection_events`, `simulation`, `max_presentation_height`, `click_radius`, `team`
+- **Exports:** `selection_box`, `picking_profile`, `selection_events`, `simulation`, `max_presentation_height`, `click_radius`, `camera`, `double_press_window`, `team`
+
+- **Properties:** `control_groups` (`ControlGroups`)
 
 - **Signals:** `selection_changed`
 
-- **Methods:** `get_selected_ids() -> Array[int]`, `is_selected(id) -> bool`, `select_at(screen_position) -> void`, `select_in_rect(rect) -> void`, `clear_selection() -> void`, `select_ids(ids) -> void`
+- **Methods:** `get_selected_ids() -> Array[int]`, `is_selected(id) -> bool`, `select_at(screen_position) -> void`, `select_in_rect(rect) -> void`, `clear_selection() -> void`, `select_ids(ids) -> void`, `save_control_group(digit) -> bool`, `recall_control_group(digit) -> bool`, `center_on_control_group(digit) -> bool`, `control_group_centroid(digit) -> Variant`
 
 ## C# types
 

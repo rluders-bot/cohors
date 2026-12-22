@@ -68,6 +68,11 @@ func zoom_by(amount: float) -> void:
 	zoom = Vector2(value, value)
 
 
+## Centres the view on `point` (a world position), inside map_bounds.
+func center_on(point: Vector2) -> void:
+	position = clamp_to_bounds(point)
+
+
 func clamp_to_bounds(point: Vector2) -> Vector2:
 	if not map_bounds.has_area():
 		return point

@@ -126,9 +126,10 @@ command_manager = NodePath("CommandManager")
 selection_events = ExtResource("20_selev")
 order_events = ExtResource("21_ordev")
 
-[node name="SelectionManager" type="Node" parent="RTSController" node_paths=PackedStringArray("selection_box")]
+[node name="SelectionManager" type="Node" parent="RTSController" node_paths=PackedStringArray("selection_box", "camera")]
 script = ExtResource("3_psg5c")
 selection_box = NodePath("../../SelectionBox")
+camera = NodePath("../../CameraHolder")
 selection_events = ExtResource("20_selev")
 
 [node name="CommandManager" type="Node" parent="RTSController"]

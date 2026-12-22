@@ -43,9 +43,10 @@ root_entity = NodePath("../..")
 [node name="Camera" type="Camera2D" parent="."]
 script = ExtResource("4_camera")
 
-[node name="SelectionManager" type="Node" parent="." node_paths=PackedStringArray("selection_box")]
+[node name="SelectionManager" type="Node" parent="." node_paths=PackedStringArray("selection_box", "camera")]
 script = ExtResource("7_selection")
 selection_box = NodePath("../HUD/SelectionBox")
+camera = NodePath("../Camera")
 selection_events = ExtResource("9_selev")
 
 [node name="HUD" type="CanvasLayer" parent="."]

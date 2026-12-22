@@ -15,6 +15,9 @@ Controls (shared input actions from `project.godot`):
 - Select: left click or drag a box (`select`), in both sandboxes. Command: right click (`command`), 3D only.
   With two or more units selected, a move order places them in a wedge (`FormationLayout`, M3-07)
   with its tip on the clicked point, facing away from the group: one move order per unit.
+- Control groups, in both sandboxes: Ctrl+0–9 saves the selection (`control_group_save_<digit>`), 0–9
+  recalls it (`control_group_<digit>`), and pressing the same digit again within 0.3 s centres the
+  camera on the group.
 
 The camera stops at the ground's edges (camera limits = ground bounds), so edge scrolling is easy to
 test on a small map.

@@ -108,3 +108,22 @@ func handle_mouse_rotation(mouse_delta: Vector2) -> void:
 func move_to_position(target_position: Vector3) -> void:
 	var tween = get_tree().create_tween()
 	tween.tween_property(self, "position", target_position, tween_duration)
+
+
+## Moves the rig (through move_to_position) so the centre of the view lands on `point`: the rig keeps
+## its height and shifts across the ground by how far `point` is from where the camera now looks.
+func center_on(point: Vector3) -> void:
+	move_to_position(centering_position(point))
+
+
+## The rig position (local, like `position`) that puts `point` at the centre of the view: where the
+## camera's forward ray meets the horizontal plane through `point`, moved onto `point`.
+func centering_position(point: Vector3) -> Vector3:
+	var look := global_position
+	if camera != null:
+		var forward := -camera.global_basis.z
+		if absf(forward.y) > 0.0001:
+			look = camera.global_position + forward * ((point.y - camera.global_position.y) / forward.y)
+	var target := global_position + Vector3(point.x - look.x, 0.0, point.z - look.z)
+	var parent := get_parent() as Node3D
+	return parent.to_local(target) if parent != null else target
