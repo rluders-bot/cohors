@@ -191,7 +191,7 @@ func test_registry_validates_points() -> void:
 	assert_bool(points.add_point(2, {"capture_rate": 1}, Vector2.ZERO, flag.entity_id)).is_false()
 	assert_bool(points.add_point(2, POLICY, Vector2.ZERO, EntityId.INVALID)).is_false()
 	assert_bool(points.add_point(2, POLICY, Vector2.ZERO, EntityId.pack(999, 1))).is_false()  # not a live entity
-	assert_bool(points.add_point(2, POLICY.merged({"radius": 2.5}), Vector2.ZERO, flag.entity_id)).is_true()
+	assert_bool(points.add_point(2, POLICY.merged({"radius": 2.5}, true), Vector2.ZERO, flag.entity_id)).is_true()
 	assert_array(Array(points.get_ids())).contains_exactly([1, 2])
 	assert_vector(points.get_position(1)).is_equal(Vector2(1, 2))
 	assert_float(points.get_radius(2)).is_equal(2.5)
@@ -212,3 +212,51 @@ func test_locked_point_freezes_progress() -> void:
 		_step([[6, unit.entity_id, 1]])
 	assert_int(points.get_progress(6)).is_equal(0)
 	assert_int(flag.team).is_equal(Ownership.NEUTRAL)
+
+
+func test_listener_changing_the_registry_does_not_abort_evaluation() -> void:
+	var flags := [flag, _entity(Ownership.NEUTRAL), _entity(Ownership.NEUTRAL)]
+	var unit := _entity(1)
+	var fast := POLICY.merged({"capture_threshold": 1}, true)
+	for i in 3:
+		assert_bool(points.add_point(i + 1, fast, Vector2.ZERO, flags[i].entity_id)).is_true()
+	var extra := _entity(Ownership.NEUTRAL)
+	var mutate := func(_result: OwnershipResult) -> void:
+		if points.has_point(3):
+			points.remove_point(3)
+			points.add_point(9, fast, Vector2.ZERO, extra.entity_id)
+	service.ownership_changed.connect(mutate)
+	var events := _step([[1, unit.entity_id, 1], [2, unit.entity_id, 1], [3, unit.entity_id, 1], [9, unit.entity_id, 1]])
+	service.ownership_changed.disconnect(mutate)
+	# Point 1's capture removed 3 and added 9; point 2 was still evaluated in the same pass.
+	assert_int(flags[0].team).is_equal(1)
+	assert_int(flags[1].team).is_equal(1)
+	assert_int(flags[2].team).is_equal(Ownership.NEUTRAL)
+	assert_int(extra.team).is_equal(Ownership.NEUTRAL)  # added mid-pass: evaluated from the next tick
+	assert_array(events.filter(func(e: Dictionary) -> bool: return e["type"] == "captured").map(
+		func(e: Dictionary) -> int: return e["point"])).contains_exactly([1, 2])
+	_step([[9, unit.entity_id, 1]])
+	assert_int(extra.team).is_equal(1)
+
+
+func test_point_locked_by_a_transfer_listener_stays_locked() -> void:
+	var unit := _entity(1)
+	assert_bool(points.add_point(8, POLICY.merged({"capture_threshold": 1}, true), Vector2.ZERO, flag.entity_id)).is_true()
+	var lock := func(_result: OwnershipResult) -> void: points.set_locked(8, true, tick)
+	service.ownership_changed.connect(lock)
+	var events := _step([[8, unit.entity_id, 1]])
+	service.ownership_changed.disconnect(lock)
+	assert_int(flag.team).is_equal(1)
+	assert_int(points.get_state(8)).is_equal(3)
+	var states := events.filter(func(e: Dictionary) -> bool: return e["type"] == "state_changed")
+	assert_int(states.size()).is_equal(1)
+	assert_int(states[0]["to"]).is_equal(3)
+
+
+func test_policy_values_are_not_narrowed() -> void:
+	assert_bool(points.add_point(1, POLICY.merged({"capture_rate": -4294967295}, true), Vector2.ZERO, flag.entity_id)).is_false()
+	assert_bool(points.add_point(1, POLICY.merged({"capture_threshold": 4294967296 + 3}, true), Vector2.ZERO, flag.entity_id)).is_false()
+	assert_bool(points.add_point(1, POLICY.merged({"decay_rate": "1"}, true), Vector2.ZERO, flag.entity_id)).is_false()
+	assert_bool(points.add_point(1, POLICY.merged({"capture_rate": 1.5}, true), Vector2.ZERO, flag.entity_id)).is_false()
+	assert_bool(points.add_point(1, POLICY.merged({"radius": "2"}, true), Vector2.ZERO, flag.entity_id)).is_false()
+	assert_bool(points.add_point(1, POLICY.merged({"radius": 2}, true), Vector2.ZERO, flag.entity_id)).is_true()

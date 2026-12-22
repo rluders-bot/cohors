@@ -269,7 +269,8 @@ modifier leaks. What an effect means (damage, slow, stun) stays in your handler.
   neutralizations go through `OwnershipService.commit_request`, with its policy and `OWNERSHIP_CHANGED`).
   `evaluate(tick, points, entities, teams)` takes the tick's presence as three parallel arrays, and
   `drain_events()` returns `state_changed`, `neutralized`, `captured` and `transfer_rejected` dictionaries.
-  Set the service's `tick` before `evaluate`, as before `commit()`.
+  Set the service's `tick` before `evaluate`, as before `commit()`. Pass only live entities: the bridge does
+  not check liveness (that would cost one call per entity), so drop a removed entity from the arrays.
 - `godot/demo/control_points/` is a sample objective mode on three points: squads capture, contest and
   neutralize them, and the demo (not the framework) scores each owned point per second.
 

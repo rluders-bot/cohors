@@ -239,23 +239,47 @@ public partial class ControlPointsBridge : RefCounted
 		return events;
 	}
 
+	/// <summary>Null unless every required key is present and every given value is an int in 32-bit range (radius: int or float).</summary>
 	private static ControlPointPolicy? ParsePolicy(Dictionary d)
 	{
-		if (!d.ContainsKey("capture_threshold") || !d.ContainsKey("capture_rate") || !d.ContainsKey("neutralize_rate"))
+		if (!Int(d, "capture_threshold", null, out var threshold) || !Int(d, "capture_rate", null, out var capture)
+			|| !Int(d, "neutralize_rate", null, out var neutralize) || !Int(d, "decay_rate", 0, out var decay)
+			|| !Int(d, "min_presence", 1, out var minPresence) || !Int(d, "rate_per_extra_unit", 0, out var perUnit)
+			|| !Int(d, "max_counted_units", 0, out var maxUnits))
 		{
 			return null;
 		}
-		var policy = new ControlPointPolicy(
-			d["capture_threshold"].AsInt32(),
-			d["capture_rate"].AsInt32(),
-			d["neutralize_rate"].AsInt32(),
-			Int(d, "decay_rate", 0),
-			Int(d, "min_presence", 1),
-			Int(d, "rate_per_extra_unit", 0),
-			Int(d, "max_counted_units", 0),
-			d.TryGetValue("radius", out var r) ? (float)r.AsDouble() : 0f);
+		var radius = 0f;
+		if (d.TryGetValue("radius", out var r))
+		{
+			if (r.VariantType != Variant.Type.Float && r.VariantType != Variant.Type.Int)
+			{
+				return null;
+			}
+			radius = (float)r.AsDouble();
+		}
+		var policy = new ControlPointPolicy(threshold, capture, neutralize, decay, minPresence, perUnit, maxUnits, radius);
 		return policy.Validate() == null ? policy : null;
 	}
 
-	private static int Int(Dictionary d, string key, int fallback) => d.TryGetValue(key, out var v) ? v.AsInt32() : fallback;
+	/// <summary>Reads an int key without narrowing: false for a non-int, an out-of-range value, or a missing required key (null fallback).</summary>
+	private static bool Int(Dictionary d, string key, int? fallback, out int value)
+	{
+		value = fallback ?? 0;
+		if (!d.TryGetValue(key, out var v))
+		{
+			return fallback.HasValue;
+		}
+		if (v.VariantType != Variant.Type.Int)
+		{
+			return false;
+		}
+		var wide = v.AsInt64();
+		if (wide < int.MinValue || wide > int.MaxValue)
+		{
+			return false;
+		}
+		value = (int)wide;
+		return true;
+	}
 }
