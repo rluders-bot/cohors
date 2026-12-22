@@ -56,6 +56,10 @@ scripts live now is in the [migration notes](website/content/docs/reference/migr
 - **StateMachine (#21).** A state can pass `StateData` with `state_transitioned`; `StateMachine` adds
   `get_current_state_name()` and `get_previous_state_name()`, matches state names case-insensitively in
   `transition_to` as in `get_state`, and no longer prints on every transition.
+- **Path scatter (#46).** `PathScatter3D`, a map-authoring `@tool` node: place copies of a scene along
+  a `Path3D` by spacing or count, aligned to the path, with seeded random yaw, offset, and scale and an
+  optional ground snap; the copies regenerate when the path changes, and **Bake** keeps them as plain
+  nodes. See [Map authoring](website/content/docs/systems/map-authoring.mdx).
 
 ### Known gaps
 

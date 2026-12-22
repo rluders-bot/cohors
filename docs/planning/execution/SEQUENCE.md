@@ -539,6 +539,7 @@ Benchmark workloads live in `benchmarks/`, not `demo/`.
 | `demo/squads/` | squads and individual units on one shared squad registry | M9-01 |
 | `demo/teams/` | two teams with a doctrine each: passive modifier and strategic ability, no commander entity | M10-04 |
 | `demo/construction/` | placement preview/commit, builder work, cancellation, host-spawned buildings; C&C build sidebar with ghost placement | M8-04 (#283), #14 |
+| `demo/path_scatter/` | `PathScatter3D` map authoring: fence posts and seeded trees along `Path3D`s, ground snap | #46 |
 
 The prototype scene became `demo/sandbox/sandbox_3d.tscn` in M0-11 and is reduced to the sandbox
 purpose as later tasks move each feature into its own folder. A task that adds a demo folder adds its

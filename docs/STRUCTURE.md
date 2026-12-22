@@ -21,7 +21,7 @@ cohors/
 │   │   │   └── spatial/          # spatial adapters (C-03) and the picking seam
 │   │   ├── entities/             # BaseEntity, UnitEntity, UnitEntity2D, BuildingEntity, ResourceEntity
 │   │   ├── features/             # one folder per module, GDScript side:
-│   │   │                         # camera, combat, command, construction, formation, movement,
+│   │   │                         # authoring, camera, combat, command, construction, formation, movement,
 │   │   │                         # navigation, presentation/{2d,3d}, resource, selection, simulation,
 │   │   │                         # state_machine, vision
 │   │   ├── dotnet/<Module>/      # C# side per module: Attributes, Combat, Construction, Core, Economy, Environment,
@@ -35,7 +35,7 @@ cohors/
 │   │   ├── launcher.tscn         # main scene: lists the demos it discovers from <feature>/demo_entry.tres
 │   │   ├── common/               # shared units, scripts, materials, genre view, launcher code
 │   │   └── <feature>/            # base_builder, combat, construction, control_points, cover, crowd, domains,
-│   │                             # formation, harvesting, movement, multimesh, navigation, presentation,
+│   │                             # formation, harvesting, movement, multimesh, navigation, path_scatter, presentation,
 │   │                             # sandbox, simulation, skirmish, squads, teams, vision
 │   ├── addons/gdUnit4/           # GDScript test runner (test dependency, not shipped)
 │   ├── tests/{gdscript,csharp,data,fixtures}/   # see docs/testing.md; test_tutorials.gd runs the tutorials

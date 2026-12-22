@@ -23,6 +23,7 @@ lançadora lista todas.
 | Esquadrões | dois esquadrões e unidades individuais em um registro de esquadrões: ordens de esquadrão, transferência, despawn, dissolução (M9-01) | M9 |
 | Modificadores de equipe | duas equipes com uma doutrina cada: modificador passivo e habilidade estratégica (M10-04) | M10 |
 | Construção | prévia e confirmação de posicionamento, trabalho de construtores, cancelamento, o jogo criando o edifício (M8-04) | M8 |
+| Distribuição em caminho | mourões de cerca e árvores com semente colocados ao longo de `Path3D`s pelo `PathScatter3D`, assentados no chão (#46) | — |
 
 A primeira parte do Sandbox já existe: `godot/demo/sandbox/sandbox_2d.tscn` mostra uma unidade sobre
 uma grade, posicionada pelo adaptador espacial 2D, com um `CameraController2D` que se move (setas,
