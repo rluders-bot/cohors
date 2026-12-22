@@ -76,9 +76,49 @@ Transition-only, no per-frame progress: `Placed`, `Started`, `Completed`, `Cance
 the site copy, the tick, a detail string, and `ReservationReleased` (true when a cancel/fail released the
 reservation). Progress is read from `TryGetSite` or the `Contribute` result. No catalog ID is assigned yet.
 
-Tests: `tests/csharp/ConstructionSystemTest.cs` (grid adapter, gridless box adapter, refusing adapter).
+## GDScript facade
+
+Two Godot classes in the same folder put the core within reach of GDScript; the C# core does all the work.
+
+- `BuildingDefinition` (a `Resource`): `DefinitionKey`, `Size` (a rectangle around the pivot) or `Outline` (any
+  polygon; wins when non-empty), `RequiredWork`, `PassiveWorkPerTick`. Author one `.tres` per building.
+- `ConstructionBridge` (a `RefCounted`): one `ConstructionSystem`.
+  - `configure(world)` takes the adapter as any object with `get_revision()`, `query(outline) -> int`
+    (0 free, 1 out of bounds, 2 blocked), `try_reserve(outline) -> int` (token, 0 refuses), `release(token)` and
+    `is_reserved(token)`, under the same contract as `IPlacementWorld`. `outline` is the footprint in world space
+    (`PackedVector2Array`). `configure(null)` makes every placement `NoWorld`; a new adapter is refused while sites
+    are live. A freed adapter object refuses everything and reports an error.
+  - `add_constraint(name, method)` / `remove_constraint(name)`: `method(request: Dictionary, outline) -> String`,
+    `""` when allowed. It must be a **bound method**: GDScript lambdas do not survive being kept on the C# side, so
+    they are refused. A return that is not a String rejects (fail closed).
+  - `preview(request)`, `commit(request)`, `commit_batch(requests)`: a request is a Dictionary with `definition`,
+    `request_id`, optional `owner` (packed `EntityId`), `position` (`Vector2`), `rotation`, `expected_revision`,
+    `payload`. Results are Dictionaries: `accepted`, `reason`, `violations` (`reason`, `source`, `detail`),
+    `world_revision`, `site`. Reasons and states are the C# enum names.
+  - `contribute_batch(sites, builders, amounts, tick)`: packed arrays, one status per element (0 applied, 1 invalid
+    amount, 2 unknown site, 3 duplicate, 4 stale tick, 5 invalid builder). Builder work crosses the boundary once
+    per tick, never per builder. Uneven arrays or a negative tick apply nothing and report an error.
+  - `step()`, `cancel(site, detail)`, `fail(site, detail)`, `get_site(site)` (empty when unknown or final),
+    `get_tick()`, `get_active_site_count()`.
+  - Signals `site_placed(site)`, `site_started(site)`, `site_completed(site)`, `site_cancelled(site, detail,
+    reservation_released)`, `site_failed(...)`, fired synchronously from inside the call that caused them.
+- **2D and 3D.** A 2D host passes `Vector2(x, y)` and `Node2D.rotation`; a 3D host passes `Vector2(x, z)` and
+  `-rotation.y` (Godot's positive Y rotation turns +X toward -Z, the ground plane's angle turns +X toward +Z).
+- **Completion handoff.** `site_completed` carries `reservation`: the host spawns the building, keys it by that token
+  and calls its own adapter's `release(token)` when the building is destroyed.
+
+Demo: `demo/construction/` (2D and 3D, same script): previews against a terrain rule, a pinned commit, a batch where
+the lower request id wins, builders in one batch per tick, passive work, a cancellation, and the host spawning
+buildings on completion. Its adapter (`demo_placement_world.gd`) is one possible host choice, not a framework grid.
+
+Tests: `tests/csharp/ConstructionSystemTest.cs` (grid adapter, gridless box adapter, refusing adapter),
+`tests/gdscript/test_construction_bridge.gd` (the facade with a GDScript adapter) and
+`tests/gdscript/test_construction_demo.gd` (the demo scenario in 2D and 3D).
+
+Cost: [performance/construction/report.md](performance/construction/report.md) (placement batches and 1,000 sites
+taking work; local runs only, not the reference machine).
 
 ## Not here
 
-Placement UI, ghosts, cursor, effects, builder AI and assignment, a GDScript facade for the adapter, a demo
-scene, and a builder-task adapter (#214 can consume `Contribute` later).
+Placement UI, ghosts, cursor, effects, builder AI and assignment, a catalog contract/event ID, and a builder-task
+adapter (#214 can consume `Contribute` later).

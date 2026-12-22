@@ -1,0 +1,43 @@
+---
+title: Building placement and construction
+description: Validate a footprint, reserve it atomically, build the site with integer work, and spawn the building yourself.
+---
+
+<Status state="done" milestone="M8-04" />
+
+`RTSFramework.Construction` treats placement as a world transaction. A **preview** is read-only; a **commit**
+revalidates against the current world and reserves the footprint atomically; the accepted placement becomes a
+**construction site** that builders or the simulation tick advance with integer work. Cohors never spawns the
+building: on completion it hands your game the reservation token, and your game instantiates the scene.
+
+## Your world, your adapter
+
+Cohors assumes no grid. You implement the placement adapter over whatever your game uses (cells, hexes, a continuous
+index): a read-only query, an all-or-nothing reserve, a release and a revision. Game rules such as terrain, slope,
+territory and proximity are constraints; a rejection lists every reason (`OutOfBounds`, `Occupied`, `Constraint` with
+the rule's name, `StaleRevision`, `DuplicateRequest`, ...). Footprints lie on the ground plane: 2D uses XY, 3D uses XZ.
+
+## Sites
+
+`Reserved → UnderConstruction → Completed`, or `Cancelled` / `Failed`, which release the reservation exactly once.
+Builders contribute integer work per tick; repeats, older ticks and non-positive work are rejected and extra work is
+clamped. Who builds and how fast is your policy. Events are transition-only: placed, started, completed, cancelled,
+failed. Of two overlapping requests in one batch, the lower request id wins on every run.
+
+## From GDScript
+
+- Author a `BuildingDefinition` resource per building: `DefinitionKey`, `Size` or `Outline`, `RequiredWork`,
+  `PassiveWorkPerTick`.
+- Create a `ConstructionBridge`, pass your adapter object to `configure(world)` (methods `get_revision`, `query`,
+  `try_reserve`, `release`, `is_reserved`), and add rules with `add_constraint(name, method)`. Rules must be bound
+  methods: GDScript lambdas do not survive being kept on the C# side.
+- Call `preview`, `commit` or `commit_batch` with a request Dictionary (`definition`, `request_id`, `position`,
+  `rotation`, optional `owner`, `expected_revision`, `payload`). In 3D pass `Vector2(x, z)` and `-rotation.y`.
+- Send builder work once per tick with `contribute_batch(sites, builders, amounts, tick)`, call `step()` for passive
+  work, and `cancel` or `fail` a site.
+- Listen to `site_completed(site)`: spawn your building, key it by `site.reservation`, and release that token through
+  your adapter when the building is destroyed.
+
+The `demo/construction/` scenes show the whole flow in 2D and 3D. See `docs/construction.md` in the repository for the
+contract and `docs/performance/construction/report.md` for measured cost. Placement UI, ghost meshes, cursors and
+builder AI are not part of Cohors.
