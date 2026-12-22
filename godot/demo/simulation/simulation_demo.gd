@@ -3,7 +3,9 @@ extends Node
 ## batched commands, in 2D or 3D (the scenes differ only in `dimension`). It is a technical scene, not a
 ## game: the scripted scenario (spawn, one group order through the choke point, and back) runs by
 ## itself under a fixed camera. Mouse: left click or drag selects units, right click sends the selection
-## to the point (one batch). Keys: R restarts the scenario, A selects every unit.
+## to the point (one batch); Shift + right click appends the point as a waypoint (OrderPolicy.APPEND) and
+## the selected units' routes are drawn with numbered markers. Keys: R restarts the scenario, A selects
+## every unit.
 ##
 ## The overlay is a live read-out. The measured, reproducible numbers come from the benchmark scenarios
 ## (simulation_demo_2d, simulation_demo_3d); see docs/performance/simulation-demo/README.md.
@@ -64,7 +66,7 @@ func _process(delta: float) -> void:
 		"tick %d: simulation %.2f ms, snapshot %.2f ms, presentation %.2f ms" % [world.total_ticks, world.last_sim_usec / 1000.0, world.last_snapshot_usec / 1000.0, world.last_present_usec / 1000.0],
 		"stages (ms): " + ", ".join(stages),
 		"frame p95 (last %d): %.2f ms; FPS %d; instances %d; nodes %d" % [sorted.size(), p95, Engine.get_frames_per_second(), world.backend.instance_count(), world.node_count()],
-		"selected %d   [click/drag] select  [right click] move  [A] all  [R] restart" % world.selection.get_selected_ids().size(),
+		"selected %d   [click/drag] select  [right click] move  [shift + right click] add waypoint  [A] all  [R] restart" % world.selection.get_selected_ids().size(),
 	]
 	if not world.get_error().is_empty():
 		lines.append("ERROR: " + world.get_error())
@@ -89,7 +91,8 @@ func _start() -> void:
 	world.add_fixed_camera()
 
 
-## One MOVE for the whole selection to the ground point under the cursor: one command, one batch.
+## One MOVE for the whole selection to the ground point under the cursor: one command, one batch. With
+## the CommandManager's queue action held (Shift) it is appended to the units' routes, else it replaces them.
 func _order_selection(screen_position: Vector2) -> void:
 	var selected := world.selection.get_selected_ids()
 	if selected.is_empty():
@@ -98,4 +101,5 @@ func _order_selection(screen_position: Vector2) -> void:
 	if ground == null:
 		return
 	var command := Command.create(Command.MOVE, world.commands.team, selected, EntityId.INVALID, ground)
+	command.policy = world.commands.input_policy()
 	world.commands.enqueue(command)

@@ -55,6 +55,29 @@ an interrupted order is gone.
 A next order starts in the step that ends the previous one and is planned in the following step. Wander
 draws its point from the world RNG when it starts, so the draw order follows command and queue order.
 
+## Waypoints and route markers
+
+Player input (#311): `CommandManager` reads the `queue_order` InputMap action (Shift in `project.godot`;
+`CommandManager.queue_action` names it). A `command` press with it held issues the MOVE with `Append`, so the
+point becomes the next waypoint of every selected unit; a plain press (MOVE, ATTACK, FOLLOW) is `Replace`
+and the whole route goes. A formation group order keeps one slot per unit when appended, and its facing is
+taken from the centroid of where the routes end (the last order target of each unit), not from where the
+units stand. The cap is the world's queue capacity above: past it the append is refused with `ORDER_FAILED`
+(`queue_full`) for that unit, and its route is unchanged.
+
+An appended segment is not path-checked when it is queued: like every order, it is planned when it starts,
+from where the unit is then (the previous waypoint, when it got there), and an unroutable one fails
+(`unroutable`) and the queue moves on.
+
+`RouteMarkers` (`features/command/route_markers.gd`) builds the routes of the selected units from
+`get_orders(id)`: from the unit's position through each order target, numbered from 1 (the active order).
+`RouteMarkers2D` (one `_draw`) and `RouteMarkers3D` (one `ImmediateMesh` and pooled `Label3D` numbers) draw
+it. They refresh on `SELECTION_CHANGED` and on `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_COMPLETED`,
+`ORDER_EXECUTION_FAILED` and `ORDER_CANCELLED` of a selected unit, merged into one deferred refresh per frame;
+nothing runs per frame otherwise, so the first segment starts where the unit was at the last refresh. Only the
+first `max_routes` (64) selected units are read. The simulation demo (`demo/simulation/`) wires both: it
+publishes the order events after each tick with `emit_order_events`.
+
 ## Determinism
 
 Commands apply in submission order, recipients in the order given, units advance in slot order. Order IDs
@@ -112,4 +135,4 @@ Queued orders add well under 1% allocation per tick (the ~72 B per unit is the e
 difference between 0 and 4 pending is within this VM's run-to-run noise at 5k and visible at 10k; a
 `docs/performance/baseline/` comparison on a quiet machine was not done.
 
-Tests: `tests/csharp/OrderQueueTest.cs`, `tests/gdscript/test_order_queue.gd`.
+Tests: `tests/csharp/OrderQueueTest.cs`, `tests/gdscript/test_order_queue.gd`, `tests/gdscript/test_route_markers.gd`.

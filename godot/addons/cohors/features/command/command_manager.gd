@@ -26,6 +26,12 @@ class_name CommandManager
 ## order), append behind the unit's current orders, or interrupt the active one. STOP cancels the
 ## active and pending orders. The simulation owns the queues; the command only requests the change, in
 ## the same one batch per dispatch (policies travel as one array, one entry per row).
+##
+## Waypoints (#311): a `command` press with `queue_action` held (Shift in the demo project) issues the
+## MOVE with POLICY_APPEND, so the order joins the end of each recipient's route; without it the MOVE
+## replaces the route (POLICY_REPLACE). A group order keeps its formation slots when appended, and the
+## formation faces from where the routes end, not from where the units stand. The world's per-unit queue
+## capacity (SimulationConfig.MaxQueuedOrders) refuses an append past it with ORDER_FAILED (queue_full).
 
 const REASON_QUEUE_FULL := "queue_full"
 ## A formation MOVE whose layout yields no slot for the live, owned recipients (an invalid layout).
@@ -57,6 +63,9 @@ const REASON_NO_FORMATION_SLOTS := "no_formation_slots"
 @export var formation: FormationLayout
 ## The simulation whose units this manager commands by ID; optional (M4-06).
 @export var simulation: SimulationFacade
+## InputMap action that, held while `command` is pressed, appends the MOVE as a waypoint (POLICY_APPEND)
+## instead of replacing the recipients' orders. A missing action means every MOVE replaces.
+@export var queue_action: StringName = &"queue_order"
 
 var validator := CommandValidator.new()
 var queue: CommandQueue
@@ -84,7 +93,15 @@ func _exit_tree() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("command"):
 		var screen_position: Vector2 = event.position if event is InputEventMouse else get_viewport().get_mouse_position()
-		issue_at(screen_position)
+		issue_at(screen_position, input_policy())
+
+
+## The MOVE policy the held modifiers ask for: POLICY_APPEND while `queue_action` is pressed, otherwise
+## POLICY_REPLACE.
+func input_policy() -> int:
+	if not queue_action.is_empty() and InputMap.has_action(queue_action) and Input.is_action_pressed(queue_action):
+		return Command.POLICY_APPEND
+	return Command.POLICY_REPLACE
 
 
 func _process(_delta: float) -> void:
@@ -99,14 +116,18 @@ func get_selection() -> Array[int]:
 
 ## Picks the target under `screen_position`, builds a command for the current selection, and
 ## enqueues it. With a `formation`, a group MOVE is split into one MOVE per slot first, queued as one
-## batch. Returns the commands that entered the queue (also those that will be rejected); empty when
+## batch. `policy` (Command.POLICY_*) is the queue policy of a MOVE, slot orders included; other types
+## ignore it. Returns the commands that entered the queue (also those that will be rejected); empty when
 ## the queue was full.
-func issue_at(screen_position: Vector2) -> Array[Command]:
+func issue_at(screen_position: Vector2, policy: int = Command.POLICY_REPLACE) -> Array[Command]:
 	pick_count += 1
 	var hit: Dictionary = Picking.for_viewport(get_viewport()).pick(screen_position, picking_profile.command_mask)
 	var command := build_command(hit)
+	if command.type == Command.MOVE:
+		command.policy = policy
 	if formation != null and command.type == Command.MOVE and command.recipients.size() > 1:
-		var slot_commands := build_formation_commands(command.recipients, formation, command.target_position)
+		var facing: Variant = route_end_facing(command.recipients, command.target_position) if policy == Command.POLICY_APPEND else null
+		var slot_commands := build_formation_commands(command.recipients, formation, command.target_position, facing)
 		if not slot_commands.any(func(c: Command) -> bool: return c.payload.has("formation_slot")):
 			# No slot at all: never fall back to sending the whole group to one point. Report why, as
 			# the validator sees it (no live or owned unit, bad target) or as a layout failure.
@@ -115,6 +136,7 @@ func issue_at(screen_position: Vector2) -> Array[Command]:
 			return [] as Array[Command]
 		for slot_command in slot_commands:
 			slot_command.issuer = command.issuer.duplicate()
+			slot_command.policy = policy
 		return slot_commands if enqueue_batch(slot_commands) else [] as Array[Command]
 	return [command] as Array[Command] if enqueue(command) else [] as Array[Command]
 
@@ -167,6 +189,30 @@ func build_formation_commands(recipient_ids: Array[int], layout: FormationLayout
 	for id in foreign:
 		commands.append(Command.create(Command.MOVE, team, [id] as Array[int], EntityId.INVALID, anchor))
 	return commands
+
+
+## The facing of a group waypoint appended at `anchor`: from the centroid of where the recipients'
+## routes end (the last queued target of a simulated unit, or its position when it has no orders)
+## towards `anchor`. Null when no recipient is a simulated unit with a position, so the caller falls
+## back to the current centroid.
+func route_end_facing(recipient_ids: Array[int], anchor: Variant) -> Variant:
+	if simulation == null:
+		return null
+	var ids := PackedInt64Array(recipient_ids)
+	var positions := simulation.get_positions(ids)
+	var sum := Vector2.ZERO
+	var count := 0
+	for i in ids.size():
+		var orders := simulation.get_orders(ids[i])
+		var end: Vector2 = orders.back()["target"] if not orders.is_empty() else positions[i]
+		if end == Vector2.INF:
+			continue
+		sum += end
+		count += 1
+	if count == 0:
+		return null
+	var facing := _to_plane(anchor) - sum / count
+	return null if facing.is_zero_approx() else facing
 
 
 ## Queues `command`. A full queue is reported as ORDER_FAILED (queue_full) and returns false.

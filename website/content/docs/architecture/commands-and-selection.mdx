@@ -190,9 +190,12 @@ produces `order_failed` with the reason, never a silent no-op.
   `order_events` (payload: `command`, `recipients`, `sequence`); each recorded recipient that is still
   alive and owned receives `_on_command_issued(type, target, context)`. Rejected commands emit
   `order_failed` with `payload.reason` and are never dispatched.
+- **Waypoints:** with the `queue_order` input action held (Shift), a MOVE is appended to each unit's
+  route (`Command.POLICY_APPEND`); without it the MOVE replaces the route. Formation group orders keep
+  their slots when appended.
 - **Clearing:** the queue clears when the selection becomes empty or the team changes.
 - Exports: `team`, `picking_profile`, `selection_events`, `order_events`, `map_bounds`,
-  `queue_capacity`.
+  `queue_capacity`, `formation`, `simulation`, `queue_action`.
 
 ## RTSController
 
@@ -215,6 +218,12 @@ The simulation owns the queues, one per unit, bounded by `SimulationConfig.MaxQu
 next one by default, or cancels the rest with `OrderFailurePolicy.StopQueue`. Publish the lifecycle with
 `SimulationFacade.emit_order_events(channel)`: `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_COMPLETED`,
 `ORDER_EXECUTION_FAILED` (an accepted order that could not run) and `ORDER_CANCELLED`; `ORDER_FAILED` stays "refused". Details and trade-offs: `docs/orders.md` in the repository.
+
+To show the queued routes, add a `RouteMarkers2D` or `RouteMarkers3D` and set its `simulation`,
+`selection_events` and `order_events` (the channel you pass to `emit_order_events`). It draws a line from
+each selected unit through its order targets, with a numbered marker (1, 2, 3, …) on each, and redraws
+only on selection and order events. An append past the queue capacity is refused with `ORDER_FAILED`
+(`queue_full`). The simulation demo (`demo/simulation/`) shows it: Shift + right click adds a waypoint.
 
 ## Where commands execute
 
