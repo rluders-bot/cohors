@@ -47,6 +47,9 @@ public partial class AttributeBridge : RefCounted
 
 	public bool IsConfigured() => _set != null;
 
+	/// <summary>The set behind this bridge, for other C# bridges that share its registry (M10-04 team context).</summary>
+	internal AttributeSet? Set => _set;
+
 	public long GetRevision() => _set?.Revision ?? 0;
 
 	/// <summary>The attribute ID for a key, or -1.</summary>

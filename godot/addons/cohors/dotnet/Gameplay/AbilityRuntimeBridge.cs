@@ -69,6 +69,9 @@ public partial class AbilityRuntimeBridge : RefCounted
 		_runtime = new AbilityRuntime(_targets, null, _costs);
 	}
 
+	/// <summary>The runtime behind this bridge, for other C# bridges that activate through it (M10-04 team capabilities).</summary>
+	internal AbilityRuntime Runtime => _runtime;
+
 	/// <summary>Optional cost seam: reserve(owner, ability_id, cost) -> int (0 rejects), commit(id), release(id).</summary>
 	public void SetCostCallables(Callable reserve, Callable commit, Callable release)
 	{

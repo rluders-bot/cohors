@@ -41,6 +41,9 @@ public sealed class AbilityStrategicExecutor : IStrategicExecutor
 		_ownerOf = ownerOf ?? DefaultOwner;
 	}
 
+	/// <summary>The runtime the capabilities are activated in.</summary>
+	public AbilityRuntime Runtime => _runtime;
+
 	/// <summary>The synthetic runtime owner of a team.</summary>
 	public static EntityId DefaultOwner(TeamId team) => new((uint)team.Value, EntityId.MaxGeneration);
 
@@ -74,6 +77,18 @@ public sealed class AbilityStrategicExecutor : IStrategicExecutor
 		pending.Sequences.Add(sequence);
 		reason = "";
 		return true;
+	}
+
+	/// <summary>
+	/// The runtime owner and slot of a team's capability, for cooldown and charge reads. False until the team's
+	/// first accepted activation of it, and again after <see cref="TeamReleased"/>.
+	/// </summary>
+	public bool TryGetSlot(TeamId team, string capability, out EntityId owner, out int slot)
+	{
+		var found = _slots.TryGetValue((team.Value, capability), out var held);
+		owner = held.Owner;
+		slot = found ? held.Slot : -1;
+		return found;
 	}
 
 	public void TeamReleased(TeamId team)
