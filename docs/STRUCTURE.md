@@ -49,7 +49,7 @@ cohors/
 ├── docs/                         # internal docs: this file, ci.md, README.md (map), planning/
 ├── tools/ci/                     # toolchain setup, import, test, and export scripts (M0-03, M0-04)
 ├── .agents/skills/               # repeatable agent procedures
-└── .github/                      # workflows (godot-ci.yml, website-pages.yml), instructions
+└── .github/                      # workflows (godot-ci.yml, website-pages.yml, release.yml and dev-build.yml sharing build-release.yml), instructions
 ```
 
 ## Target tree

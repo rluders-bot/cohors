@@ -1,0 +1,228 @@
+name: Build release assets
+
+# Shared by release.yml (stable channel) and dev-build.yml (development channel, #284): builds the
+# native extension on Linux, Windows, and macOS, runs the tests, packages the addon, checks a clean
+# install, exports the three desktop demo builds, and uploads everything with the release notes as
+# the `release-assets` artifact. It never creates or changes a release: the caller's publish job
+# does, with the only `contents: write` permission. Steps, policy, and rollback: docs/release.md.
+# Same pinned toolchain as godot-ci.yml (ADR-015).
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: "'stable' (the files carry the version, a tag must match it) or 'dev' (the version is computed and stamped)"
+        type: string
+        required: true
+    outputs:
+      version:
+        description: The version that was built.
+        value: ${{ jobs.version.outputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  CHANNEL: ${{ inputs.channel }}
+
+jobs:
+  version:
+    name: Check version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      build_date: ${{ steps.check.outputs.build_date }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A development version needs the stable tags (dev-version.sh). 0 is falsy, so it goes last.
+          fetch-depth: ${{ inputs.channel != 'dev' && 1 || 0 }}
+      - id: check
+        name: plugin.cfg, project, C# project, CMake, changelog and tag agree
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          build_date="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          case "$CHANNEL" in
+            stable)
+              tag=""
+              if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then tag="$GITHUB_REF_NAME"; fi
+              version="$(tools/release/check-version.sh "$tag")"
+              ;;
+            dev)
+              # Stamping runs check-version.sh on the result, so every file agrees with it.
+              version="$(tools/release/dev-version.sh "$RUN_NUMBER")"
+              tools/release/stamp-version.sh "$version" "$GITHUB_SHA" "$build_date" >/dev/null
+              ;;
+            *) echo "::error::unknown channel '$CHANNEL'" >&2; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_date=$build_date" >> "$GITHUB_OUTPUT"
+
+  native:
+    name: Native extension (${{ matrix.name }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-24.04, args: '' }
+          - { name: windows, os: windows-2022, args: '' }
+          - { name: macos, os: macos-15, args: '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # The native library embeds the CMake project version (the numeric core).
+      - name: Stamp the development version
+        if: inputs.channel == 'dev'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD_DATE: ${{ needs.version.outputs.build_date }}
+        run: tools/release/stamp-version.sh "$VERSION" "$GITHUB_SHA" "$BUILD_DATE"
+
+      - name: Cache native dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            native/build-debug/_deps
+            native/build-release/_deps
+          key: release-native-${{ matrix.name }}-${{ hashFiles('native/CMakeLists.txt') }}
+
+      # The editor and debug exports load the template_debug library, release exports the
+      # template_release one, so both are built for every platform.
+      - name: Build, test (template_debug)
+        run: |
+          cmake -S native -B native/build-debug -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=template_debug "${{ matrix.args }}"
+          cmake --build native/build-debug --config Release --parallel 3
+          ctest --test-dir native/build-debug -C Release --output-on-failure
+
+      - name: Build (template_release)
+        run: |
+          cmake -S native -B native/build-release -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=template_release -DCOHORS_BUILD_TESTS=OFF "${{ matrix.args }}"
+          cmake --build native/build-release --config Release --parallel 3
+
+      # godot-cpp adds ".universal" to a macOS library built for several architectures; the
+      # .gdextension manifest names the plain file, so normalize (a no-op when no suffix is added).
+      - name: Normalize macOS library names
+        if: matrix.name == 'macos'
+        run: |
+          shopt -s nullglob
+          for f in godot/addons/cohors/native/bin/*.universal.dylib; do
+            mv -v "$f" "${f%.universal.dylib}.dylib"
+          done
+
+      - name: List libraries
+        run: ls -la godot/addons/cohors/native godot/addons/cohors/native/bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.name }}
+          path: godot/addons/cohors/native/bin/
+          if-no-files-found: error
+
+  assets:
+    name: Test, package, export
+    needs: [version, native]
+    runs-on: ubuntu-24.04
+    env:
+      TOOLCHAIN_CACHE: ${{ github.workspace }}/../toolchain-cache
+      NUGET_PACKAGES: ${{ github.workspace }}/../nuget-packages
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_DATE: ${{ needs.version.outputs.build_date }}
+      COHORS_REQUIRE_NATIVE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The development notes list the changes since the last stable tag.
+          fetch-depth: ${{ inputs.channel != 'dev' && 1 || 0 }}
+
+      # package-addon.sh packages `git archive HEAD`, so the stamp is recorded as a local commit
+      # (never pushed); the tests and exports below then run on the stamped version too.
+      - name: Stamp the development version
+        if: inputs.channel == 'dev'
+        run: tools/release/stamp-version.sh "$VERSION" "$GITHUB_SHA" "$BUILD_DATE" --commit
+
+      - name: Download native libraries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: native-artifacts
+          merge-multiple: true
+
+      - name: Place the extension in the addon
+        run: |
+          mkdir -p godot/addons/cohors/native/bin
+          cp native-artifacts/* godot/addons/cohors/native/bin/
+          cp native/godot_extension/cohors_native.gdextension godot/addons/cohors/native/
+          ls -la godot/addons/cohors/native/bin
+
+      - name: Cache toolchain archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TOOLCHAIN_CACHE }}
+          key: toolchain-godot-4.8-stable-mono-templates-4.8-stable-mono-dotnet-10.0.405-${{ hashFiles('tools/ci/setup-toolchain.sh') }}
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-dotnet-10.0.405-${{ hashFiles('godot/**/*.csproj') }}
+
+      - name: Install pinned toolchain
+        run: tools/ci/setup-toolchain.sh
+
+      - name: Build C# assembly
+        run: dotnet build godot/RTSFramework.csproj --configuration Debug
+
+      - name: Reject legacy global wiring
+        run: tools/ci/check-legacy-patterns.sh godot
+
+      - name: Import project headless
+        run: tools/ci/godot-import.sh godot
+
+      - name: Run GDScript and C# tests
+        run: tools/ci/run-tests.sh godot
+
+      - name: Validate module specs
+        run: '"$GODOT" --headless --path godot --script res://addons/cohors/core/modules/validate_modules.gd'
+
+      - name: Package the addon
+        run: tools/release/package-addon.sh "$VERSION" godot/addons/cohors/native dist
+
+      - name: Clean install boots the demo
+        run: tools/release/clean-install-check.sh "dist/cohors-$VERSION.zip" godot
+
+      - name: Export desktop builds
+        run: |
+          tools/ci/godot-export.sh Linux build/linux/game.x86_64 godot
+          tools/ci/godot-export.sh Windows build/windows/game.exe godot
+          tools/ci/godot-export.sh macOS build/macos/game.zip godot
+
+      - name: Collect release assets
+        run: |
+          set -euo pipefail
+          test -s godot/build/linux/game.x86_64 && test -s godot/build/windows/game.exe && test -s godot/build/macos/game.zip
+          (cd godot/build/linux && zip -qr "$GITHUB_WORKSPACE/dist/cohors-demo-$VERSION-linux-x86_64.zip" . -x .gitignore)
+          (cd godot/build/windows && zip -qr "$GITHUB_WORKSPACE/dist/cohors-demo-$VERSION-windows-x86_64.zip" . -x .gitignore)
+          cp godot/build/macos/game.zip "dist/cohors-demo-$VERSION-macos-universal.zip"
+          cp CHANGELOG.md dist/CHANGELOG.md
+          if [[ "$CHANNEL" == dev ]]; then
+            tools/release/dev-release-notes.sh "$VERSION" "$GITHUB_SHA" "$BUILD_DATE" "$GITHUB_REPOSITORY" > dist/release-notes.md
+          else
+            tools/release/release-notes.sh "$VERSION" "$GITHUB_REPOSITORY" > dist/release-notes.md
+          fi
+          (cd dist && sha256sum *.zip CHANGELOG.md > SHA256SUMS)
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/
+          if-no-files-found: error

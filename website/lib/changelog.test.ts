@@ -42,6 +42,17 @@ test('returns the published releases', async () => {
   assert.deepEqual(entries.map((entry) => entry.id), ['v0.1.0']);
 });
 
+test('leaves out the rolling development build', async () => {
+  stubFetch(() =>
+    Response.json([
+      { tag_name: 'dev', name: 'Cohors development build', draft: false, prerelease: true, published_at: '2026-12-20T00:00:00Z', html_url: 'https://example.test/dev', body: 'Development build' },
+      { tag_name: 'v0.1.0', name: 'v0.1.0', draft: false, prerelease: false, published_at: '2026-12-01T00:00:00Z', html_url: 'https://example.test/v0.1.0', body: 'First release' },
+    ]),
+  );
+  const entries = await loadReleases({ GITHUB_TOKEN: 'ci-token' });
+  assert.deepEqual(entries.map((entry) => entry.id), ['v0.1.0']);
+});
+
 test('a rate-limited request fails instead of returning no releases', async () => {
   stubFetch(rateLimited);
   await assert.rejects(loadReleases({ GITHUB_TOKEN: 'ci-token' }), (error: Error) => {

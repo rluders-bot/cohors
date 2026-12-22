@@ -5,7 +5,37 @@ builds (M7-04). The workflow is [`release.yml`](../.github/workflows/release.yml
 scripts are in [`tools/release/`](../tools/release).
 
 `tools/release/test-release-scripts.sh` tests the helpers (version agreement, release notes, package layout
-and reproducibility); `Godot CI` runs it on every pull request.
+and reproducibility, and the development build version, stamping, and notes); `Godot CI` runs it on
+every pull request.
+
+## Two channels
+
+| Channel | Trigger | Release | Version |
+|---|---|---|---|
+| **Stable** | a tag `v<version>` ([`release.yml`](../.github/workflows/release.yml)) | a **draft** `Cohors <version>` that a maintainer publishes | the files' version |
+| **Development** (`dev`, #284) | every push to `main` that touches more than `website/`, `docs/` or `.trail/`, or *Run workflow* ([`dev-build.yml`](../.github/workflows/dev-build.yml)) | one rolling pre-release `Cohors development build` on the tag `dev`, published automatically and never "latest" | `<base>-dev.<N>` |
+
+Both build through [`build-release.yml`](../.github/workflows/build-release.yml): native extension
+on three platforms, tests, package, clean-install check, desktop exports, notes, and `SHA256SUMS`.
+Only the publish job of each workflow has `contents: write`, and it runs only when every build job
+passed.
+
+**Development version.** `<base>` is the numeric core of the `plugin.cfg` version; while the stable
+tag `v<base>` exists, the patch is raised (`0.1.0` released, so `0.1.1-dev.<N>`), so a development
+build never sorts below the release it follows. `<N>` is the workflow run number
+([`dev-version.sh`](../tools/release/dev-version.sh)). [`stamp-version.sh`](../tools/release/stamp-version.sh)
+writes it in the CI checkout in every place `check-version.sh` reads (a `## [<version>] -
+Development build` section in `CHANGELOG.md`), adds `addons/cohors/build-info.txt` (version, short
+commit, build date), and records a local commit so `package-addon.sh` (which packages `git archive
+HEAD`) ships the stamped files. Nothing is pushed to `main`.
+
+**Rolling release.** Each successful run moves the `dev` tag to the commit it built and replaces the
+notes ([`dev-release-notes.sh`](../tools/release/dev-release-notes.sh): warning, version, commit,
+build date, changes since the last stable tag, install) and the assets (new ones uploaded first, the
+previous version's deleted after). Older development builds are not kept. Runs never overlap and are
+never cancelled mid-way; while one runs, a newer push replaces any run still waiting, and a run whose
+commit is older than the one `dev` already holds publishes nothing. The website changelog skips the
+`dev` release.
 
 ## What a release contains
 
@@ -96,10 +126,23 @@ does not automate it.
   refuses a tag that no longer points at the commit the run built.
 - **After publishing, a bad release:** mark it as a pre-release or delete it on GitHub so the
   "latest" link moves back, then release a patch (`0.1.1`) with the fix and a changelog entry under
-  **Fixed**. Do not move or reuse a published tag: users and the Asset Library cache by tag.
+  **Fixed**. Do not move or reuse a published tag: users and the Asset Library cache by tag. The one
+  exception is the rolling `dev` tag of the development channel, which every development build moves.
 - **Users:** reinstall the previous `cohors-<version>.zip` over `addons/cohors/` (delete the folder
   first) and rebuild the C# assembly.
 - If the Asset Library entry was submitted, edit it to the previous tag.
+
+## Pause or roll back the development channel
+
+- **Pause:** *Actions > Development build > Disable workflow* (or `gh workflow disable dev-build.yml`).
+  The current development build stays as it is; enable the workflow again to resume, and run it by
+  hand to build the current `main` at once.
+- **Roll back a bad build:** revert the change on `main`; the merge publishes a fixed build. To take
+  the bad build down meanwhile, pause the channel, wait until no `Development build` run is queued or
+  in progress (disabling does not stop runs already started; let a publishing run finish rather than
+  cancel it), then delete the release and its tag (`gh release delete dev --cleanup-tag --yes`); the
+  next run creates both again.
+- A failed run publishes nothing: the previous development build and its assets stay in place.
 
 ## Known gaps
 
