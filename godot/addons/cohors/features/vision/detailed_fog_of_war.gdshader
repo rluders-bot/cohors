@@ -2,11 +2,11 @@ shader_type spatial;
 render_mode unshaded;
 
 /**
-TODO: add description for ALPHA_FROM_MARGIN_MIN
+Fog alpha (0..1) at the map's edge, where the outer fade-out margin begins.
 */
 const float ALPHA_FROM_MARGIN_MIN = 0.8;
 /**
-TODO: add description for ALPHA_FROM_MARGIN_SLOPE
+Alpha (0..1) added across the outer margin; ALPHA_FROM_MARGIN_MIN + this = 1, so the fog is opaque at the margin's far side.
 */
 const float ALPHA_FROM_MARGIN_SLOPE = 0.2;
 
@@ -15,27 +15,27 @@ Color of fog
 */
 uniform vec4 color : source_color = vec4(vec3(0.0), 1.0);
 /**
-TODO: add description for world_visibility_texture
+Top-down visibility map from VisionManager: red channel 0 = fogged, 1 = visible; pixel (0, 0) sits at world origin on the x/z plane.
 */
 uniform sampler2D world_visibility_texture : hint_default_white, filter_linear, repeat_disable;
 /**
-TODO: add description for texture_units_per_world_unit
+Visibility-texture pixels per world unit (px/length, >= 1); must match VisionManager's value.
 */
 uniform int texture_units_per_world_unit = 2;
 /**
-TODO: add description for outer_margin_for_fade_out
+Width in world units (>= 0) past the map's edge over which fog fades to opaque; 0 makes everything outside the map opaque.
 */
 uniform float outer_margin_for_fade_out = 0.0;
 /**
-TODO: add description for debug_texture_view
+Debug only: draws the visibility texture in the screen's top-left corner and tints the rest of the fog red.
 */
 uniform bool debug_texture_view = false;
 /**
-TODO: add description for debug_texture_view
+Side of the debug inset as a fraction of the screen (0..1), used when debug_texture_view is on.
 */
 uniform float debug_texture_view_size = 0.2;
 /**
-TODO: add description for depth_texture
+Screen depth buffer (0..1), bound by Godot; used to rebuild each pixel's world position.
 */
 uniform sampler2D depth_texture : hint_depth_texture;
 
