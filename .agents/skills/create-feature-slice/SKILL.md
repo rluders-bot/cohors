@@ -12,7 +12,7 @@ argument-hint: 'Task ID (for example M1-08)'
 3. Inspect the prototype code the task replaces under `addons/cohors/` and every caller in the addon and `demo/`.
 4. Implement in the declared tier and directory (ADR-024): GDScript in `features/<module>/`, C# in `dotnet/<Module>/`, C++ in `native/`.
 5. Delete the replaced prototype code, scenes, autoloads, and docs in the same PR. No aliases, legacy flags, or deprecation warnings.
-6. Update the feature's demo scenes (`demo/<feature>/`, 2D and 3D) and the matching `website/content/docs/` page.
+6. Update the feature's demo scenes (`demo/<feature>/`, 2D and 3D) and the matching `website/content/docs/` page. A new demo folder adds its own `demo/<feature>/demo_entry.tres` (a `DemoEntry` with title, description, an unused `order` and the scene paths); the launcher discovers it, so do not edit any shared list.
 7. Add tests (and equivalence tests plus a before/after benchmark for a tier port). Run the checks listed in `AGENTS.md`.
 8. Update the task's Status in `SEQUENCE.md` and write the PR body per the Definition of Done (execution README §4).
 

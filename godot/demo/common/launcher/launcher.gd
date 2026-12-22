@@ -1,13 +1,12 @@
 extends Control
-## Demo launcher (M0-11): lists the feature scenes from demo_catalog.tres with a 2D and a 3D button.
-
-@export var catalog: DemoCatalog
+## Demo launcher (M0-11): lists the feature scenes discovered from each
+## `demo/<feature>/demo_entry.tres` (DemoCatalog.discover) with a 2D and a 3D button.
 
 @onready var _list: VBoxContainer = %List
 
 
 func _ready() -> void:
-	for entry in catalog.entries:
+	for entry in DemoCatalog.discover():
 		_list.add_child(_build_row(entry))
 
 

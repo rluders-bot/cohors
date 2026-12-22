@@ -123,6 +123,9 @@ jobs:
           test -d godot/build/windows/data_RTSFramework_windows_x86_64
           ls -la godot/build/linux godot/build/windows
 
+      - name: Check the exported launcher discovers every demo
+        run: tools/ci/check-exported-demos.sh godot/build/linux/game.pck godot
+
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
         with:
