@@ -17,8 +17,8 @@ lançadora lista todas.
 | Simulação | 5.000 unidades desenhadas a partir de snapshots | M4 |
 | Visão | névoa de guerra em grade, revelação, minimapa | M5 |
 | Construtor de base | posicionar um edifício, coletar, enfileirar e produzir uma unidade | M6 |
-| Combate | esquadrões, ataques, projéteis, habilidades | M6 |
-| Escaramuça de esquadrão | formação, ataque, dano, destruir um alvo (M6-07) | M6 |
+| Combate e esquadrões | dois esquadrões em formação recebem ordens de esquadrão; corpo a corpo, projéteis e uma habilidade com recarga destroem um alvo; sobreposição de depuração (M6-08) | M6 |
+| Linha de tiro | uma parede bloqueia um tiro até ser destruída (M8-08) | M8 |
 | Coleta | coletores coletam e entregam como tarefas, políticas do jogo, cancelar e reatribuir (M8-03) | M8 |
 | Esquadrões | dois esquadrões e unidades individuais em um registro de esquadrões: ordens de esquadrão, transferência, despawn, dissolução (M9-01) | M9 |
 | Modificadores de equipe | duas equipes com uma doutrina cada: modificador passivo e habilidade estratégica (M10-04) | M10 |

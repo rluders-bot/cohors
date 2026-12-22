@@ -161,7 +161,7 @@ comments in public scripts.
 - [ ] The 2D and 3D paths are both covered.
 
 **Depends on:** M6-07. (M6-08, the combat and squads demo, has no ticket and is not a dependency of issue
-#119; the reference documents its types, and the M6-07 skirmish demo covers combat and squads.)
+#119; the reference documents its types, and the M6-07 skirmish demo covered combat and squads until M6-08, #307, replaced it with `demo/combat/`.)
 
 **Delivered (M7-03):** `website/content/docs/tutorials/` (install, first scene, units, select and order,
 navigation, vision, economy and production, each in 2D and 3D and run by

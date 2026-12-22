@@ -1,0 +1,84 @@
+extends GdUnitTestSuite
+## M6-08: the combat and squads demo plays its scripted scenario to the end, headless, in 2D and 3D:
+## two squads form up and attack through SquadBridge orders, melee, projectile and ability damage all
+## land, the ability respects its cooldown, and the target is destroyed.
+
+const SCENES := {2: "res://demo/combat/combat_2d.tscn", 3: "res://demo/combat/combat_3d.tscn"}
+const MAX_STEPS := 1800
+
+
+func _boot(dimension: int) -> Node:
+	var scene: Node = (load(SCENES[dimension]) as PackedScene).instantiate()
+	scene.autoplay = false
+	add_child(scene)
+	return auto_free(scene)
+
+
+func test_scenario_completes(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(dimension)
+	var completed := [0]
+	demo.scenario_completed.connect(func() -> void: completed[0] += 1)
+	# The formation order went to each squad, not to each unit.
+	assert_array(demo.squad_orders).contains_exactly(["1 move %d" % demo.ALPHA_SIZE, "2 move %d" % demo.BRAVO_SIZE])
+	var steps := 0
+	while demo.phase == demo.Phase.FORMING and steps < MAX_STEPS:
+		demo.step()
+		steps += 1
+	assert_int(demo.phase).override_failure_message("the squads never formed up").is_equal(demo.Phase.ATTACKING)
+	assert_array(demo.squad_orders.slice(2)).contains_exactly(["1 attack %d" % demo.ALPHA_SIZE, "2 attack %d" % demo.BRAVO_SIZE])
+	while demo.phase != demo.Phase.DONE and steps < MAX_STEPS:
+		demo.step()
+		steps += 1
+	assert_int(demo.phase).override_failure_message("the target survived %d steps" % steps).is_equal(demo.Phase.DONE)
+	assert_int(completed[0]).is_equal(1)
+	assert_bool(demo.is_alive(demo.target_id)).is_false()
+	assert_int(demo.health_of(demo.target_id)).is_equal(0)
+	# Every damage path landed, through DamageableComponent, and E-04 says so.
+	for kind in ["melee", "projectile", "ability"]:
+		assert_int(demo.damage_by_kind[kind]).override_failure_message("no %s damage" % kind).is_greater(0)
+	assert_array(demo.log_combat).contains([GameEvents.DAMAGE_APPLIED, GameEvents.ENTITY_DESTROYED])
+	# The guards hit back: damage was taken on both sides.
+	var blue_hurt := false
+	for unit: Node in demo.units.values():
+		blue_hurt = blue_hurt or (unit.team == demo.BLUE and unit.health.current_health < unit.health.max_health)
+	assert_bool(blue_hurt).override_failure_message("the guards never hurt a blue unit").is_true()
+	assert_array(demo.log_orders).contains([GameEvents.ORDER_ISSUED])
+	# The ability was refused while cooling down, and accepted uses are at least a cooldown apart.
+	assert_int(demo.bolt_ticks.size()).is_greater(1)
+	assert_int(demo.bolt_refusals.get("on_cooldown", 0)).is_greater(0)
+	var min_gap := int(ceil(demo.BOLT_COOLDOWN / demo.STEP)) - 1
+	for i in range(1, demo.bolt_ticks.size()):
+		assert_int(demo.bolt_ticks[i] - demo.bolt_ticks[i - 1]).is_greater_equal(min_gap)
+	# Fallen members left their squads: each squad lists only live units.
+	for squad: SquadBridge in [demo.alpha, demo.bravo]:
+		for id in squad.get_members():
+			assert_bool(demo.is_alive(id)).is_true()
+
+
+func test_attack_order_needs_a_live_target(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(dimension)
+	assert_int(demo.order_attack(EntityId.pack(999, 1))).is_equal(0)
+	assert_int(demo.phase).is_equal(demo.Phase.FORMING)
+	assert_int(demo.order_attack(demo.target_id)).is_equal(demo.ALPHA_SIZE + demo.BRAVO_SIZE)
+
+
+func test_a_fallen_member_leaves_its_squad_and_the_next_one_leads(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(dimension)
+	var leader: int = demo.bravo.get_leader()
+	var unit: Node = demo.units[leader]
+	unit.health.apply_damage(unit.health.max_health)
+	assert_bool(demo.bravo.contains(leader)).is_false()
+	assert_int(demo.bravo.get_size()).is_equal(demo.BRAVO_SIZE - 1)
+	assert_int(demo.bravo.get_leader()).is_not_equal(leader)
+	assert_bool(demo.is_alive(demo.bravo.get_leader())).is_true()
+
+
+func test_overlay_shows_health_cooldowns_and_targets(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(dimension)
+	demo.order_attack(demo.target_id)
+	for i in 3:
+		demo.step()
+	var overlay: Node = demo.get_children().filter(func(n: Node) -> bool: return "texts" in n)[0]
+	var caster_text: String = overlay.texts[demo.bravo.get_leader()]
+	assert_str(caster_text).contains("hp").contains("atk").contains("bolt")
+	assert_str(overlay.texts[demo.alpha.get_leader()]).contains("-> %s" % (demo.units[demo.target_id] as Node).name)

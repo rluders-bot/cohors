@@ -414,8 +414,8 @@ built only from public modules, in both dimensions.
 - [ ] Damage, attack, and projectiles use one combat model and emit events.
 - [ ] Resources collect and deplete through the economy module.
 - [ ] Production queues advance on the tick and emit progress.
-- [ ] Squads share orders and abilities respect cooldowns.
-- [ ] Both feature demos (M6-07, M6-08) run in 2D and 3D from public modules.
+- [x] Squads share orders and abilities respect cooldowns.
+- [x] Both feature demos (M6-07, M6-08) run in 2D and 3D from public modules.
 - [ ] The old combat bugs and typo lookups are gone.
 - [ ] Every system has a recorded language tier and a benchmark where required.
 - [ ] No prototype combat, resource, or construction script remains in the addon.

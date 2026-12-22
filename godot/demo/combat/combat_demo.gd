@@ -1,0 +1,371 @@
+extends Node
+## Combat and squads demo (M6-08): two squads form up, take one attack order each, and destroy a
+## guarded target with melee strikes, projectiles and an ability on a cooldown. One script set for 2D
+## and 3D; the scenes differ only in `dimension`.
+##
+## Built from public modules only:
+## - SquadRegistryBridge / SquadBridge (C-19): membership, leaders, and every order. The demo orders a
+##   squad, never a unit; the squad fans the order out as move_requested / attack_requested signals.
+## - FormationLayout (C-11): the formation slots of a move order.
+## - AttackBridge (C-16): range, team and cooldown of every attack.
+## - DamageableComponent (C-16, M6-01): every health change, E-04 on the combat channel.
+## - ProjectileSimulationBridge + ProjectilePresenter (M6-03): ranged hits; damage arrives through one
+##   sink callable, the visuals only follow.
+## - AbilityLibraryBridge / AbilityBridge (C-19): the "bolt" ability, its range and its cooldown.
+## The script itself only moves units toward their order and picks the next scripted phase.
+
+const CombatUnit := preload("res://demo/combat/combat_unit.gd")
+const CombatOverlay := preload("res://demo/combat/combat_overlay.gd")
+
+const STEP := 1.0 / 30.0
+const SPEED := 4.0
+const BLUE := 0
+const RED := 1
+const ALPHA_ANCHOR := Vector2(-3, -3)
+const BRAVO_ANCHOR := Vector2(-4, 3)
+const TARGET_POS := Vector2(8, 0)
+const ALPHA_SIZE := 4
+const BRAVO_SIZE := 3
+const BOLT_COOLDOWN := 3.0
+const BOLT_EFFECT := "bolt_damage"
+
+enum Phase { FORMING, ATTACKING, DONE }
+
+## The scripted scenario reached its end: the target is destroyed.
+signal scenario_completed()
+
+@export_enum("2D:2", "3D:3") var dimension := 2
+## Steps itself from _process when true; tests turn it off and call step().
+@export var autoplay := true
+
+var squads := SquadRegistryBridge.new()
+## Melee squad.
+var alpha: SquadBridge
+## Ranged squad; its leader holds the bolt ability.
+var bravo: SquadBridge
+var layout := FormationLayout.new()
+var projectiles := ProjectileSimulationBridge.new()
+var presenter: ProjectilePresenter
+var abilities := AbilityLibraryBridge.new()
+var bolt := AbilityBridge.new()
+var combat_channel := EventChannel.new()
+var orders_channel := EventChannel.new()
+## EntityId -> CombatUnit
+var units: Dictionary = {}
+var target_id := EntityId.INVALID
+var phase := Phase.FORMING
+var ticks := 0
+## Health removed per damage path: melee, projectile, ability.
+var damage_by_kind := {"melee": 0, "projectile": 0, "ability": 0}
+## The tick of every accepted bolt, and the bridge's refusals by reason.
+var bolt_ticks: Array[int] = []
+var bolt_refusals: Dictionary = {}
+var log_combat: Array[StringName] = []
+var log_orders: Array[StringName] = []
+## Squad orders as "<squad id> <kind> <recipients>", from SquadBridge.order_issued.
+var squad_orders: Array[String] = []
+
+var _overlay: CombatOverlay
+var _arrow := ProjectileData.new()
+var _next := 1
+var _acc := 0.0
+var _label := Label.new()
+
+
+func _ready() -> void:
+	GenreDemoView.camera(dimension, self)
+	layout.kind = FormationLayout.Kind.GRID
+	layout.spacing = 1.5
+	layout.ranks = 2
+	combat_channel.domain = &"combat"
+	orders_channel.domain = &"orders"
+	orders_channel.warn_without_listeners = false
+	combat_channel.subscribe(_on_combat_event)
+	orders_channel.subscribe(func(e: GameEvent) -> void: log_orders.append(e.name))
+	_setup_projectiles()
+	_setup_bolt()
+	alpha = squads.create_squad(1)
+	bravo = squads.create_squad(2)
+	for squad: SquadBridge in [alpha, bravo]:
+		squad.move_requested.connect(_on_move_requested)
+		squad.attack_requested.connect(_on_attack_requested)
+		squad.order_issued.connect(func(id: int, kind: String, recipients: int) -> void:
+			squad_orders.append("%d %s %d" % [id, kind, recipients]))
+	var batch := []
+	for i in ALPHA_SIZE:
+		batch.append({"op": "add", "squad": alpha.get_squad(),
+				"member": _spawn(BLUE, Vector2(-11, -5.5 + i * 1.5), 40, 1.5, 5, 0.6, Color(0.3, 0.6, 0.9))})
+	for i in BRAVO_SIZE:
+		var id := _spawn(BLUE, Vector2(-11, 2 + i * 1.5), 30, 7.0, 4, 1.0, Color(0.35, 0.85, 0.75))
+		(units[id] as CombatUnit).projectile = _arrow
+		batch.append({"op": "add", "squad": bravo.get_squad(), "member": id})
+	var failures := squads.apply(batch)
+	assert(failures.is_empty(), "squad setup failed: %s" % [failures])
+	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), 2.0)
+	_spawn(RED, TARGET_POS + Vector2(-2, -2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
+	_spawn(RED, TARGET_POS + Vector2(-2, 2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
+	_overlay = CombatOverlay.new()
+	_overlay.demo = self
+	add_child(_overlay)
+	var layer := CanvasLayer.new()
+	layer.add_child(_label)
+	add_child(layer)
+	order_formation()
+	_refresh()
+
+
+func _process(delta: float) -> void:
+	if presenter != null:
+		presenter.sync(_acc / STEP)
+	if not autoplay:
+		return
+	_acc += delta
+	while _acc >= STEP:
+		_acc -= STEP
+		step()
+
+
+func _exit_tree() -> void:
+	if presenter != null:
+		presenter.release()
+
+
+## Squad order: each squad moves into its formation around its anchor. Returns the recipients.
+func order_formation() -> int:
+	phase = Phase.FORMING
+	return _order_move(alpha, ALPHA_ANCHOR) + _order_move(bravo, BRAVO_ANCHOR)
+
+
+## Squad order: both squads attack `target`. Returns the recipients; 0 when it is not a live unit.
+func order_attack(target: int) -> int:
+	if not is_alive(target):
+		return 0
+	phase = Phase.ATTACKING
+	return alpha.issue_attack(target) + bravo.issue_attack(target)
+
+
+func is_alive(id: int) -> bool:
+	return units.has(id) and (units[id] as CombatUnit).is_alive()
+
+
+func health_of(id: int) -> int:
+	return (units[id] as CombatUnit).health.current_health if units.has(id) else 0
+
+
+func is_formed() -> bool:
+	for squad: SquadBridge in [alpha, bravo]:
+		for id in squad.get_members():
+			var unit: CombatUnit = units[id]
+			if unit.pos.distance_to(unit.goal) > 0.05:
+				return false
+	return true
+
+
+## One fixed step: cooldowns, movement, projectiles, attacks, the ability, then the scripted phase.
+## Units act in ID order so a run repeats.
+func step() -> void:
+	ticks += 1
+	var ids := units.keys()
+	ids.sort()
+	for id in ids:
+		(units[id] as CombatUnit).attack.tick(STEP)
+	bolt.tick(STEP)
+	for id in ids:
+		var unit: CombatUnit = units[id]
+		if unit.is_alive():
+			_move(unit)
+	_publish_targets()
+	projectiles.step(STEP)
+	presenter.flush_effects()
+	for id in ids:
+		var unit: CombatUnit = units[id]
+		if unit.is_alive() and unit.attack.get_damage() > 0:
+			_try_attack(unit)
+	_try_bolt()
+	if phase == Phase.FORMING and is_formed():
+		order_attack(target_id)
+	_overlay.refresh()
+	_refresh()
+
+
+## The live target of `unit`: its order's target for blue, the nearest blue unit for the red guards.
+func target_of(unit: CombatUnit) -> CombatUnit:
+	if unit.team == BLUE:
+		return units[unit.target] if is_alive(unit.target) else null
+	var best: CombatUnit = null
+	var best_d := INF
+	for other: CombatUnit in units.values():
+		if other.team != unit.team and other.is_alive():
+			var d := unit.pos.distance_to(other.pos)
+			if d < best_d:
+				best = other
+				best_d = d
+	return best
+
+
+func _order_move(squad: SquadBridge, anchor: Vector2) -> int:
+	var positions := {}
+	for id in squad.get_members():
+		positions[id] = (units[id] as CombatUnit).pos
+	var slots := PackedVector2Array()
+	for offset in layout.get_slots_2d(squad.get_size()):
+		slots.append(anchor + offset)
+	return squad.issue_move(anchor, slots, positions)
+
+
+func _on_move_requested(member: int, destination: Vector2) -> void:
+	var unit: CombatUnit = units[member]
+	unit.goal = destination
+	unit.target = EntityId.INVALID
+	orders_channel.emit(GameEvent.create(GameEvents.ORDER_ISSUED, member, EntityId.INVALID, destination, {"kind": "move"}))
+
+
+func _on_attack_requested(member: int, target: int) -> void:
+	(units[member] as CombatUnit).target = target
+	orders_channel.emit(GameEvent.create(GameEvents.ORDER_ISSUED, member, target, null, {"kind": "attack"}))
+
+
+func _move(unit: CombatUnit) -> void:
+	if not unit.mobile:
+		return
+	var goal := unit.goal
+	var enemy := target_of(unit) if unit.team == BLUE else null
+	if enemy != null:
+		goal = enemy.pos if unit.pos.distance_to(enemy.pos) > unit.attack.get_range() * 0.9 else unit.pos
+	unit.pos = unit.pos.move_toward(goal, SPEED * STEP)
+	GenreDemoView.place(dimension, unit.visual, unit.pos)
+
+
+func _try_attack(unit: CombatUnit) -> void:
+	var enemy := target_of(unit)
+	if enemy == null:
+		return
+	var reason: String = unit.attack.check(unit.pos, 0.0, unit.team, enemy.pos, 0.0, enemy.team, enemy.is_alive(), true)
+	if reason == "on_cooldown" or reason == "out_of_range":
+		return
+	if not reason.is_empty():
+		orders_channel.emit(GameEvent.create(GameEvents.ORDER_FAILED, unit.entity_id, enemy.entity_id, null, {"reason": reason}))
+		return
+	unit.attack.start()
+	if unit.is_ranged():
+		unit.projectile.spawn(projectiles, unit.entity_id, enemy.entity_id, Vector3(unit.pos.x, 0.5, unit.pos.y))
+	else:
+		damage_by_kind["melee"] += enemy.health.apply_damage(unit.attack.get_damage(), unit.entity_id)
+
+
+## Bravo's current leader casts the bolt at the attack target whenever the bridge accepts it.
+func _try_bolt() -> void:
+	var caster := bravo.get_leader()
+	if phase != Phase.ATTACKING or not is_alive(caster) or not units.has(target_id):
+		return
+	var unit: CombatUnit = units[caster]
+	var target: CombatUnit = units[target_id]
+	bolt.try_use(caster, unit.pos, unit.team, target_id,
+			{"ground": target.pos, "team": target.team, "alive": target.is_alive()})
+
+
+## The projectile simulation sees every live unit at its ground position.
+func _publish_targets() -> void:
+	var ids := PackedInt64Array()
+	var positions := PackedVector3Array()
+	for unit: CombatUnit in units.values():
+		if unit.is_alive():
+			ids.append(unit.entity_id)
+			positions.append(Vector3(unit.pos.x, 0.5, unit.pos.y))
+	projectiles.set_targets(ids, positions)
+
+
+## The projectile simulation's damage sink: the only way a projectile changes health.
+func _apply_projectile_damage(target: int, amount: int, source: int) -> int:
+	if not is_alive(target):
+		return 0
+	var applied := (units[target] as CombatUnit).health.apply_damage(amount, source)
+	damage_by_kind["projectile"] += applied
+	return applied
+
+
+func _on_bolt_effect(effect_id: String, _ability: String, caster: int, target: int, amount: int) -> void:
+	if effect_id != BOLT_EFFECT or not is_alive(target):
+		return
+	damage_by_kind["ability"] += (units[target] as CombatUnit).health.apply_damage(amount, caster)
+
+
+func _on_combat_event(event: GameEvent) -> void:
+	log_combat.append(event.name)
+	if event.name != GameEvents.ENTITY_DESTROYED or not units.has(event.subject):
+		return
+	var unit: CombatUnit = units[event.subject]
+	unit.visual.visible = false
+	# A fallen member leaves its squad; the next live member leads.
+	squads.notify_destroyed(event.subject)
+	if event.subject == target_id and phase != Phase.DONE:
+		phase = Phase.DONE
+		scenario_completed.emit()
+
+
+
+func _setup_projectiles() -> void:
+	_arrow.motion = ProjectileData.Motion.TRAVELLING
+	_arrow.speed = 12.0
+	_arrow.hit_radius = 0.5
+	_arrow.lifetime = 2.0
+	_arrow.damage = 4
+	var root: Node
+	var factory: Callable
+	if dimension == 3:
+		root = Node3D.new()
+		factory = ProjectileAdapter3D.factory()
+	else:
+		# The simulation works in world units; the 2D root maps them to pixels like GenreDemoView.
+		var root_2d := Node2D.new()
+		root_2d.position = GenreDemoView.ORIGIN_2D
+		root_2d.scale = Vector2.ONE * GenreDemoView.SCALE_2D
+		root = root_2d
+		factory = func() -> IPresentationAdapter:
+			var node := Node2D.new()
+			var dot := Polygon2D.new()
+			dot.polygon = PackedVector2Array([Vector2(-0.15, -0.15), Vector2(0.15, -0.15), Vector2(0.15, 0.15), Vector2(-0.15, 0.15)])
+			dot.color = Color(1, 0.95, 0.5)
+			node.add_child(dot)
+			return ProjectileAdapter2D.new(node)
+	add_child(root)
+	presenter = ProjectilePresenter.new(projectiles, factory, root)
+	projectiles.set_damage_sink(_apply_projectile_damage)
+
+
+func _setup_bolt() -> void:
+	var definition := AbilityDefinition.new()
+	definition.Id = "bolt"
+	definition.CooldownSeconds = BOLT_COOLDOWN
+	definition.Range = 9.0
+	definition.EffectId = BOLT_EFFECT
+	definition.Amount = 20
+	abilities.register_effect(BOLT_EFFECT)
+	abilities.effect_requested.connect(_on_bolt_effect)
+	var configured := bolt.configure(definition, abilities)
+	assert(configured, "the bolt effect is not registered")
+	bolt.ability_used.connect(func(_caster: int, _target: int, _ability: String) -> void: bolt_ticks.append(ticks))
+	bolt.ability_failed.connect(func(_caster: int, _target: int, _ability: String, reason: String) -> void:
+		bolt_refusals[reason] = bolt_refusals.get(reason, 0) + 1)
+
+
+func _spawn(team: int, pos: Vector2, hp: int, reach: float, dmg: int, cooldown: float, color: Color,
+		size := 0.9) -> int:
+	var unit := CombatUnit.new()
+	var id := EntityId.pack(_next, 1)
+	_next += 1
+	unit.setup(id, team, pos, hp, combat_channel)
+	unit.mobile = team == BLUE
+	unit.attack.configure(reach, dmg, cooldown, -1.0)
+	add_child(unit)
+	unit.visual = GenreDemoView.marker(dimension, unit, color, size)
+	GenreDemoView.place(dimension, unit.visual, pos)
+	units[id] = unit
+	return id
+
+
+func _refresh() -> void:
+	_label.text = "%s | Alpha %d (melee) | Bravo %d (ranged) | target %d hp | bolt %s\ndamage: melee %d, projectile %d, ability %d" % [
+		["forming up", "attacking", "target destroyed"][phase], alpha.get_size(), bravo.get_size(),
+		health_of(target_id), "ready" if bolt.get_cooldown_remaining() <= 0.0 else "%.1f s" % bolt.get_cooldown_remaining(),
+		damage_by_kind["melee"], damage_by_kind["projectile"], damage_by_kind["ability"]]

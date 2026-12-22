@@ -256,7 +256,7 @@ M1-06 → M1-08 → M1-09 → M4-01 → M4-02 → M4-03 → M4-04 → M4-06 → 
 | 5 | **M6-07** Add the economy and production feature demo in 2D and 3D | #116 | M6-04, M6-05 | Done |
 | 6 | **M6-06** Add minimal squads and abilities | #115 | M6-02, M6-04, M3-07 | Done |
 | 7 | **M6-03** Split projectiles into simulation and presentation in 2D and 3D | #112 | M6-02, M4-04 | Blocked |
-| 8 | **M6-08** Add the combat and squads feature demo in 2D and 3D | new | M6-02, M6-03, M6-06 | Blocked |
+| 8 | **M6-08** Add the combat and squads feature demo in 2D and 3D | #307 | M6-02, M6-03, M6-06 | Done |
 
 ### M7
 
@@ -563,7 +563,7 @@ These changes make GitHub match this folder. They are not applied yet.
 
 1. ~~Close #57 (M0-06) and #126~~ (done: #57 closed, #126 closed as superseded on 2026-12-14); close PRs #127, #128, #129 as superseded.
 2. ~~Close #72 (M1-07) as superseded by M6-01/M6-02~~ (done 2026-12-14).
-3. Create the issue for **M6-08** (M0-11 is #139); retitle #116 to the M6-07 title and #58 to the new M0-07
+3. ~~Create the issue for **M6-08**~~ (done: #307; M0-11 is #139); retitle #116 to the M6-07 title and #58 to the new M0-07
    title.
 4. Replace the bodies of every task whose text changed on 2026-12-14 (M0-06, M0-07, M0-08, M0-09,
    M0-10, M0.5-01, M1-01, M1-03, M1-04, M1-06, M1-08, M1-09, M1-10, M1-11, M2-01, M2-03, M2-08, M3-01,

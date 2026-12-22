@@ -63,7 +63,7 @@ Tests are described in [`docs/testing.md`](docs/testing.md); CI and the full loc
 [`docs/ci.md`](docs/ci.md). `python3 tools/ci/check-docs.py` checks the API reference and the documentation links.
 
 The project opens the demo launcher: one scene per feature, each in 2D and 3D (movement, navigation, crowd,
-formation, presentation, base builder, skirmish, and more). To use Cohors in your own project, follow the
+formation, presentation, base builder, combat and squads, and more). To use Cohors in your own project, follow the
 [tutorials](https://rluders.github.io/cohors/en/docs/tutorials): install, first scene, units, selection and
 orders, navigation, vision, and economy and production. See
 [Prototype status](https://rluders.github.io/cohors/en/docs/prototype-status) for the parts that are still

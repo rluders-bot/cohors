@@ -1,0 +1,46 @@
+extends Node
+## One unit of the combat demo (M6-08). The node meets the minimal entity contract (`entity_id`, `team`
+## and a `Components` child, see docs/components.md), so a DamageableComponent sits on it in 2D and in
+## 3D alike. It holds the unit's orders and attack profile and does no combat arithmetic: health,
+## death and the attack cooldown come back from DamageableComponent and AttackBridge.
+
+var entity_id := EntityId.INVALID
+var team := 0
+## Ground-plane position in world units; `visual` follows it.
+var pos := Vector2.ZERO
+## The move order's destination.
+var goal := Vector2.ZERO
+## The attack order's target, or EntityId.INVALID.
+var target := EntityId.INVALID
+var mobile := true
+var attack := AttackBridge.new()
+## Fired instead of a melee strike when set.
+var projectile: ProjectileData
+var health: DamageableComponent
+var visual: Node
+
+
+## Builds the entity before it enters the tree, so the component's owner is set when it becomes ready.
+func setup(id: int, unit_team: int, start: Vector2, max_health: int, channel: EventChannel) -> void:
+	entity_id = id
+	team = unit_team
+	pos = start
+	goal = start
+	name = "Unit%d" % EntityId.index_of(id)
+	var components := Node.new()
+	components.name = "Components"
+	add_child(components)
+	health = DamageableComponent.new()
+	health.max_health = max_health
+	health.is_repairable = false
+	health.event_channel = channel
+	components.add_child(health)
+	health.owner = self
+
+
+func is_alive() -> bool:
+	return health.is_alive()
+
+
+func is_ranged() -> bool:
+	return projectile != null
