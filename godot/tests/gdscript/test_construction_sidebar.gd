@@ -74,6 +74,34 @@ func test_queue_holds_while_a_building_is_ready() -> void:
 	assert_float(sidebar.get_status(barracks).progress).is_equal_approx(0.5, 0.0001)
 
 
+func test_idle_advance_does_not_rewrite_the_rows() -> void:
+	# #309: advance() runs every physics frame; with nothing building it must leave the labels and bars alone.
+	var button: Button = sidebar._rows[tower].button
+	var bar: ProgressBar = sidebar._rows[tower].bar
+	button.text = "untouched"
+	bar.value = 0.25
+	for i in 5:
+		sidebar.advance(0.1)
+	assert_str(button.text).is_equal("untouched")
+	assert_float(bar.value).is_equal(0.25)
+	# Holding on a ready building is idle too.
+	_make_ready(tower)
+	button.text = "untouched"
+	sidebar.advance(0.1)
+	assert_str(button.text).is_equal("untouched")
+
+
+func test_advance_redraws_the_building_in_progress() -> void:
+	sidebar.queue_building(barracks)
+	var button: Button = sidebar._rows[barracks].button
+	sidebar.advance(1.0)
+	assert_str(button.text).is_equal("Barracks  25%")
+	assert_float(sidebar._rows[barracks].bar.value).is_equal_approx(0.25, 0.0001)
+	sidebar.advance(3.0)
+	assert_str(button.text).is_equal("Barracks  READY")
+	assert_float(sidebar._rows[barracks].bar.value).is_equal(1.0)
+
+
 func test_full_queue_and_unlisted_building_are_rejected() -> void:
 	for i in 3:
 		assert_bool(sidebar.queue_building(tower)).is_true()
