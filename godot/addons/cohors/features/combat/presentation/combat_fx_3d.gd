@@ -1,0 +1,199 @@
+class_name CombatFx3D
+extends Node3D
+## Pooled, fog-aware combat effects in 3D: a muzzle flash at the attacker, a tracer for hitscan attacks,
+## impact sparks, a destruction burst with one short light flash, and looping smoke on entities below
+## `smoke_threshold` health. Pure presentation: driven by combat events, never touching health, damage
+## or the simulation. Pools, events and fog live in CombatFxCore; this node draws.
+##
+## Wire it with `combat_channel` (E-04), `watch(attack_component)` for attack signals,
+## `bind_projectiles(presenter)` for projectile misses, or call `on_attack` from your own attack code.
+## Effects sit at the entity's global position (or `core.position_of`); keep this node at the origin.
+
+## E-04 channel: DAMAGE_APPLIED plays impacts (and smoke), ENTITY_DESTROYED a destruction burst.
+@export var combat_channel: EventChannel
+## Optional: effects at cells the local team does not see are hidden; its own effects always show.
+@export var vision: VisionManager
+## Optional: resolves the EntityIds of events to entity nodes (or set `core.resolve`).
+@export var registry: EntityRegistry
+## The team whose effects always show when no `vision` is set.
+@export var local_team := 0
+## Preallocated emitters per burst kind (muzzle, tracer, impact, destruction); the oldest is reused.
+@export_range(1, 512, 1) var max_bursts := 48
+## Preallocated damage smoke emitters; the oldest is reused.
+@export_range(0, 256, 1) var max_smoke := 16
+## Smoke plays on entities below this fraction of their max health.
+@export_range(0.0, 1.0, 0.01) var smoke_threshold := 0.35
+## Peak energy of the destruction light; it fades out in FLASH_SECONDS.
+@export_range(0.0, 16.0, 0.1) var flash_energy := 4.0
+
+const FLASH_SECONDS := 0.2
+
+var core: CombatFxCore
+
+# kind -> Array of the node placed per slot (holder), and of its emitter (CPUParticles3D or the tracer mesh).
+var _holders: Array[Array] = []
+var _emitters: Array[Array] = []
+var _lights: Array[OmniLight3D] = []
+var _flash_left := PackedFloat32Array()
+var _material: StandardMaterial3D
+var _quad: QuadMesh
+var _tracer_mesh: BoxMesh
+
+
+func _ready() -> void:
+	core = CombatFxCore.new(self)
+	core.max_bursts = max_bursts
+	core.max_smoke = max_smoke
+	core.smoke_threshold = smoke_threshold
+	core.local_team = local_team
+	core.registry = registry
+	_make_resources()
+	for kind in CombatFxCore.Kind.size():
+		_holders.append([])
+		_emitters.append([])
+	_flash_left.resize(max_bursts)
+	core.make_pools()
+	core.vision = vision
+	if combat_channel != null:
+		core.bind_channel(combat_channel)
+
+
+func _process(delta: float) -> void:
+	core.advance(delta)
+	for i in _flash_left.size():
+		if _flash_left[i] > 0.0:
+			_flash_left[i] = maxf(_flash_left[i] - delta, 0.0)
+			_lights[i].light_energy = flash_energy * _flash_left[i] / FLASH_SECONDS
+			_lights[i].visible = _flash_left[i] > 0.0
+
+
+func _exit_tree() -> void:
+	if core != null:
+		core.release()
+
+
+## An attack fired (see CombatFxCore.on_attack).
+func on_attack(attacker_id: int, target_id: int, hitscan: bool) -> void:
+	core.on_attack(attacker_id, target_id, hitscan)
+
+
+## Plays effects for an AttackComponent's attacks (see CombatFxCore.watch).
+func watch(component: AttackComponent) -> void:
+	core.watch(component)
+
+
+## Plays miss puffs for a ProjectilePresenter's effects.
+func bind_projectiles(presenter: ProjectilePresenter) -> void:
+	core.bind_projectiles(presenter)
+
+
+# --- CombatFxCore view --------------------------------------------------------------------------
+
+func _fx_make(kind: int, index: int) -> void:
+	var holder := Node3D.new()
+	holder.name = "%s%d" % [CombatFxCore.Kind.keys()[kind].capitalize(), index]
+	var emitter: Node3D
+	if kind == CombatFxCore.Kind.TRACER:
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = _tracer_mesh
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		emitter = mesh
+		holder.visible = false
+	else:
+		emitter = _emitter(kind)
+	holder.add_child(emitter)
+	if kind == CombatFxCore.Kind.DESTRUCTION:
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.65, 0.3)
+		light.omni_range = 6.0
+		light.position = Vector3(0, 1, 0)
+		light.visible = false
+		holder.add_child(light)
+		_lights.append(light)
+	add_child(holder)
+	_holders[kind].append(holder)
+	_emitters[kind].append(emitter)
+
+
+func _fx_play(kind: int, index: int, at: Vector3, to: Vector3) -> void:
+	var holder: Node3D = _holders[kind][index]
+	if kind == CombatFxCore.Kind.TRACER:
+		var span := to - at
+		var length := maxf(span.length(), 0.001)
+		var direction := span / length if span.length() > 0.001 else Vector3.FORWARD
+		var up := Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
+		var basis := Basis.looking_at(direction, up) * Basis.from_scale(Vector3(0.05, 0.05, length))
+		holder.transform = Transform3D(basis, at + span * 0.5)
+		return
+	holder.position = at
+	(_emitters[kind][index] as CPUParticles3D).restart()
+	if kind == CombatFxCore.Kind.DESTRUCTION:
+		_flash_left[index] = FLASH_SECONDS
+		_lights[index].light_energy = flash_energy
+		_lights[index].visible = true
+
+
+func _fx_stop(kind: int, index: int) -> void:
+	if kind == CombatFxCore.Kind.TRACER:
+		(_holders[kind][index] as Node3D).visible = false
+	else:
+		(_emitters[kind][index] as CPUParticles3D).emitting = false
+
+
+func _fx_show(kind: int, index: int, shown: bool) -> void:
+	(_holders[kind][index] as Node3D).visible = shown
+
+
+func _fx_move(kind: int, index: int, at: Vector3) -> void:
+	(_holders[kind][index] as Node3D).position = at
+
+
+func _make_resources() -> void:
+	_material = StandardMaterial3D.new()
+	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_material.vertex_color_use_as_albedo = true
+	_material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	_quad = QuadMesh.new()
+	_quad.material = _material
+	_tracer_mesh = BoxMesh.new()
+	_tracer_mesh.size = Vector3.ONE
+	var tracer_material := StandardMaterial3D.new()
+	tracer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tracer_material.albedo_color = Color(1.0, 0.9, 0.5)
+	_tracer_mesh.material = tracer_material
+
+
+# amount, lifetime, size, speed, gravity, colors, continuous
+func _emitter(kind: int) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	var spec: Array
+	match kind:
+		CombatFxCore.Kind.MUZZLE:
+			spec = [6, 0.1, 0.25, 2.0, Vector3.ZERO, [Color(1, 1, 0.8), Color(1, 0.6, 0.2, 0)], false]
+		CombatFxCore.Kind.IMPACT:
+			spec = [10, 0.35, 0.1, 3.0, Vector3(0, -6, 0), [Color(1, 0.95, 0.6), Color(1, 0.5, 0.1), Color(0.6, 0.2, 0.1, 0)], false]
+		CombatFxCore.Kind.DESTRUCTION:
+			spec = [32, 1.0, 0.4, 4.0, Vector3(0, -3, 0),
+				[Color(1, 1, 0.8), Color(1, 0.55, 0.15), Color(0.5, 0.15, 0.05), Color(0.15, 0.15, 0.15, 0)], false]
+		_:
+			spec = [12, 1.6, 0.6, 0.6, Vector3(0, 0.8, 0), [Color(0.4, 0.4, 0.4, 0.7), Color(0.2, 0.2, 0.2, 0)], true]
+	p.amount = spec[0]
+	p.lifetime = spec[1]
+	p.mesh = _quad
+	p.scale_amount_min = spec[2] * 0.6
+	p.scale_amount_max = spec[2]
+	p.initial_velocity_min = spec[3] * 0.4
+	p.initial_velocity_max = spec[3]
+	p.gravity = spec[4]
+	p.direction = Vector3.UP
+	p.spread = 180.0 if not spec[6] else 15.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = spec[2] * 0.5
+	p.one_shot = not spec[6]
+	p.explosiveness = 0.0 if spec[6] else 0.9
+	p.draw_order = CPUParticles3D.DRAW_ORDER_VIEW_DEPTH
+	p.color_ramp = CombatFxCore.ramp(spec[5])
+	p.emitting = false
+	return p
+

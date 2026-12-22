@@ -12,6 +12,8 @@ extends Node
 ## - ProjectileSimulationBridge + ProjectilePresenter (M6-03): ranged hits; damage arrives through one
 ##   sink callable, the visuals only follow.
 ## - AbilityLibraryBridge / AbilityBridge (C-19): the "bolt" ability, its range and its cooldown.
+## - CombatFx2D / CombatFx3D (#314): pooled muzzle flashes, tracers, impacts, destruction bursts and
+##   damage smoke, played from the combat channel and the attack calls; presentation only.
 ## The script itself only moves units toward their order and picks the next scripted phase.
 
 const CombatUnit := preload("res://demo/combat/combat_unit.gd")
@@ -37,6 +39,8 @@ signal scenario_completed()
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## Steps itself from _process when true; tests turn it off and call step().
 @export var autoplay := true
+## Plays the pooled combat effects (CombatFx2D / CombatFx3D).
+@export var effects := true
 
 var squads := SquadRegistryBridge.new()
 ## Melee squad.
@@ -46,6 +50,8 @@ var bravo: SquadBridge
 var layout := FormationLayout.new()
 var projectiles := ProjectileSimulationBridge.new()
 var presenter: ProjectilePresenter
+## CombatFx2D or CombatFx3D, or null when `effects` is off.
+var fx: Node
 var abilities := AbilityLibraryBridge.new()
 var bolt := AbilityBridge.new()
 var combat_channel := EventChannel.new()
@@ -66,6 +72,8 @@ var log_orders: Array[StringName] = []
 var squad_orders: Array[String] = []
 
 var _overlay: CombatOverlay
+# The projectile root; the 2D one maps world units to pixels, so the effects sit under it too.
+var _world_root: Node
 var _arrow := ProjectileData.new()
 var _next := 1
 var _acc := 0.0
@@ -84,6 +92,7 @@ func _ready() -> void:
 	orders_channel.subscribe(func(e: GameEvent) -> void: log_orders.append(e.name))
 	_setup_projectiles()
 	_setup_bolt()
+	_setup_fx()
 	alpha = squads.create_squad(1)
 	bravo = squads.create_squad(2)
 	for squad: SquadBridge in [alpha, bravo]:
@@ -249,6 +258,8 @@ func _try_attack(unit: CombatUnit) -> void:
 	unit.attack.start()
 	if unit.is_ranged():
 		unit.projectile.spawn(projectiles, unit.entity_id, enemy.entity_id, Vector3(unit.pos.x, 0.5, unit.pos.y))
+		if fx != null:
+			fx.on_attack(unit.entity_id, enemy.entity_id, false)
 	else:
 		damage_by_kind["melee"] += enemy.health.apply_damage(unit.attack.get_damage(), unit.entity_id)
 
@@ -329,8 +340,24 @@ func _setup_projectiles() -> void:
 			node.add_child(dot)
 			return ProjectileAdapter2D.new(node)
 	add_child(root)
+	_world_root = root
 	presenter = ProjectilePresenter.new(projectiles, factory, root)
 	projectiles.set_damage_sink(_apply_projectile_damage)
+
+
+# The effects read units by ID from `units` and place them at their ground position, half a unit up.
+func _setup_fx() -> void:
+	if not effects:
+		return
+	fx = CombatFx3D.new() if dimension == 3 else CombatFx2D.new()
+	fx.combat_channel = combat_channel
+	_world_root.add_child(fx)
+	fx.core.resolve = func(id: int) -> Object: return units.get(id)
+	fx.core.position_of = func(unit: CombatUnit) -> Variant: return Vector3(unit.pos.x, 0.5, unit.pos.y)
+	fx.bind_projectiles(presenter)
+	# The bolt is hitscan: a muzzle flash at the caster and a tracer to the target.
+	bolt.ability_used.connect(func(caster: int, target: int, _ability: String) -> void:
+		fx.on_attack(caster, target, true))
 
 
 func _setup_bolt() -> void:

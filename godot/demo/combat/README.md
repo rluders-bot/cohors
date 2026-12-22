@@ -40,6 +40,12 @@ squad registry, and every range, cooldown, health and death rule from the C# bri
 the entity node (`entity_id`, `team`, a `Components` child with the `DamageableComponent`), so the same
 component serves 2D and 3D. `combat_overlay.gd` only reads public state.
 
+**Combat effects.** A `CombatFx2D` or `CombatFx3D` (#314) listens on the combat channel and plays an impact
+on every `DAMAGE_APPLIED`, a destruction burst (with a short light flash in 3D) on `ENTITY_DESTROYED`, and
+looping smoke on any unit below 35% health until it dies. Bravo's shots get a muzzle flash, the bolt a muzzle
+flash and a tracer, and a projectile that misses a puff where it ended. Every emitter is preallocated; turn
+them off with the scene's `effects` export to compare frame times.
+
 ## Mapping to the genre references (plan/09 §4)
 
 These are mechanics references only; the demo ships no content from them.

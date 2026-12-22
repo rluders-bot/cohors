@@ -10,6 +10,9 @@ class_name AttackComponent
 ## a target exactly at `attack_range` is in range. The 3D height rule: height is ignored unless
 ## `max_height_difference` is set (>= 0), then the vertical gap must not exceed it.
 
+## Emitted after `try_attack` attacked `target` and removed `applied` health (presentation hooks, e.g.
+## CombatFx3D.watch).
+signal attack_performed(target: Node, applied: int)
 ## Emitted when `try_attack` is refused. `reason` is an E-03 reason such as "out_of_range".
 signal attack_failed(reason: String)
 
@@ -105,7 +108,9 @@ func try_attack(target: Node) -> int:
 		return 0
 	_bridge.start()
 	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
-	return damageable.apply_damage(_bridge.get_damage(), _entity_id_of(owner))
+	var applied := damageable.apply_damage(_bridge.get_damage(), _entity_id_of(owner))
+	attack_performed.emit(target, applied)
+	return applied
 
 
 func _configure() -> void:

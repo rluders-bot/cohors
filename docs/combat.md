@@ -110,6 +110,36 @@ Demo: `demo/line_of_fire/line_of_fire_2d.tscn`, `line_of_fire_3d.tscn`. Tests: `
 
 `attack_failed(reason)` and `applied_damage(damage)` / `projectile_launched(id)` signals remain for
 one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.
+`attack_performed(target, applied)` fires after every successful `try_attack`, for presentation hooks.
+
+## Combat effects (#314)
+
+`CombatFx3D` and the lighter `CombatFx2D` (`features/combat/presentation/`) are the reusable visual feedback
+for combat: a muzzle flash at the attacker, a tracer for hitscan attacks, impact sparks, a destruction burst
+(3D adds one light flash that fades in 0.2 s), and looping smoke on entities below `smoke_threshold` (35%).
+They are presentation only: they read events and entities and never touch health, damage or the simulation.
+The shared logic is `CombatFxCore`.
+
+- **Driven by events.** `combat_channel` (E-04): `DAMAGE_APPLIED` plays an impact and starts smoke below the
+  threshold, `ENTITY_DESTROYED` a destruction burst and stops the smoke. `watch(component)` connects an
+  `AttackComponent` (`attack_performed`: muzzle and tracer) or a `ProjectileAttackComponent`
+  (`projectile_launched`: muzzle); melee plays nothing extra. `bind_projectiles(presenter)` puffs on
+  projectile misses (hits are left to `DAMAGE_APPLIED`). Hosts that run attacks themselves call
+  `on_attack(attacker_id, target_id, hitscan)`.
+- **Pooled.** Every node is made in `_ready`: `max_bursts` (48) per burst kind and `max_smoke` (16). Playing
+  restarts a free slot, or the oldest one when the pool is full; nothing is created during play. Smoke follows
+  its entity and stops when it is back at or above the threshold (repair emits no event, so the at most
+  `max_smoke` smoking entities are read each frame), dies, or leaves the tree.
+- **Fog-aware.** With `vision` set, an effect sits on the vision cell under its position and shows only when
+  the local team (`vision.observing_team`) sees that cell, or when it belongs to the local team (an impact,
+  burst or smoke belongs to the entity hit; a muzzle flash or tracer to the attacker). The check is one O(1)
+  `VisionGrid.is_visible` lookup when the effect starts, and again for live effects when `vision_changed`
+  reports a change for the local team, never per frame. Positions must then be in the vision plane, so keep
+  the presenter untransformed.
+- **Entities.** IDs resolve through `core.resolve` (defaults to `registry.resolve`) and place through
+  `core.position_of` (defaults to the global position). Any `DamageableComponent` owner works.
+
+Demo: `demo/combat/` (its `effects` export turns them off). Tests: `tests/gdscript/test_combat_fx.gd`.
 
 # Squads and abilities (C-19, M6-06, M9-01)
 
