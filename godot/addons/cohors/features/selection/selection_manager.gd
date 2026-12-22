@@ -16,11 +16,20 @@ class_name SelectionManager
 ##
 ## Containment (M9-02): with a `containment` set, an entity inside a container (a garrison or transport) is not
 ## spatial, so it cannot be selected, and a selected entity that enters a container leaves the selection.
+##
+## Control groups (#310): `control_groups` keeps ten saved selections. The InputMap actions
+## `control_group_save_0`..`9` (Ctrl+digit in this project) save the selection, `control_group_0`..`9`
+## (the digit) recall it, and a second recall of the same digit within `double_press_window` seconds
+## also centres `camera` on the group. Groups hold this team's selectable Node entities (units and
+## buildings) and simulated units; they are pruned on use, so despawned or converted members drop out.
 
 ## Emitted once per actual change with the new selection, in insertion order.
 signal selection_changed(ids: Array[int])
 
 const CLICK_DISTANCE_THRESHOLD : float = 16.0
+## InputMap action names, formatted with the digit 0–9. Undefined actions are ignored.
+const CONTROL_GROUP_ACTION := "control_group_%d"
+const CONTROL_GROUP_SAVE_ACTION := "control_group_save_%d"
 
 @export var selection_box: ColorRect
 ## Collision masks for picking (M0-10).
@@ -48,6 +57,11 @@ var containment: RefCounted:
 		containment = value
 		if containment != null:
 			containment.connect("occupant_entered", _on_occupant_entered)
+## The camera a double recall centres on the group: a `CameraController` or `CameraController2D` (any
+## node with `center_on(point)`). Optional.
+@export var camera: Node
+## Seconds within which a second recall of the same group also centres the camera; 0 turns it off.
+@export_range(0.0, 2.0, 0.05) var double_press_window: float = 0.3
 @export var team: int = 0:
 	set(value):
 		if value < 0:
@@ -62,6 +76,15 @@ var end_sel_pos: Vector2 = Vector2.ZERO
 ## id -> the callable watching that entity's tree exit. Dictionaries keep insertion order.
 var _selected := {}
 var _registry: EntityRegistry
+## The saved control groups; membership is checked against this manager's team.
+var control_groups: ControlGroups
+## The last recalled digit and when (Time.get_ticks_msec), for the double press.
+var _last_recall_digit := -1
+var _last_recall_msec := 0
+
+
+func _init() -> void:
+	control_groups = ControlGroups.new(_group_members)
 
 
 func _ready() -> void:
@@ -81,6 +104,98 @@ func _process(_delta: float) -> void:
 		_end_selection(_get_mouse_position())
 	if is_dragging:
 		_update_selection_box(_get_mouse_position())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.is_pressed() or event.is_echo():
+		return
+	for digit in ControlGroups.DIGIT_COUNT:
+		if _is_action(event, CONTROL_GROUP_SAVE_ACTION % digit):
+			save_control_group(digit)
+		elif _is_action(event, CONTROL_GROUP_ACTION % digit):
+			recall_control_group(digit)
+		else:
+			continue
+		get_viewport().set_input_as_handled()
+		return
+
+
+## Saves the current selection as control group `digit`; an empty selection clears it. Returns false
+## when nothing was saved (an invalid digit, or a selection with none of this team's entities).
+func save_control_group(digit: int) -> bool:
+	return control_groups.save(digit, get_selected_ids())
+
+
+## Selects control group `digit`'s live members. A second recall of the same digit within
+## `double_press_window` also centres `camera` on the group. Returns false, leaving the selection
+## unchanged, when the group is empty.
+func recall_control_group(digit: int) -> bool:
+	var ids := control_groups.recall(digit)
+	if ids.is_empty():
+		_last_recall_digit = -1
+		return false
+	select_ids(ids)
+	var now := Time.get_ticks_msec()
+	if digit == _last_recall_digit and now - _last_recall_msec < int(double_press_window * 1000.0):
+		center_on_control_group(digit)
+		_last_recall_digit = -1
+	else:
+		_last_recall_digit = digit
+		_last_recall_msec = now
+	return true
+
+
+## Centres `camera` on the centroid of control group `digit`. Returns false without a camera or a group.
+func center_on_control_group(digit: int) -> bool:
+	var centroid: Variant = control_group_centroid(digit)
+	if camera == null or centroid == null or not camera.has_method("center_on"):
+		return false
+	camera.call("center_on", centroid)
+	return true
+
+
+## The mean world position of control group `digit`'s live members: a Vector3 in 3D, a Vector2 in 2D;
+## null for an empty group. Simulated units count at their presentation position when there is one,
+## otherwise on the ground plane.
+func control_group_centroid(digit: int) -> Variant:
+	var ids := control_groups.members(digit)
+	if ids.is_empty():
+		return null
+	var view := _view()
+	var planes := view.simulated_positions(ids)
+	var is_3d: bool = Picking.for_viewport(get_viewport()).get_dimension() == SpatialDimension.DIM_3D
+	var sum: Variant = Vector3.ZERO if is_3d else Vector2.ZERO
+	var count := 0
+	for id in ids:
+		var point: Variant = null
+		var entity := view.resolve(id) as Node
+		if entity != null and entity.get("global_position") != null:
+			point = entity.get("global_position")
+		elif planes.has(id):
+			var plane: Vector2 = planes[id]
+			point = Vector3(plane.x, 0.0, plane.y) if is_3d else plane
+			if is_3d and presentation != null and presentation.has_entity(id):
+				point = presentation.position_of(id)
+		if point == null or (point is Vector3) != is_3d:
+			continue
+		sum += point
+		count += 1
+	return sum / count if count > 0 else null
+
+
+func _is_action(event: InputEvent, action: StringName) -> bool:
+	return InputMap.has_action(action) and event.is_action_pressed(action, false, true)
+
+
+## ControlGroups member filter: this team's selectable Node entities and live simulated units.
+func _group_members(ids: Array[int]) -> Array[int]:
+	var view := _view()
+	view.prefetch(ids)
+	var kept: Array[int] = []
+	for id in ids:
+		if _selectable(id) != null or view.is_simulated(id):
+			kept.append(id)
+	return kept
 
 
 ## The selected IDs in insertion order.

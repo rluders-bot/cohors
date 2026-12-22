@@ -60,6 +60,11 @@ scripts live now is in the [migration notes](website/content/docs/reference/migr
   a `Path3D` by spacing or count, aligned to the path, with seeded random yaw, offset, and scale and an
   optional ground snap; the copies regenerate when the path changes, and **Bake** keeps them as plain
   nodes. See [Map authoring](website/content/docs/systems/map-authoring.mdx).
+- **Control groups (#310).** `ControlGroups` and `SelectionManager.control_groups`: Ctrl+0–9 saves the
+  selection, 0–9 recalls it, and a second press within 0.3 s centres the camera on the group
+  (`center_on` on `CameraController` and `CameraController2D`). The keys are the `control_group_<digit>`
+  and `control_group_save_<digit>` input actions. Groups keep the team's live units and buildings and
+  are pruned on use. See [Commands and selection](website/content/docs/architecture/commands-and-selection.mdx#control-groups).
 
 ### Changed
 

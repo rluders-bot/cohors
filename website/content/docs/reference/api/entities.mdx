@@ -35,7 +35,7 @@ Extends `Node3D`. Source: `addons/cohors/features/camera/camera_controller.gd`.
 
 - **Exports:** `camera`, `move_speed`, `zoom_speed`, `min_zoom`, `max_zoom`, `rotation_sensitivity`, `edge_scroll_margin`, `tween_duration`, `map_bounds`
 
-- **Methods:** `handle_movement(delta) -> void`, `clamp_to_map_bounds() -> void`, `handle_zoom(delta) -> void`, `zoom_to(target_zoom) -> void`, `handle_mouse_rotation(mouse_delta) -> void`, `move_to_position(target_position) -> void`
+- **Methods:** `handle_movement(delta) -> void`, `clamp_to_map_bounds() -> void`, `handle_zoom(delta) -> void`, `zoom_to(target_zoom) -> void`, `handle_mouse_rotation(mouse_delta) -> void`, `move_to_position(target_position) -> void`, `center_on(point) -> void` (moves the rig so `point` is at the view centre), `centering_position(point) -> Vector3`
 
 ### `CameraController2D`
 
@@ -45,7 +45,7 @@ Extends `Camera2D`. Source: `addons/cohors/features/camera/camera_controller_2d.
 
 - **Exports:** `pan_speed`, `edge_scroll_margin`, `edge_scroll_enabled`, `zoom_step`, `min_zoom`, `max_zoom`, `map_bounds`
 
-- **Methods:** `key_direction() -> Vector2`, `edge_direction(mouse_position, viewport_size) -> Vector2`, `pan(direction, delta) -> void`, `zoom_by(amount) -> void`, `clamp_to_bounds(point) -> Vector2`
+- **Methods:** `key_direction() -> Vector2`, `edge_direction(mouse_position, viewport_size) -> Vector2`, `pan(direction, delta) -> void`, `zoom_by(amount) -> void`, `center_on(point) -> void`, `clamp_to_bounds(point) -> Vector2`
 
 ### `ResourceEntity`
 
