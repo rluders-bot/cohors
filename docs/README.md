@@ -5,11 +5,16 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Audience | Question | Home |
 |---|---|---|
 | Users | What is Cohors, how do I run it, what works today? | `website/content/docs/` (published at <https://rluders.github.io/cohors/>) |
+| Users | How do I install the addon and build a first 2D or 3D prototype? | `website/content/docs/tutorials/` |
+| Users | What does each public class, Resource, signal, and event do? | `website/content/docs/reference/api/` (with the C-xx and E-xx catalogs next to it) |
+| Users | What changed, and what does `0.x` promise? | [`../CHANGELOG.md`](../CHANGELOG.md) |
 | Users | Which prototype parts exist and what replaces them? | `website/content/docs/prototype-status.md` |
+| Contributors | What do the genre demos show, and which extension points are missing? | [tutorials/genre-demos.md](tutorials/genre-demos.md) |
 | Contributors | How is the repository laid out? | [STRUCTURE.md](STRUCTURE.md) |
 | Contributors | How does CI work and how do I reproduce it? | [ci.md](ci.md) |
 | Maintainers | How do I cut a release, install the package, or roll back? | [release.md](release.md) |
 | Contributors | How do I run and write tests? | [testing.md](testing.md) |
+| Contributors | How do I keep the API reference and links correct? | `tools/ci/check-docs.py`, see [testing.md](testing.md) |
 | Contributors | How is an entity identified (`EntityId`)? | [identity.md](identity.md) |
 | Contributors | How does selection work, and how do I listen to it? | [selection.md](selection.md) |
 | Contributors | How do projectiles resolve hits and stay separate from visuals? | [projectiles.md](projectiles.md) |
@@ -40,6 +45,9 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How do neighbour queries work (spatial hash, result cap, cell size)? | [spatial-index.md](spatial-index.md) |
 | Contributors | How does grid visibility work (line of sight, cone, explored vs visible, events)? | [vision.md](vision.md) |
 | Contributors | What shared geometry (occlusion height, terrain tags) is published for the planned vision, fire and cover queries to read? | [environment-geometry.md](environment-geometry.md) |
+| Contributors | How do presentation adapters and snapshots reach the screen? | [presentation.md](presentation.md), [simulation-snapshot.md](simulation-snapshot.md) |
+| Contributors | How is the C++ core built and loaded? | [native/README.md](native/README.md) |
+| Contributors | Where are the measured performance reports? | [performance/reference-hardware.md](performance/reference-hardware.md), `performance/<scenario>/README.md` |
 | Contributors | How are simulation entities stored (SoA arrays, ID allocator, component mask, memory)? | [entity-storage.md](entity-storage.md) |
 | Contributors | How does the fixed-tick `SimulationWorld` step, and what caps catch-up? | [simulation.md](simulation.md) |
 | Contributors | What does the simulation guarantee for replay (seed, command log, state hash, limits)? | [determinism.md](determinism.md) |

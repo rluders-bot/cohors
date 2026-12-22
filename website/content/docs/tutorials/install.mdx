@@ -1,0 +1,69 @@
+---
+title: Install the addon
+description: Add Cohors to a Godot 4.8 .NET project and check that the C# side loads.
+---
+
+<Callout title="No packaged release yet">
+  The `0.x` Asset Library package is not published. Until then you copy the addon folder from the
+  repository. The package will contain the same single folder, `addons/cohors/`.
+</Callout>
+
+## Requirements
+
+- **Godot 4.8 .NET** (the .NET build, not the standard build) and the **.NET 10 SDK**.
+- Windows, Linux, or macOS.
+- Optional: the native extension (a C++20 toolchain and CMake). Without it every module uses its C#
+  implementation, which gives the same results more slowly.
+
+## Steps
+
+1. Create a project in Godot 4.8 .NET, then choose **Project > Tools > C# > Create C# solution**. Godot
+   writes a `.csproj` for it.
+2. Clone the [repository](https://github.com/rluders/cohors) and copy `godot/addons/cohors/` into your
+   project's `addons/` folder. Copy only that folder.
+3. Build the C# assembly: press **Build** in the editor, or run `dotnet build` in the project folder.
+   The addon's `.cs` files compile as part of your assembly.
+4. Open **Project > Project Settings > Plugins** and enable **Cohors**.
+5. Add the input actions the managers read. Open **Project Settings > Input Map** and add `select`
+   (left mouse button), `command` (right mouse button), `zoom_in` and `zoom_out` (mouse wheel), and
+   `camera_rotate` (middle mouse button). The [first scene](./first-scene) script adds the first two for
+   you when they are missing.
+
+To build the native kernels, run `tools/ci/build-native.sh` in the repository and copy the resulting
+`addons/cohors/native/` folder as well. The first build downloads and compiles godot-cpp and takes a
+while.
+
+## Check the install
+
+Save this as `res://tutorial/install_check.gd`, attach it to a `Node` in a new scene, and run the scene
+(**F6**). It prints `Cohors install OK`; a missing item prints which one.
+
+```gdscript title="install_check.gd"
+extends Node
+
+const CSHARP_TYPES := [
+	"res://addons/cohors/dotnet/Navigation/NavigationGridResource.cs",
+	"res://addons/cohors/dotnet/Vision/VisionGrid.cs",
+	"res://addons/cohors/dotnet/Economy/EconomyModule.cs",
+]
+
+var problems: Array[String] = []
+
+
+func _ready() -> void:
+	if not ClassDB.class_exists(&"Node") or EntityId.pack(1, 1) == EntityId.INVALID:
+		problems.append("GDScript classes did not load: is addons/cohors/ in the project?")
+	for path in CSHARP_TYPES:
+		var script: Script = load(path)
+		if script == null or not script.can_instantiate():
+			problems.append("%s did not load: build the C# solution" % path)
+	if problems.is_empty():
+		print("Cohors install OK")
+	else:
+		for problem in problems:
+			push_error(problem)
+```
+
+If a `.cs` file does not load, the assembly is missing or stale. Build it again and reopen the project.
+
+Next: [Your first scene](./first-scene).

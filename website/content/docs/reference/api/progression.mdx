@@ -1,0 +1,89 @@
+---
+title: "Progression: requirements, upgrades, teams"
+description: Requirement trees and gates, transactional upgrades, and team-scoped modifiers and strategic capabilities.
+---
+
+Three plain C# modules that build on [unlocks](./unlocks) and [attributes](./attributes): requirement evaluation (M8-05), transactional upgrades (M10-07), and team-scoped modifiers and capabilities (M10-04). None defines a tech tree, a balance value, or a player identity; teams are the `TeamId` owner scope. See `docs/requirements.md`, `docs/upgrades.md`, and `docs/teams.md` in the repository.
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here.
+
+#### `RequirementModule`
+
+The Godot face of the requirement evaluator. GDScript authors definitions as plain Dictionaries, registers them under an ID, and checks them against a context Dictionary. Custom predicates are registered from C# through `Registry` before the first `define`.
+Source: `addons/cohors/dotnet/Requirements/RequirementModule.cs`.
+
+- **Methods:** `define(id, definition) -> bool`, `has(id) -> bool`, `check(id, context) -> Dictionary` (short-circuits: the first failing branch is reported), `explain(id, context) -> Dictionary` (evaluates every branch and lists all reasons)
+- **Definition:** `{type: "all"|"any", children: [...]}`, `{type: "not", child: {...}}`, or a predicate `{type: "flag_set"|"integer_at_least"|"unlocked", key, value}`.
+- **Context:** `{revision, flags: [...], values: {key: int}, unlocked: [...]}`. **Result:** `{passed, status, revision, failures: [{path, code, status, key}]}`.
+
+#### `TeamContextBridge`
+
+The GDScript handle on one `TeamContext`. It reuses the attribute registry of an `AttributeBridge`, so team modifiers and entity values share attribute IDs, and optionally the runtime of an `AbilityRuntimeBridge`, so a strategic activation is a request in that runtime. Changes are staged and applied by `commit`; call it once per tick, before the ability runtime's `Tick`.
+Source: `addons/cohors/dotnet/Teams/TeamContextBridge.cs`.
+
+- **Methods:** `configure(attributes, abilities) -> String` (`""` or `NotConfigured`), `is_configured()`, `stage_grant(team, key, modifiers, capabilities) -> bool`, `stage_revoke(team, key) -> bool`, `stage_remap(from, to) -> bool`, `stage_eliminate(team) -> bool`, `stage_activate(team, capability, target_kind, target_entity, x, y) -> bool`, `commit(tick) -> Array[Dictionary]`, `get_revision()`, `get_team_revision(team)`, `is_eliminated(team)`, `has_capability(team, capability)`, `get_capabilities(team)`, `evaluate_teams(teams, attribute) -> PackedFloat32Array`, `evaluate_entities(entities, teams, attribute) -> PackedFloat32Array`, `get_team_owner(team)`, `get_cooldown_remaining(team, capability)`, `get_modifier_count()`, `get_teams_with_grants()`
+
+### Requirements (C#)
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `RequirementNode` | record | One node of an immutable requirement definition: a composite or a predicate leaf. |  |
+| `RequirementAll` | record | Passes when every child passes; an empty `All` passes. |  |
+| `RequirementAny` | record | Passes when at least one child passes; an empty `Any` fails. |  |
+| `RequirementNot` | record | Passes when its child fails; an invalid, unsupported, or missing-context child is not inverted. |  |
+| `RequirementPredicate` | record | An atomic requirement: `TypeId` names the registered evaluator; `Key` and `Value` are its opaque inputs. |  |
+| `RequirementTypes` | class | The built-in generic predicate type IDs: `flag_set`, `integer_at_least`, `unlocked`. |  |
+| `IRequirementEvaluator` | interface | Your extension point for your own predicate type. Evaluators must be pure. |  |
+| `RequirementRegistry` | class | Predicate evaluators by type ID; duplicates are rejected. |  |
+| `RequirementContext` | class | The read-only facts one evaluation batch sees: flags, integers, and unlocked IDs the host copies in. |  |
+| `RequirementEvaluator` | class | Evaluates requirement trees. Pure: the same definition, registry, and context always give the same result and failure order. |  |
+| `RequirementCatalog` | class | Named definitions behind `IRequirementGate`. |  |
+| `IRequirementGate` | interface | The integration point for production, placement, abilities, and unlocks: they ask by requirement ID and never learn how requirements are defined. |  |
+| `RequirementResult` | record | The stable outcome of one evaluation; `Failures` is empty when it passed, in tree order. |  |
+| `RequirementStatus` | enum | Passed, Failed, InvalidDefinition, MissingContext, UnsupportedPredicate. |  |
+| `RequirementFailure` | record struct | One reason a requirement did not pass: where in the tree, a stable code (never localized text), and the kind. |  |
+| `PredicateOutcome` | record struct | What one predicate evaluator reports. |  |
+
+### Upgrades (C#)
+
+One request is one transaction: validate, hold the cost through the economy adapter, install the effects, commit the cost, and record the application. Any failure leaves everything as it was.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `UpgradeSystem` | class | Transactional upgrade application: stages requests and applies them at the tick boundary. |  |
+| `UpgradeDefinition` | class | An immutable, game-authored upgrade: cost, modifiers, production and capability effects, scopes, repeat policy and cap, exclusive group, optional unlock and requirement, and a `Revision` that changes whenever the game edits it. |  |
+| `UpgradeId` | record struct | The stable, game-authored identity of one upgrade; empty is invalid. |  |
+| `UpgradeCostLine` | record struct | One line of the price; only the economy adapter interprets its resource. |  |
+| `UpgradeModifier` | record struct | An attribute modifier installed on every existing target entity. |  |
+| `UpgradeProductionEffect` | record struct | One entry of the team production policy, read by production hosts through `ProductionUpgradePolicies`. | C-18 |
+| `IUpgradeCapabilityEffect` | interface | An effect through a public capability contract instead of a modifier, such as unlocking an ability; failing to install fails the whole transaction. |  |
+| `UpgradeInstall` | record struct | What a capability effect is installed for: one application of one upgrade. |  |
+| `UpgradeScope` | enum | None, ExistingEntities, FutureProduction; the two scopes are independent. |  |
+| `UpgradeRepeatPolicy` | enum | OneTime or Repeatable. |  |
+| `UpgradeRequest` | record | A request staged until the next tick boundary, with an optional `ExpectedRevision` and the target entities. |  |
+| `UpgradeRequestKind` | enum | Apply or Revoke. |  |
+| `UpgradeResult` | record struct | The result of one request, in input order: status, application count, and detail. |  |
+| `UpgradeStatus` | enum | The outcome of one request; only `Applied` and `Revoked` change state. |  |
+| `UpgradeEvent` | record struct | A committed apply or revoke, delivered after the whole step in request order; `Sequence` counts from 1. |  |
+| `UpgradeEventSink` | delegate | Where upgrade events are sent. |  |
+| `IUpgradeEconomy` | interface | The economy side of the transaction: hold, commit, or give back the cost; it never reads stock levels. | C-17 |
+| `ResourceStockUpgradeEconomy` | class | The `IUpgradeEconomy` over one `ResourceStock` per team; a reservation withdraws the whole cost at once. | C-17 |
+| `ProductionUpgradePolicies` | class | The future-production side: per-team policy entries a production host reads when it enqueues. Applying an upgrade never edits a queue. | C-18 |
+
+### Teams (C#)
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `TeamContext` | class | Team-scoped modifiers and strategic capability slots, keyed by `TeamId`; changes are staged and applied at the tick boundary. |  |
+| `TeamGrant` | class | Everything one specialization, doctrine, or commander grants a team: modifiers and capability IDs. Revoking it by its key removes them all. |  |
+| `TeamModifier` | record struct | One modifier of a grant; the attribute's meaning is your game's. |  |
+| `TeamCommandKind` | enum | Grant, Revoke, Remap, Eliminate, Activate. |  |
+| `TeamCommandResult` | record struct | The outcome of one staged change, in staging order; a failure carries its reason. |  |
+| `TeamError` | enum | Why a staged change was refused: invalid or eliminated team, duplicate or unknown grant, remap conflict, capability not held, no executor, or executor refused. |  |
+| `StrategicActivation` | record struct | What the executor receives for a strategic activation. |  |
+| `IStrategicExecutor` | interface | The seam to your ability runtime: validates cost and target, starts cooldowns, and runs the effect. | C-19 |
+| `AbilityStrategicExecutor` | class | The `IStrategicExecutor` over `AbilityRuntime`: a capability ID is an ability ID, and each team gets one synthetic owner. | C-19 |

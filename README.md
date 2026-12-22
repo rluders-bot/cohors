@@ -19,9 +19,9 @@
 </div>
 
 > [!CAUTION]
-> **Pre-release.** The first tagged release (`0.1.0`, [changelog](CHANGELOG.md), [release guide](docs/release.md)) is not published yet. The code on `main` is a GDScript prototype that is being
-> replaced module by module, **without backward compatibility**, until the first release (`0.1.0`).
-> Do not build on it yet.
+> **Pre-release.** The first tagged release (`0.1.0`, [changelog](CHANGELOG.md), [release guide](docs/release.md)) is not published yet. Until then nothing is public and
+> parts of `main` may still be replaced **without backward compatibility**. Try it through the tutorials;
+> do not ship on it yet.
 
 ## What Cohors is
 
@@ -39,10 +39,14 @@ production, squads, and abilities — for Godot 4.8 .NET:
 
 ## Status
 
-Milestone **M0 (foundation)** is complete and **M0.5 (baseline)** is in progress: the engine is pinned to Godot 4.8 .NET, the C# project
-builds, and CI runs GDScript and C# tests and exports desktop builds. The ordered task list, current status, and blocked items are in
-[`docs/planning/execution/SEQUENCE.md`](docs/planning/execution/SEQUENCE.md). The performance baseline of the
-prototype is in [`docs/performance/baseline/`](docs/performance/baseline/README.md). Milestones are on
+Milestones **M0 to M6** have delivered most of the foundation, navigation, movement and formations, the
+fixed-tick simulation with 2D and 3D presentation, vision, and the combat, economy, production, squad,
+and ability modules, with feature demos in 2D and 3D; a few tasks (for example the combat demo and
+projectile presentation) are still open in [`SEQUENCE.md`](docs/planning/execution/SEQUENCE.md). **M7** (editor tools, documentation, release) is in progress. There
+is no tagged release and no packaged addon yet; until `0.1.0` nothing is public and parts may still be
+replaced. The ordered task list and what is blocked are in
+[`docs/planning/execution/SEQUENCE.md`](docs/planning/execution/SEQUENCE.md); measured performance is in
+[`docs/performance/`](docs/performance/baseline/README.md). Milestones are on
 [GitHub](https://github.com/rluders/cohors/milestones).
 
 ## Try it
@@ -56,11 +60,14 @@ GODOT=$(command -v godot) tools/ci/run-tests.sh godot                           
 ```
 
 Tests are described in [`docs/testing.md`](docs/testing.md); CI and the full local reproduction in
-[`docs/ci.md`](docs/ci.md).
+[`docs/ci.md`](docs/ci.md). `python3 tools/ci/check-docs.py` checks the API reference and the documentation links.
 
-Today it opens the prototype 3D scene; see
-[Prototype status](https://rluders.github.io/cohors/en/docs/prototype-status) for what it contains and
-what replaces each part.
+The project opens the demo launcher: one scene per feature, each in 2D and 3D (movement, navigation, crowd,
+formation, presentation, base builder, skirmish, and more). To use Cohors in your own project, follow the
+[tutorials](https://rluders.github.io/cohors/en/docs/tutorials): install, first scene, units, selection and
+orders, navigation, vision, and economy and production. See
+[Prototype status](https://rluders.github.io/cohors/en/docs/prototype-status) for the parts that are still
+prototype code.
 
 ## Repository layout
 
@@ -69,14 +76,18 @@ what replaces each part.
 | `godot/` | the Godot project (development host): `project.godot`, C# project, export presets |
 | `godot/addons/cohors/` | the framework addon — the only part that ships |
 | `godot/demo/` | technical feature demo scenes (2D and 3D), not a game |
-| `godot/tests/` | Godot-side tests |
+| `godot/tests/` | Godot-side tests (GDScript and C#), including the tutorial tests |
+| `native/` | the C++20 core and the GDExtension adapter |
 | `tools/ci/` | CI toolchain setup, import, and export scripts |
 | `website/` | documentation site (Next.js + Fumadocs), published at <https://rluders.github.io/cohors/> |
 | `docs/` | internal docs: [map](docs/README.md), [structure](docs/STRUCTURE.md), [planning](docs/planning/README.md) |
+| `CHANGELOG.md` | [release notes and the `0.x` versioning policy](CHANGELOG.md) |
 
 ## Documentation
 
-- **Users**: <https://rluders.github.io/cohors/> — getting started, architecture, demos, roadmap.
+- **Users**: <https://rluders.github.io/cohors/> — getting started, [tutorials](website/content/docs/tutorials/index.mdx),
+  [API reference](website/content/docs/reference/api/index.mdx), architecture, demos, roadmap. Versioning and
+  changes: [`CHANGELOG.md`](CHANGELOG.md).
 - **Contributors**: [`docs/README.md`](docs/README.md) says which page owns which topic;
   decisions are in [ADRs](docs/planning/plan/08-architecture-decisions.md).
 

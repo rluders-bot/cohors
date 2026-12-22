@@ -1,0 +1,110 @@
+---
+title: Configure vision
+description: Compute which cells and entities each team sees, with walls blocking line of sight, and react to the batched reveal and hide events.
+---
+
+Vision (C-15) answers two questions per team: which grid cells are **visible now**, and which were ever
+**explored**. It reports the changes once per tick as one batch (E-07: `VisionChanged`, `EntityRevealed`,
+`EntityHidden`), never once per unit or per cell. Only walls occlude; height never does, so 2D and 3D
+agree.
+
+You can use it at three levels:
+
+- `VisionGrid` is the packed-array facade you drive yourself. This tutorial uses it.
+- `VisionManager` runs a `VisionGrid` for the units of an `EntityRegistry` and paints a fog texture
+  (`FogOfWarManager`, `Minimap`). It reads each entity's `team`, `sight_range`, and `is_active`.
+- The `IVisionBackend` implementations (`GridVisionBackend` in C#, `NativeVisionBackend` over the
+  extension). Code that uses `IVisionBackend` directly picks one with `VisionBackends.Create`;
+  `VisionGrid` always uses `GridVisionBackend`.
+
+Save as `res://tutorial/vision.gd`. It extends `navigation.gd`, so the walls from the last page block
+sight. Team 0 owns the four units; one enemy (team 1) stands on the far side and is hidden until a unit
+sees it.
+
+```gdscript title="vision.gd"
+extends "res://tutorial/navigation.gd"
+## Team 0 sees through a VisionGrid; a team 1 unit is hidden until it is in sight.
+
+const TEAMS := 2
+const SIGHT_RADIUS := 8.0
+
+var vision := VisionGrid.new()
+var enemy: Node
+var tick := 0
+## How many entity_revealed / entity_hidden batches reached this script.
+var reveal_batches := 0
+var hide_batches := 0
+
+
+func _ready() -> void:
+	super()
+	var configured := vision.configure(WIDTH, HEIGHT, 1.0, Vector2.ZERO, TEAMS)
+	assert(configured)
+	var walls: Array[Vector2] = []
+	for y in HEIGHT:
+		for x in WIDTH:
+			if is_blocked(x, y):
+				walls.append(Vector2(x, y))
+	vision.set_blocked(walls, true)
+	enemy = spawn_unit(Vector2(30.5, 5.5))
+	enemy.team = 1
+	enemy.visible = false
+
+
+func _physics_process(_delta: float) -> void:
+	tick += 1
+	var ids := PackedInt64Array()
+	var teams := PackedInt32Array()
+	var positions := PackedVector2Array()
+	var radii := PackedFloat32Array()
+	var target_ids := PackedInt64Array()
+	var target_positions := PackedVector2Array()
+	for id in registry.live_ids():
+		var entity := registry.resolve(id)
+		var plane: Vector2 = entity.spatial.get_sim_position()
+		target_ids.append(id)
+		target_positions.append(plane)
+		if entity.team == 0:
+			ids.append(id)
+			teams.append(entity.team)
+			positions.append(plane)
+			radii.append(SIGHT_RADIUS)
+	# One batched call per kind, however many units there are.
+	vision.update_viewers(ids, teams, positions, radii)
+	vision.update_targets(target_ids, target_positions)
+	var batch: Dictionary = vision.compute(tick)
+	for row: Dictionary in batch["entity_revealed"]:
+		if row["team"] == 0:
+			reveal_batches += 1
+			_show(row["ids"], true)
+	for row: Dictionary in batch["entity_hidden"]:
+		if row["team"] == 0:
+			hide_batches += 1
+			_show(row["ids"], false)
+
+
+## Whether team 0 can see the cell at this grid coordinate right now.
+func sees(cell: Vector2i) -> bool:
+	return vision.is_visible(0, cell)
+
+
+func _show(ids: PackedInt64Array, shown: bool) -> void:
+	for id in ids:
+		var entity := registry.resolve(id)
+		if entity != null and entity.team != 0:
+			entity.visible = shown
+```
+
+Order the units toward the top right. The enemy appears when a unit gets within eight cells with no wall
+between, and disappears when it leaves sight again.
+
+## Using VisionManager instead
+
+`VisionManager` does the loop above for you and draws the fog. Instantiate `res://addons/cohors/features/vision/vision_manager.tscn` as a child of the world (a bare `VisionManager` node lacks the `Revealer` and viewport children it needs), then set
+`observing_team`, `team_count`, and `fog_size` (or `map_mesh_node` in 3D), and give your entities `team` and
+`sight_range`. `FogOfWarManager` shows the fog on a mesh and `Minimap` draws it with markers. It
+connects the same E-07 batches to the `vision_changed`, `entity_revealed`, and `entity_hidden` signals. See
+[Grid vision backend](https://github.com/rluders/cohors/blob/main/docs/vision.md) for the rules (radius,
+line of sight, cones), the native switch, and the rounding rule at cell borders.
+
+Next: [Economy and production](./economy-and-production).

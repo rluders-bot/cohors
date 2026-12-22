@@ -182,4 +182,4 @@ godot --headless --path godot --script res://benchmarks/benchmark_runner.gd -- \
 > **Scale report (M7-05).** At 5,000 units the simulation tick measures 32.2 ms p95 against a 33.3 ms
 > budget on a 6-vCPU VM; 10,000 units measure 76.0 ms (report only). Frame cost, GC, and the reference
 > hardware are not yet measured. Console support is deferred: nothing was validated on a console.
-> [Full report](docs/performance/scale/README.md).
+> [Full report](README.md).

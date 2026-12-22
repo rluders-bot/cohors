@@ -1,0 +1,104 @@
+---
+title: Your first scene
+description: An empty world in 2D or 3D with an EntityRegistry, a camera, and a ground to click on.
+---
+
+Cohors identifies every entity by an `EntityId` (C-01) and resolves IDs through an `EntityRegistry`
+(C-02). Anything that needs identity looks for a registry above itself in the tree, so a world starts
+with one. Positions are read through a spatial adapter (C-03): the simulation plane is `(x, y)` for a
+`Node2D` and `(x, z)` for a `Node3D`, so the same code serves both.
+
+Save this as `res://tutorial/world.gd`. Make a new scene whose root is a plain `Node`, attach the script,
+and set **Dimension** to 2D or 3D in the inspector. Run it: you see an empty world.
+
+```gdscript title="world.gd"
+extends Node
+## The shared world of the tutorials: a registry, a camera, a light (3D), and a clickable ground.
+
+@export_enum("2D:2", "3D:3") var dimension := 2
+
+const WIDTH := 40
+const HEIGHT := 30
+
+var registry: EntityRegistry
+
+
+func _ready() -> void:
+	_ensure_input_actions()
+	registry = EntityRegistry.new()
+	add_child(registry)
+	_build_view()
+	_build_ground()
+
+
+## The managers read `select` and `command`; add them when the project has not defined them yet.
+func _ensure_input_actions() -> void:
+	for pair in [["select", MOUSE_BUTTON_LEFT], ["command", MOUSE_BUTTON_RIGHT]]:
+		if InputMap.has_action(pair[0]):
+			continue
+		InputMap.add_action(pair[0])
+		var click := InputEventMouseButton.new()
+		click.button_index = pair[1]
+		InputMap.action_add_event(pair[0], click)
+
+
+## A point of the ground plane as a world position: a Vector2 in 2D, a Vector3 on (x, z) in 3D.
+func to_world(ground_position: Vector2) -> Variant:
+	if dimension == SpatialDimension.DIM_2D:
+		return ground_position
+	return Vector3(ground_position.x, 0.0, ground_position.y)
+
+
+func _build_view() -> void:
+	if dimension == SpatialDimension.DIM_2D:
+		var camera := Camera2D.new()
+		camera.position = Vector2(WIDTH, HEIGHT) * 0.5
+		camera.zoom = Vector2(24, 24)
+		add_child(camera)
+	else:
+		var camera := Camera3D.new()
+		add_child(camera)
+		camera.look_at_from_position(Vector3(WIDTH * 0.5, 34, HEIGHT * 0.5 + 18), Vector3(WIDTH * 0.5, 0, HEIGHT * 0.5))
+		var light := DirectionalLight3D.new()
+		add_child(light)
+		light.look_at_from_position(Vector3(0, 10, 0), Vector3(1, 0, 1))
+
+
+## A ground in the `surface` group on physics layer 1: a right click on it becomes a move order.
+func _build_ground() -> void:
+	if dimension == SpatialDimension.DIM_2D:
+		var body := StaticBody2D.new()
+		var shape := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = Vector2(WIDTH, HEIGHT)
+		shape.shape = rect
+		body.position = Vector2(WIDTH, HEIGHT) * 0.5
+		body.add_child(shape)
+		var floor_color := Polygon2D.new()
+		floor_color.polygon = PackedVector2Array([Vector2(-WIDTH, -HEIGHT) * 0.5, Vector2(WIDTH, -HEIGHT) * 0.5, Vector2(WIDTH, HEIGHT) * 0.5, Vector2(-WIDTH, HEIGHT) * 0.5])
+		floor_color.color = Color(0.18, 0.2, 0.22)
+		body.add_child(floor_color)
+		body.add_to_group("surface")
+		add_child(body)
+	else:
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(WIDTH, 0.2, HEIGHT)
+		shape.shape = box
+		body.position = Vector3(WIDTH * 0.5, -0.1, HEIGHT * 0.5)
+		body.add_child(shape)
+		var floor_mesh := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(WIDTH, HEIGHT)
+		floor_mesh.mesh = plane
+		floor_mesh.position.y = 0.1
+		body.add_child(floor_mesh)
+		body.add_to_group("surface")
+		add_child(body)
+```
+
+Both dimensions use the same grid: 40 by 30 cells of one world unit. In 2D one unit is one cell on
+screen (the camera zoom scales it up); in 3D the ground is the `(x, z)` plane at `y = 0`.
+
+Next: [Add a unit](./units).

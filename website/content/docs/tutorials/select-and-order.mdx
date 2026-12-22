@@ -1,0 +1,182 @@
+---
+title: Select and order
+description: Select units by click, drag, or code, and send them move orders through the command queue.
+---
+
+Selection works on IDs, never on node lists. `SelectionManager` keeps an insertion-ordered set of
+`EntityId`s and reports each change as E-02 events on an `EventChannel`. `CommandManager` turns the
+selection plus a target into a `Command` (C-06), queues it per team, validates it, and delivers it to
+each recipient. Every rejection becomes an `OrderFailed` event with a reason (E-03).
+
+This script gives the units from the last page what they need:
+
+- a `Components` child with a `SelectableComponent`, so the manager can select them;
+- a small pick body on physics layer 2, so a click can hit them (a `StaticBody3D` in 3D, because the 3D
+  picking ray ignores areas), and a `PickingProfile` that selects layer 2 and sends orders to the ground on layer 1;
+- an `_on_command_issued` method, the hook `CommandManager` calls on each recipient;
+- an empty `_unhandled_input`, which replaces the temporary click-to-move handler of the last page so a
+  selection click does not also move the units.
+
+Save as `res://tutorial/order_unit_2d.gd`, `res://tutorial/order_unit_3d.gd`, and `res://tutorial/orders.gd`,
+and attach `orders.gd` to the scene root.
+
+```gdscript title="order_unit_2d.gd"
+extends UnitEntity2D
+## A 2D unit that obeys move orders.
+
+
+func _on_command_issued(command: String, target: Variant, _context: Dictionary) -> void:
+	if command == String(Command.MOVE):
+		move(target)
+```
+
+```gdscript title="order_unit_3d.gd"
+extends UnitEntity
+## A 3D unit that obeys move orders.
+
+
+func _on_command_issued(command: String, target: Variant, _context: Dictionary) -> void:
+	if command == String(Command.MOVE):
+		move(target)
+```
+
+```gdscript title="orders.gd"
+extends "res://tutorial/units.gd"
+## Units plus selection and commands for team 0.
+
+const OrderUnit2D := preload("res://tutorial/order_unit_2d.gd")
+const OrderUnit3D := preload("res://tutorial/order_unit_3d.gd")
+
+var picking := PickingProfile.new()
+var selection_events := EventChannel.new()
+var order_events := EventChannel.new()
+var selection: SelectionManager
+var commands: CommandManager
+## Every E-03 event the command manager sent, as event names.
+var order_log: Array[StringName] = []
+
+
+func _ready() -> void:
+	super()
+	# Units live on layer 2 (select), the ground on layer 1 (orders).
+	picking.select_mask = 2
+	picking.command_mask = 1
+	selection_events.domain = &"selection"
+	order_events.domain = &"orders"
+	selection_events.warn_without_listeners = false
+	order_events.warn_without_listeners = false
+	order_events.subscribe(func(event: GameEvent) -> void: order_log.append(event.name))
+
+	selection = SelectionManager.new()
+	selection.team = 0
+	selection.picking_profile = picking
+	selection.selection_events = selection_events
+	add_child(selection)
+
+	commands = CommandManager.new()
+	commands.team = 0
+	commands.picking_profile = picking
+	commands.selection_events = selection_events
+	commands.order_events = order_events
+	commands.map_bounds = Rect2(0, 0, WIDTH, HEIGHT)
+	add_child(commands)
+
+
+## Orders the current selection to a point of the ground plane. False when the queue is full.
+func order_move(ground_position: Vector2) -> bool:
+	var recipients: Array[int] = commands.get_selection()
+	return commands.enqueue(Command.create(Command.MOVE, commands.team, recipients, EntityId.INVALID, to_world(ground_position)))
+
+
+## IDs of every unit in the world.
+func unit_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for unit in units:
+		ids.append(unit.entity_id)
+	return ids
+
+
+func _new_unit() -> Node:
+	if dimension == SpatialDimension.DIM_2D:
+		return OrderUnit2D.new()
+	return OrderUnit3D.new()
+
+
+func _decorate(unit: Node) -> void:
+	super(unit)
+	var components := Node.new()
+	components.name = "Components"
+	unit.add_child(components)
+	var selectable := SelectableComponent.new()
+	selectable.root_entity = unit
+	selectable.selection_sprite = _make_ring(unit)  # shown while selected
+	components.add_child(selectable)
+	if dimension == SpatialDimension.DIM_2D:
+		var pick := Area2D.new()
+		pick.collision_layer = 2
+		var shape := CollisionShape2D.new()
+		shape.shape = CircleShape2D.new()
+		(shape.shape as CircleShape2D).radius = 0.5
+		pick.add_child(shape)
+		unit.add_child(pick)
+	else:
+		var pick := StaticBody3D.new()
+		pick.collision_layer = 2
+		var shape := CollisionShape3D.new()
+		shape.shape = SphereShape3D.new()
+		(shape.shape as SphereShape3D).radius = 0.6
+		pick.add_child(shape)
+		pick.position.y = 0.5
+		unit.add_child(pick)
+
+
+## Selection and CommandManager handle clicks from here on; the click-to-move of units.gd is off.
+func _unhandled_input(_event: InputEvent) -> void:
+	pass
+
+
+## A ring that appears around a selected unit: a Line2D in 2D, the addon's SelectionRing in 3D.
+func _make_ring(unit: Node) -> Node:
+	var ring: Node
+	if dimension == SpatialDimension.DIM_2D:
+		var line := Line2D.new()
+		line.width = 0.08
+		for i in 25:
+			line.add_point(Vector2.from_angle(TAU * i / 24.0) * 0.6)
+		ring = line
+	else:
+		ring = load("res://addons/cohors/features/selection/selection_ring.tscn").instantiate()
+	unit.add_child(ring)
+	return ring
+```
+
+## Try it
+
+Run the scene. Click a unit, or drag a box around several, to select them; right-click the ground to send
+them there. Or do it from code:
+
+```gdscript
+selection.select_ids(unit_ids())          # all four
+order_move(Vector2(30.5, 5.5))            # queued now, dispatched on the next frame
+```
+
+## What happened
+
+1. `select_ids()` kept the IDs that belong to a live, same-team entity with a `SelectableComponent`,
+   showed the selection sprite, and emitted `EntitySelected` for each plus one `SelectionChanged`.
+2. `CommandManager` heard `SelectionChanged` on the same channel and remembered the IDs. It needs no
+   reference to the selection manager.
+3. `enqueue()` queued the `Command`; on the next frame `dispatch()` validated it (live recipients, right
+   team, target inside `map_bounds`) and called `_on_command_issued` on each recipient, after emitting
+   `OrderIssued`. A rejection emits `OrderFailed` with a reason such as `queue_full`.
+4. The unit forwarded the order to its mover.
+
+Listen to either channel to build a HUD, as `order_log` does. The channel is a Resource: in a real project
+save both as `.tres` files and assign them in the inspector.
+
+## Formations
+
+Set `commands.formation` to a `FormationLayout` and a group move order becomes one move per slot. See
+[Formations](https://github.com/rluders/cohors/blob/main/docs/formation.md).
+
+Next: [Configure navigation](./navigation).

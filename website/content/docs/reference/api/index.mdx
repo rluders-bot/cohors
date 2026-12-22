@@ -1,0 +1,84 @@
+---
+title: API reference
+description: Every public class, Resource, signal, and event of the Cohors addon, grouped by module, with the contract and event IDs.
+---
+
+The reference lists each public type of `addons/cohors/`: what it is, which contract (C-01 to C-22) or
+event (E-01 to E-11) it serves, its exports, signals, and public methods. It is written for the behaviour
+on `main`; nothing is stable before `0.1.0` (see the [changelog](../../../changelog)).
+
+How to read it:
+
+- **GDScript types** have a section each. *Exports* are the properties you set in the inspector or in code,
+  *Signals* are node-local, and *Methods* are the public (non-underscore) functions.
+- **C# types** come in two groups. *Types you use from GDScript* are Godot classes (`Node`, `RefCounted`,
+  `Resource`) you create with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call with the method names as declared (most are snake_case; a few handles, such as `AttackBridge`, use PascalCase). The rest are plain C# types for gameplay code in the `RTSFramework` assembly.
+- Names that start with an underscore are private and are not documented.
+- Types in the C# tables that carry E-xx IDs are the event payloads of that module.
+
+## Pages
+
+| Page | Contents |
+|---|---|
+| [Core](./core) | `EntityId`, `EntityRegistry`, `EventChannel`, `GameEvent`, modules, spatial adapters, picking |
+| [Entities and components](./entities) | `BaseEntity`, units, buildings, resource entities, cameras, state machines |
+| [Selection, commands, formations](./orders) | `SelectionManager`, `CommandManager`, `Command`, `FormationLayout` |
+| [Navigation and movement](./navigation-movement) | backends, `NavigationProfile`, the grid, `MovementProfile`, `MovementSystem` |
+| [Simulation and presentation](./simulation) | `SimulationWorld`, snapshots, the spatial index, presentation adapters |
+| [Vision](./vision) | `VisionGrid`, the vision backends, `VisionManager`, fog, minimap |
+| [World](./world) | the environment geometry snapshot and publisher, the logistics graph |
+| [Gameplay](./gameplay) | damage, attacks, projectiles, economy, production, squads, abilities, construction, containment, status effects, control points, cover, line of fire |
+| [Attributes](./attributes) | `AttributeRegistry`, `AttributeSet`, `AttributeBridge`, modifiers, `AttackAttributes` |
+| [Unlocks](./unlocks) | `UnlockState`, `TeamId`, `UnlockId`, unlock requests, results, and events |
+| [Progression](./progression) | `RequirementModule`, requirement trees, `UpgradeSystem`, `TeamContext`, team capabilities |
+| [Tasks](./tasks) | `TaskScheduler`, `TaskSchedulerModel`, task handlers, providers, and events |
+| [Editor and debug](./editor) | editor modules, validation, the debug dock, overlays |
+
+## Contract index
+
+Where each contract (C-xx) lives. The [contract catalog](../contracts) has status and milestone.
+
+| ID | Contract | Main types | Page |
+|---|---|---|---|
+| C-01 | Entity identity | `EntityId` | [Core](./core) |
+| C-02 | Entity registry | `EntityRegistry`, `EntityRegistryView` | [Core](./core) |
+| C-03 | Spatial adapters and picking | `SpatialAdapterContract`, `SpatialAdapter2D`, `SpatialAdapter3D`, `Picking` | [Core](./core) |
+| C-04 | Events | `EventChannel`, `GameEvent`, `GameEvents` | [Core](./core) |
+| C-05 | Modules | `ModuleSpec`, `ModuleRegistry` | [Core](./core) |
+| C-06 | Commands | `Command`, `CommandQueue`, `CommandValidator`, `CommandManager` | [Orders](./orders) |
+| C-07 | Navigation backend | `NavigationBackendContract`, `NavigationBackend`, `NavigationProfile` | [Navigation](./navigation-movement) |
+| C-08 | Navigation grid | `NavigationWorld`, `NavigationGridResource`, `NavigationGridRuntime` | [Navigation](./navigation-movement) |
+| C-09 | Movement | `MovementProfile`, `MovementSystem`, `UnitMover`, `SteeringPipeline` | [Navigation](./navigation-movement) |
+| C-10 | Spatial index | `ISpatialIndex`, `SpatialHash`, `NativeSpatialIndex` | [Simulation](./simulation) |
+| C-11 | Formations | `FormationLayout`, `FormationAssignment` | [Orders](./orders) |
+| C-12 | Simulation world | `SimulationWorld`, `SimulationFacade` | [Simulation](./simulation) |
+| C-13 | Snapshot buffer | `SnapshotBuffer`, `PresentationSnapshot` | [Simulation](./simulation) |
+| C-14 | Presentation adapters | `IPresentationAdapter`, `PresentationBindings`, MultiMesh backends | [Simulation](./simulation) |
+| C-15 | Vision | `IVisionBackend`, `VisionGrid`, `VisionManager` | [Vision](./vision) |
+| C-16 | Combat and damage | `DamageModel`, `AttackRules`, `ProjectileSimulation`, `AttackAttributes`, components | [Gameplay](./gameplay) |
+| C-17 | Economy | `ResourceEconomy`, `ResourceStock`, `EconomyModule`, `CollectableComponent` | [Gameplay](./gameplay) |
+| C-18 | Production | `ProductionQueue`, `ProductionSystem`, `ProductionComponent` | [Gameplay](./gameplay) |
+| C-19 | Squads and abilities | `SquadRegistry`, `SquadOrders`, `IAbility`, `AbilityLibrary`, `AbilityDefinition` | [Gameplay](./gameplay) |
+| C-20 | Benchmarks | benchmark scenarios under `godot/benchmarks/` | [Performance budgets](../performance-budgets) |
+| C-21 | Editor modules | `EditorModule`, `EditorModuleRegistry` | [Editor](./editor) |
+| C-22 | Typed components | `BaseComponent`, `BaseEntity.get_component` | [Entities](./entities) |
+
+## Event index
+
+The event names are constants on `GameEvents`. E-08 is a node-local signal on `StateMachine` and E-09 is raised by the C# `SnapshotBuffer`, so neither has a `GameEvents` constant. See the [event catalog](../events) for who emits each one.
+
+| ID | Events | Where they appear in the reference |
+|---|---|---|
+| E-01 | `EntitySpawned`, `EntityDespawned` | `EntityRegistry`, `GameEvents` |
+| E-02 | `EntitySelected`, `EntityDeselected`, `SelectionChanged` | `SelectionManager` |
+| E-03 | `OrderIssued`, `OrderCompleted`, `OrderFailed` | `CommandManager`, `AttackFailed`, `AbilityFailed` |
+| E-04 | `DamageApplied`, `EntityDestroyed` | `DamageApplied`, `EntityDestroyed`, `DamageableComponent` |
+| E-05 | `ResourceCollected`, `ResourceDepleted` | `ResourceCollected`, `ResourceDepleted`, `CollectableComponent` |
+| E-06 | `ProductionQueued`, `ProductionStarted`, `ProductionProgress`, `ProductionCompleted` | `ProductionEvent`, `ProductionComponent` |
+| E-07 | `VisionChanged`, `EntityRevealed`, `EntityHidden` | `VisionChanged`, `EntityRevealed`, `EntityHidden`, `VisionManager` |
+| E-08 | `StateChanged` | `StateMachine` (signal only) |
+| E-09 | `SimulationTicked`, `SnapshotReady` | `SnapshotBuffer` |
+| E-10 | `ModuleRegistered`, `ModuleWarning` | `ModuleRegistry` |
+| E-11 | `OwnershipChanged` | `OwnershipService` |
+
+From the old `components/`, `managers/`, and `states/` paths: see [Migration](../migration).

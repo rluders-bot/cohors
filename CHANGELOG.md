@@ -11,7 +11,14 @@ Cohors uses [Semantic Versioning](https://semver.org/). Until `1.0.0`:
   Resources, signals, `EventChannel`s, and the module registry APIs). Every breaking change is listed
   under **Changed** or **Removed** with what to do instead.
 - A **patch** version (`0.N.P`) contains only fixes and backward-compatible additions.
-- Anything not documented as public is internal and can change in any release.
+- Anything not documented as public is internal and can change in any release. The public surface is
+  listed in the [API reference](website/content/docs/reference/api/index.mdx), with the contracts C-01 to
+  C-22 and events E-01 to E-10 it implements.
+- **Deprecation window.** A public item planned for removal is listed under **Deprecated** with its
+  replacement, and is not removed before the next minor release. A breaking change that could not be
+  announced first is listed under **Removed** or **Changed**, marked **Breaking**.
+- Serialized Resources (`.tres`) keep loading across patch releases; a minor release that changes a
+  Resource's saved format says so under **Changed**.
 - `plugin.cfg` is the source of truth for the version; a release tag is `v<version>`.
   `tools/release/check-version.sh` rejects a tag that disagrees with the files.
 
@@ -19,7 +26,8 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ## [0.1.0] - Unreleased
 
-First tagged release. Nothing was released before it, so there are no migration notes (ADR-027).
+First tagged release. Nothing was released before it, so there are no compatibility shims (ADR-027). Where the old `components/`, `managers/`, and `states/`
+scripts live now is in the [migration notes](website/content/docs/reference/migration.mdx).
 
 ### Added
 
@@ -27,6 +35,12 @@ First tagged release. Nothing was released before it, so there are no migration 
   simulation sources and the GDScript editor glue.
 - A C++20 native extension (pathfinding, flow fields, spatial hash, steering) for Linux, Windows, and
   macOS; the C# implementations run when it cannot load.
+- **Documentation (M7-03).** An [API reference](website/content/docs/reference/api/index.mdx) of every
+  public GDScript and C# type with its contract and event IDs, and runnable
+  [tutorials](website/content/docs/tutorials/index.mdx) for install, a first 2D or 3D scene, units,
+  selection and orders, navigation, vision, and economy and production.
+  `tests/gdscript/test_tutorials.gd` runs the tutorial code in 2D and 3D, and `tools/ci/check-docs.py`
+  checks that the reference lists every public type and signal, names no type that does not exist, and that documentation links resolve.
 - Release package `cohors-0.1.0.zip` and Windows, Linux, and macOS demo builds.
 - A rolling **development build** (`dev` pre-release, `<version>-dev.<N>`) after every merge to `main`
   that changes the addon or the demos. See [docs/release.md](docs/release.md#two-channels).
@@ -37,6 +51,10 @@ First tagged release. Nothing was released before it, so there are no migration 
   [Report](docs/performance/scale/README.md).
 
 ### Known gaps
+
+- The editor plugin registers no node types yet (`plugin_types.gd` is empty).
+
+Release:
 
 - Desktop builds and macOS libraries are **not code signed and not notarized**. See
   [docs/release.md](docs/release.md#known-gaps).

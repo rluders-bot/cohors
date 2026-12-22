@@ -1,0 +1,118 @@
+---
+title: Vision
+description: VisionGrid and the vision backends, VisionManager, FogOfWarManager, and Minimap.
+---
+
+Grid visibility per team (C-15) and its batched events (E-07). See [Vision](../../systems/vision) and the [vision tutorial](../../tutorials/vision).
+
+## GDScript types
+
+### `FogOfWarManager`
+
+Shows the fog on a mesh: a never-clearing shroud layer and a visible layer, blurred, from the manager's state.
+
+Extends `MeshInstance3D`. Source: `addons/cohors/features/vision/fog_of_war.gd`.
+
+- **Exports:** `vision_manager`, `texture_units_per_world_unit`, `fog_color`, `outer_margin_for_fade_out`, `debug_texture_view`, `debug_texture_view_size`
+
+### `Minimap`
+
+A minimap: the fog plus one marker per entity the observing team can see, drawn in one canvas pass.
+
+Extends `TextureRect`. Contracts and events: C-01, C-15, E-02. Source: `addons/cohors/features/vision/minimap.gd`.
+
+- **Exports:** `vision_manager`, `selection_manager`, `resolution`, `marker_size`, `selection_color`, `team_colors`
+
+- **Methods:** `refresh() -> void`, `world_to_minimap(plane_position) -> Vector2`, `get_marker_count() -> int`, `get_marker_ids() -> PackedInt64Array`, `get_marker_color(id) -> Color`, `is_marker_selected(id) -> bool`
+
+### `VisionOverlay2D`
+
+A 2D debug overlay: the cells the observing team has not seen, has explored, sees now, or cannot see through (walls), plus viewer radii and facing cones, drawn in one node with no node per cell or viewer. It only reads the `VisionManager`; it is off unless `enabled_at_runtime`, and while off it draws nothing and does not process.
+
+Extends `Node2D`. Contracts and events: C-15. Source: `addons/cohors/debug/vision_overlay_2d.gd`.
+
+- **Exports:** `manager_path`, `enabled_at_runtime`, `max_cells`, and the layer toggles `show_hidden`, `show_explored`, `show_visible`, `show_blocked`, `show_radii`, `show_cones`
+
+- **Methods:** `get_debug_stats() -> Dictionary`, `is_active() -> bool`, `refresh() -> void`
+
+### `VisionOverlay3D`
+
+The same overlay on the (x, z) grid plane at `height`, drawn with one `ImmediateMesh` that exists only while the overlay is active.
+
+Extends `Node3D`. Contracts and events: C-15. Source: `addons/cohors/debug/vision_overlay_3d.gd`.
+
+- **Exports:** `manager_path`, `enabled_at_runtime`, `max_cells`, `height`, and the same layer toggles as `VisionOverlay2D`
+
+- **Methods:** `get_debug_stats() -> Dictionary`, `is_active() -> bool`, `refresh() -> void`, `redraw() -> void`
+
+### `VisionOverlayModel`
+
+What both overlays draw, independent of 2D or 3D: the state of every cell for the observing team (`CellState`: `HIDDEN`, `EXPLORED`, `VISIBLE`, `BLOCKED`), the viewer radii, and the facing cones. It reads a `VisionManager` and its `VisionGrid` and never writes to them.
+
+Extends `RefCounted`. Contracts and events: C-15. Source: `addons/cohors/debug/vision_overlay_model.gd`.
+
+- **Methods:** `has_grid() -> bool`, `size() -> Vector2i`, `cell_size() -> float`, `team() -> int`, `cell_rect(cell) -> Rect2`, `visible_rect(focus, budget) -> Rect2i`, `cell_state(cell) -> int`, `states(area) -> PackedByteArray`, `viewers() -> Array[Dictionary]`, `cone_outline(viewer, as_cone) -> PackedVector2Array`
+
+### `VisionManager`
+
+Drives fog and visibility for the entities of a registry from a `VisionGrid`, paints the fog layers, hides enemy nodes, and emits the E-07 batches as signals and channel events.
+
+Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/features/vision/vision_manager.gd`.
+
+- **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`
+
+- **Signals:** `vision_changed(batch: Dictionary)`, `entity_revealed(team: int, ids: PackedInt64Array)`, `entity_hidden(team: int, ids: PackedInt64Array)`
+
+- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `get_viewers() -> Array[Dictionary]`, `get_tick() -> int`, `step_backend() -> void`
+
+### `VisionRayDebug3D`
+
+A debug overlay (M8-07) that draws why one viewer cell does or does not see a target cell under the height-aware policy: a line from the eye to the target, and a bar per sampled cell, red when it occludes and green when the ray clears it. The first blocking cell gets a yellow marker. Pass it the Dictionary that `VisionManager.trace_ray()` returns, so it cannot disagree with the backend.
+
+Extends `Node3D`. Source: `addons/cohors/features/vision/vision_ray_debug_3d.gd`.
+
+- **Exports:** `clear_color`, `blocked_color`, `first_blocker_color`, `ray_color`, `cell_size`
+
+- **Methods:** `show_trace(trace, viewer_cell, target_cell) -> int`, `clear() -> void`
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
+
+#### `VisionBenchmark`
+
+The GDScript handle for the vision benchmark scenario. Tooling only.
+Source: `addons/cohors/dotnet/Vision/VisionBenchmark.cs`.
+
+- **Methods:** `populate(viewers, size, radius, seed, implementation)`, `step()`, `get_implementation()`, `get_memory_bytes()`, `visible_digest(team)`, `get_stats()`
+
+#### `VisionGrid`
+
+The GDScript facade over a vision backend: configure a grid, set blockers, update viewers and targets as packed arrays, and `compute(tick)` the batched E-07 changes.
+Source: `addons/cohors/dotnet/Vision/VisionGrid.cs`. Contracts and events: C-15, E-07.
+
+- **Methods:** `configure(width, height, cell_size, origin, teams)`, `set_blocked(cells, blocked)`, `update_viewers(ids, teams, positions, radii)`, `update_viewers_cone(ids, teams, positions, radii, facings, cones)`, `is_blocked(cell)`, `remove_viewers(ids)`, `update_targets(ids, positions)`, `remove_targets(ids)`, `compute(tick)`, `is_visible(team, cell)`, `is_explored(team, cell)`, `is_entity_visible(team, id)`, `get_state_bytes(team)`, `get_overlay_bytes(team, x, y, width, height)` (one batched read of a window of cell states for the overlays), `get_layer_pixels(team, min_state, color)`
+
+### C# types
+
+Plain C# types for gameplay code in the `RTSFramework` assembly.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `EntityHidden` | record | E-07 EntityHidden: tracked entities that left a team's sight (ascending packed ID). | E-07 |
+| `EntityRevealed` | record | E-07 EntityRevealed: tracked entities that entered a team's sight (ascending packed ID). | E-07 |
+| `GridVisionBackend` | class | The C# interim IVisionBackend: per-viewer Bresenham line of sight over a bitmap of blockers. |  |
+| `IVisionBackend` | interface | Batched grid visibility per team. | C-08, C-15 |
+| `NativeVisionBackend` | class | IVisionBackend over the native CohorsVision: the C++ port of GridVisionBackend, with the same visible cells, explored cells and events for the same calls. | C-15 |
+| `VisionBackends` | class | The switch between the C# and C++ vision backends. |  |
+| `VisionBatch` | record | Everything one IVisionBackend.Compute changed: at most one event of each kind per team, never one per cell or per viewer. |  |
+| `VisionChanged` | record | E-07 VisionChanged: the cells one team gained or lost sight of in a tick (cell index = y * width + x). | E-07 |
+| `VisionImplementation` | enum | Which IVisionBackend VisionBackends.Create returns. |  |
+| `VisionTarget` | record struct | An entity whose visibility is tracked: it is revealed to a team when its cell is visible to it. |  |
+| `VisionViewer` | record struct | A unit that sees: position on the grid plane, sight radius, team, and an optional facing cone. | C-15 |
+| `VisionPolicy` | enum | The occlusion policy of `GridVisionBackend` (M8-07): `Flat` (the default) or `HeightAware2_5D`, active once `EnableHeightAware` was called and an environment snapshot is set. |  |
+| `HeightAwareOptions` | record | Settings of the height-aware policy in world units: how far above its ground a blocked cell with no explicit occluder top occludes, and the sample height. |  |
+| `VisionRayTrace` | record | The result of `GridVisionBackend.TraceRay`, for debug views; `InBounds` is false when an endpoint is outside the grid, the eye height is not finite, or the height-aware policy is not active. |  |
+| `VisionRaySample` | record struct | One cell a debug trace sampled: the ray height at the cell, the cell's occluder top, and whether it occluded. |  |

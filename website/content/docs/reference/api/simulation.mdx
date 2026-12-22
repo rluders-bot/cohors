@@ -1,0 +1,188 @@
+---
+title: Simulation, spatial index, presentation
+description: SimulationWorld and SimulationFacade, entity storage, snapshots, the spatial index, presentation adapters, and the MultiMesh backends.
+---
+
+The fixed-tick simulation for crowds of simulated units (C-12), its double-buffered snapshot (C-13), the neighbour index (C-10), and the presentation side (C-14) that draws units by ID. See [Simulation and presentation](../../systems/simulation-and-presentation).
+
+## GDScript types
+
+### `IPresentationAdapter`
+
+The contract that binds one `EntityId` to one visual node and updates it from a snapshot. The visual never feeds back into the simulation.
+
+Extends `RefCounted`. Contracts and events: C-14. Source: `addons/cohors/features/presentation/presentation_adapter.gd`.
+
+- **Methods:** `bind(id) -> bool`, `unbind() -> void`, `is_bound() -> bool`, `bound_id() -> int`, `set_interpolation_alpha(alpha) -> void`, `interpolation_alpha() -> float`, `update_from_snapshot(snapshot) -> bool`, `visual() -> Node`
+
+### `MultiMeshCapacity`
+
+The capacity policy the 2D and 3D MultiMesh backends share.
+
+Extends `RefCounted`. Source: `addons/cohors/features/presentation/multimesh_capacity.gd`.
+
+- **Methods:** `grown(current, needed, max_instances) -> int`
+
+### `MultiMeshPresentation2D`
+
+The MultiMesh crowd backend for 2D: thousands of units drawn from one node in one batch per update.
+
+Extends `MultiMeshInstance2D`. Contracts and events: C-14. Source: `addons/cohors/features/presentation/2d/multimesh_presentation_2d.gd`.
+
+- **Methods:** `setup(instance_mesh, feed, limit) -> void`, `update(alpha) -> int`, `instance_count() -> int`, `buffer_bytes() -> int`
+
+### `MultiMeshPresentation3D`
+
+The MultiMesh crowd backend for 3D: thousands of units drawn from one node in one batch per update.
+
+Extends `MultiMeshInstance3D`. Contracts and events: C-13, C-14. Source: `addons/cohors/features/presentation/3d/multimesh_presentation_3d.gd`.
+
+- **Methods:** `setup(instance_mesh, feed, limit) -> void`, `default_material() -> StandardMaterial3D`, `update(alpha) -> int`, `instance_count() -> int`, `buffer_bytes() -> int`
+
+### `PresentationAdapter2D`
+
+Drives a `Node2D` from a snapshot: the simulation plane maps to `(x, y)` and the facing to rotation.
+
+Extends `IPresentationAdapter`. Source: `addons/cohors/features/presentation/2d/presentation_adapter_2d.gd`.
+
+- **Methods:** `visual() -> Node`
+
+### `PresentationAdapter3D`
+
+Drives a `Node3D` from a snapshot: position and yaw, interpolated by the alpha you pass.
+
+Extends `IPresentationAdapter`. Source: `addons/cohors/features/presentation/3d/presentation_adapter_3d.gd`.
+
+- **Methods:** `visual() -> Node`
+
+### `PresentationBindings`
+
+One binding per `EntityId`, backed by a pool of adapters: bind, update from a snapshot, and release.
+
+Extends `RefCounted`. Contracts and events: C-14. Source: `addons/cohors/features/presentation/presentation_bindings.gd`.
+
+- **Methods:** `bind(id) -> IPresentationAdapter`, `unbind(id) -> bool`, `adapter_for(id) -> IPresentationAdapter`, `is_bound(id) -> bool`, `bound_count() -> int`, `pooled_count() -> int`, `update_entity(id, snapshot, alpha) -> bool`, `update_all(snapshot, alpha) -> PackedInt64Array`, `clear() -> void`, `release() -> void`
+
+### `PresentationSnapshot`
+
+A read-only snapshot view that presentation adapters consume.
+
+Extends `RefCounted`. Contracts and events: C-13, C-14. Source: `addons/cohors/features/presentation/presentation_snapshot.gd`.
+
+- **Methods:** `has_entity(_id) -> bool`, `entity_ids() -> PackedInt64Array`, `position_of(_id) -> Vector3`, `previous_position_of(id) -> Vector3`, `facing_of(_id) -> float`, `previous_facing_of(id) -> float`, `visual_state_of(_id) -> int`
+
+### `SimulationFacade`
+
+The GDScript facade over the C# `SimulationDriver`: it owns one driver, steps the world at a fixed 30 Hz with capped catch-up, and talks to it in packed arrays.
+
+Extends `Node`. Contracts and events: C-12. Source: `addons/cohors/features/simulation/simulation_facade.gd`.
+
+- **Methods:** `prepare(profile) -> bool`, `create_units(positions) -> PackedInt64Array`, `submit_moves(ids, targets) -> bool`, `submit_stops(ids) -> void`, `step_once() -> void`, `get_snapshot() -> SimulationSnapshot`, `get_tick() -> int`, `get_total_dropped_steps() -> int`, `submit_move_orders(ids, offsets, targets, policies = []) -> bool` (`policies` holds one `OrderPolicy` per row; empty means `REPLACE` for every row), `submit_stop_orders(ids, offsets) -> bool`, `get_orders(id) -> Array[Dictionary]`, `drain_order_events() -> Dictionary`, `emit_order_events(channel) -> int`, `contains(id) -> bool`, `get_position(id) -> Vector2`, `query_rect(rect) -> PackedInt64Array`, `query_circle(center, radius, max_results) -> PackedInt64Array`, `was_last_query_truncated() -> bool`, `get_rejected_commands() -> int`, `filter_live(ids) -> PackedInt64Array`, `get_positions(ids) -> PackedVector2Array`, `prepare_navigation(width_cells, height_cells, cell_size, blocked) -> bool`, `get_stage_milliseconds() -> PackedFloat64Array`, `get_alpha() -> float`, `get_unit_count() -> int`, `get_kernel_backend() -> String`
+
+Also declares `enum OrderPolicy { REPLACE = 0, APPEND = 1, INTERRUPT = 2 }` (mirrors the C# `OrderPolicy`) and the constants its order data uses: `ORDER_KIND_MOVE`, `ORDER_KIND_STOP`, `ORDER_KIND_WANDER`, `ORDER_STATE_QUEUED`, `ORDER_STATE_ACTIVE`, and `EVENT_QUEUED`, `EVENT_STARTED`, `EVENT_COMPLETED`, `EVENT_FAILED`, `EVENT_CANCELLED`, `EVENT_REJECTED`.
+
+- `get_orders(id)` lists the unit's orders, the active one first, each with `order_id`, `sequence`, `kind`, `state`, and `target`.
+- `drain_order_events()` takes the lifecycle events recorded since the last call as parallel arrays: `ticks`, `kinds`, `entities`, `order_ids`, `sequences`, `commands`, and `reasons`.
+- `emit_order_events(channel)` drains them and sends each as an E-03 `GameEvent` (`order_queued`, `order_started`, `order_completed`, `order_execution_failed`, `order_cancelled`, `order_failed`); it returns the number of events. See [Events](../events) and `docs/orders.md` in the repository.
+
+### `SimulationSnapshot`
+
+The read handle of one simulation snapshot: packed copies, one entry per unit in creation order, independent of later steps. `SimulationFacade.get_snapshot()` returns one. (The C# `SimulationSnapshot` struct below is a different, in-process view.)
+
+Extends `RefCounted`. Contracts and events: C-12. Source: `addons/cohors/features/simulation/simulation_snapshot.gd`.
+
+- **Methods:** `from_data(data) -> SimulationSnapshot` (static; reads the `tick`, `ids`, `positions`, `velocities` keys of `SimulationDriver.get_snapshot()`), `get_tick() -> int`, `get_count() -> int`, `get_ids() -> PackedInt64Array`, `get_positions() -> PackedVector2Array`, `get_velocities() -> PackedVector2Array`
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
+
+#### `EntityStorageBenchmark`
+
+The GDScript handle for the entity storage benchmark scenario. Tooling only.
+Source: `addons/cohors/dotnet/Simulation/EntityStorageBenchmark.cs`.
+
+- **Methods:** `populate(count)`, `integrate(dt)`, `get_stats()`
+
+#### `MultiMeshFeed`
+
+The handle between a `SnapshotBuffer` and the MultiMesh backends.
+Source: `addons/cohors/dotnet/Presentation/MultiMeshFeed.cs`. Contracts and events: C-13.
+
+- **Methods:** `begin_tick()`, `commit()`, `set_units(ids, positions, facing, teams, radii, states)`, `publish_world(driver, radius, teams, facing_sign)`, `remove_units(ids)`, `get_live_count()`, `get_tick()`, `set_team_colors(colors)`, `get_last_dropped()`, `pack_3d(alpha, capacity)`, `pack_2d(alpha, capacity)`
+
+#### `SimulationDriver`
+
+The node that hosts a `SimulationWorld` and is the only place that knows frame time; it feeds a fixed-step accumulator and runs whole ticks.
+Source: `addons/cohors/dotnet/Simulation/Hosting/SimulationDriver.cs`. Contracts and events: C-12.
+
+- **Exports:** `TickRate` (1 to 240 Hz), `MaxCatchUpSteps` (1 to 30), `Paused`, `FirstIndex`
+
+- **Signals:** `Stepped(tick: int, stepsRun: int, droppedSteps: int)`, emitted after each frame's batch of fixed steps.
+
+- **Methods:** `prepare(profile)`, `prepare_navigation(widthCells, heightCells, cellSize, blocked)`, `get_native_steering()`, `get_native_paths()`, `step_once()`, `get_tick()`, `get_unit_count()`, `get_alpha()`, `get_last_dropped_steps()`, `get_total_dropped_steps()`, `get_rejected_commands()`, `get_stage_milliseconds()`, `create_units(positions)`, `submit_moves(ids, targets)`, `submit_stops(ids)`, `submit_move_orders(ids, offsets, targets, policies)` (`policies` holds one `OrderPolicy` value per order: 0 Replace, 1 Append, 2 Interrupt; empty means Replace for all, any other length submits nothing and returns false), `submit_stop_orders(ids, offsets)`, `get_orders(id) -> Array[Dictionary]`, `drain_order_events() -> Dictionary`, `contains(id)`, `filter_live(ids)`, `get_positions(ids)`, `get_position(id)`, `query_rect(rect)`, `query_circle(center, radius, max)`, `get_last_query_truncated()`, `get_snapshot() -> Dictionary`, `get_step_seconds()`
+
+#### `SimulationTickBenchmark`
+
+The GDScript handle for the simulation tick benchmark scenario. Tooling only.
+Source: `addons/cohors/dotnet/Simulation/SimulationTickBenchmark.cs`.
+
+- **Methods:** `populate(count)`, `step()`, `stage_ticks(stage)`, `ticks_to_usec(ticks)`, `get_stats()`
+
+#### `SpatialHashIndex`
+
+The GDScript facade over the spatial index: the native C++ index when the extension is loaded, else the C# `SpatialHash`.
+Source: `addons/cohors/dotnet/Spatial/SpatialHashIndex.cs`. Contracts and events: C-10.
+
+- **Exports:** `Implementation`, `CellSize`, `MaxResults`
+
+- **Methods:** `get_implementation()`, `insert(id, position)`, `update(id, position)`, `remove(id)`, `has(id)`, `clear()`, `get_count()`, `set_positions(ids, positions)`, `remove_many(ids)`, `query_radius(center, radius, exclude_id)`, `get_last_total()`, `query_radius_batch(centers, radii, exclude_ids)`, `query_neighbors(ids, radius)`, `get_memory_bytes()`, `get_stats()`, `get_boundary_calls()`
+
+### C# types
+
+Plain C# types for gameplay code in the `RTSFramework` assembly.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `CommandBatch` | record | One submitted batch: the tick it was submitted at (applied by the next step) and its commands in order. |  |
+| `CommandLog` | class | A serializable command log: batches in submission order, each with its tick, so batch boundaries survive a round trip. |  |
+| `EntityIdAllocator` | class | The EntityId allocator: stable index, generation bump on free, invalid sentinel, and a LIFO free list. | C-01 |
+| `EntityStorage` | class | Structure-of-arrays storage for the simulation: one packed array per component, all indexed by EntityId.Index, so 10,000 units are about a dozen arrays and no per-unit object. | C-12 |
+| `Enumerator` | struct | The allocation-free enumerator of `LiveEnumerable`. |  |
+| `FixedStepAccumulator` | class | The fixed-tick accumulator. | C-12 |
+| `IPathKernel` | interface | Batch grid search kernel: A*, no corner cutting, results in query order. |  |
+| `ISpatialIndex` | interface | Neighbour queries over simulation-plane points keyed by packed EntityId. | C-01, C-10 |
+| `ISteeringKernel` | interface | Batch desired-velocity kernel on the simulation plane: neighbour lists are given as offsets and indices, one row per unit. |  |
+| `LiveEnumerable` | struct | A struct enumerable over the live entity slots of an `EntityStorage`, without allocating. |  |
+| `MultiMeshBatchWriter` | class | Packs one committed snapshot into the raw MultiMesh.buffer layout. | C-14 |
+| `NativeSimulationKernels` | class | Adapters from the Godot-free SimulationWorld to the C++ kernels: batch steering and batch A*. The world stays plain C#; when the extension is not loaded the C# code runs. |  |
+| `NativeSpatialIndex` | class | ISpatialIndex over the native CohorsSpatialHash: the C++ port of SpatialHash, with the same IDs, order, and totals for the same calls. | C-10 |
+| `OrderEvent` | record struct | One order lifecycle event: tick, kind, entity, order ID, the sequence of the command that created the order, and a reason. | E-03 |
+| `OrderEventKind` | enum | The lifecycle events a world records: queued, started, completed, failed, cancelled, rejected. Each order produces `Queued` or `Started`, then exactly one terminal event. | E-03 |
+| `OrderFailurePolicy` | enum | What the queue does with the pending orders when the active one fails: skip the failed order and start the next, or cancel every pending order and go idle. |  |
+| `OrderInfo` | record struct | A read-only view of one order of a unit, for inspection. |  |
+| `OrderPolicy` | enum | How a new Move or Wander order meets the orders a unit already holds: Replace (the default), Append to the tail of the queue, or Interrupt the active order only. Stop cancels everything. | C-06 |
+| `OrderReasons` | class | The reason codes carried by order events. | E-03 |
+| `OrderState` | enum | Where an order is in its life; only Queued and Active are live. |  |
+| `PathStatus` | enum | Where a simulated unit is on its path: none, pending, following, arrived, or blocked. |  |
+| `SimCommand` | record struct | One order for a set of recipient units. | C-12 |
+| `SimCommandKind` | enum | The kind of a simulation command: move, stop, or a move to a random point within a radius drawn from the world RNG. |  |
+| `SimRandom` | class | The seedable RNG owned by a SimulationWorld: a single-state SplitMix64 stream. |  |
+| `SimStage` | enum | The pipeline stages, in execution order. |  |
+| `SimulationConfig` | record | The configuration of a `SimulationWorld`: tick rate, steering, navigation grid, path budget, seed, spatial cell size, and query cap. | C-06 |
+| `SimulationReplay` | class | Runs a world from a seed, initial units and a command log, collecting a state hash per tick. |  |
+| `SimulationSnapshot` | struct | A temporary read-only view of the world after a step. It aliases the world's arrays and is valid only until the next step; entries are in unit creation order. |  |
+| `SimulationWorld` | class | The simulation facade: creates units, accepts batched commands, advances one fixed tick per Step, and exposes a snapshot. | C-07, C-09, C-12 |
+| `SnapshotBenchmark` | class | Simulation-only benchmark: no scene tree and no rendering. |  |
+| `SnapshotBenchmarkResult` | record struct | Result of SnapshotBenchmark.Run. |  |
+| `SnapshotBuffer` | class | Two packed (structure-of-arrays) buffers indexed by EntityId.Index. | C-13, E-09 |
+| `SnapshotEntity` | record struct | One entity's presentation state (snapshot schema v1). |  |
+| `SnapshotSchema` | class | The snapshot schema version and field layout. Fields are only appended, never reordered. |  |
+| `SnapshotView` | struct | A read-only view of one committed tick. |  |
+| `SpatialBatchResult` | class | Batch query output in compressed rows: the IDs of query i are `Ids[Offsets[i] .. Offsets[i + 1])`; `Totals[i]` is its match count before the cap. |  |
+| `SpatialHash` | class | Uniform spatial hash: the C# interim ISpatialIndex. | C-10 |
+| `SpatialIndexImplementation` | enum | Which ISpatialIndex backend SpatialHashIndex uses. |  |
+| `StageTimings` | class | Stopwatch ticks spent per stage (see System.Diagnostics.Stopwatch.Frequency). |  |
+| `StateHasher` | struct | FNV-1a 64-bit over the raw bits of authoritative state. |  |

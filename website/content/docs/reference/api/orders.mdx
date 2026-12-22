@@ -1,0 +1,114 @@
+---
+title: Selection, commands, formations
+description: SelectionManager, CommandManager, Command, CommandQueue, CommandValidator, FormationLayout and FormationAssignment.
+---
+
+Selecting by ID (E-02), ordering through a validated queue (C-06, E-03), and formation layouts (C-11). See the [select and order tutorial](../../tutorials/select-and-order).
+
+## GDScript types
+
+### `Command`
+
+One order (C-06): a type (`MOVE`, `ATTACK`, `FOLLOW`, `STOP`), the issuing team, a fixed list of recipient IDs, a target entity or position, a payload, a sequence number, and for a `MOVE` a queue `policy`. `STOP` cancels the recipients' active and pending orders and needs no target. `Command.POLICY_REPLACE` (0, the default), `POLICY_APPEND` (1), and `POLICY_INTERRUPT` (2) say how a `MOVE` meets the orders the recipients already hold; any other value is refused with `invalid_policy`.
+
+Extends `Resource`. Contracts and events: C-06. Source: `addons/cohors/features/command/command.gd`.
+
+- **Exports:** `type`, `team`, `recipients`, `target_id`, `target_position`, `payload`, `issuer`, `sequence`, `policy`
+
+- **Methods:** `create(command_type, issuing_team, recipient_ids, target_entity, position) -> Command` (static)
+
+### `CommandManager`
+
+Builds commands from input or code, queues them per team, validates them, and dispatches each to its recorded recipients through `_on_command_issued`. Emits `OrderIssued` and `OrderFailed` (E-03).
+
+Extends `BaseManager`. Contracts and events: C-06, C-12, E-03. Source: `addons/cohors/features/command/command_manager.gd`.
+
+- **Exports:** `team`, `picking_profile`, `selection_events`, `order_events`, `map_bounds`, `queue_capacity`, `formation`, `simulation`
+
+- **Methods:** `get_selection() -> Array[int]`, `issue_at(screen_position) -> Array[Command]`, `build_command(hit) -> Command`, `enqueue(command) -> bool`, `enqueue_batch(commands) -> bool`, `build_formation_commands(recipient_ids, layout, anchor, facing) -> Array[Command]`, `dispatch() -> void`
+
+### `CommandQueue`
+
+A per-team, ordered command queue with a capacity. A full queue refuses new commands so the caller can report it.
+
+Extends `RefCounted`. Contracts and events: C-06. Source: `addons/cohors/features/command/command_queue.gd`.
+
+- **Methods:** `enqueue(command) -> bool`, `enqueue_batch(commands) -> bool`, `peek() -> Command`, `size() -> int`, `command_count() -> int`, `is_empty() -> bool`, `clear() -> void`, `pending_recipients() -> Array[int]`, `drain_valid(validator, world, on_rejected) -> Array[Command]`
+
+### `CommandValidator`
+
+Validates a command against a read-only world view and returns an empty string or a reason code. Subclass it to add game rules.
+
+Extends `RefCounted`. Contracts and events: C-06. Source: `addons/cohors/features/command/command_validator.gd`.
+
+- **Methods:** `validate(command, world) -> String`, `recipient_problem(command, id, world) -> String`, `in_bounds(position) -> bool`
+
+### `FormationAssignment`
+
+Plans a group move: assigns entities to the slots of a `FormationLayout` around an anchor and returns one world target per entity. It never moves anything.
+
+Extends `RefCounted`. Contracts and events: C-11. Source: `addons/cohors/features/formation/formation_assignment.gd`.
+
+- **Methods (static):** `assign(layout, ids, world, anchor, facing) -> Dictionary` returns only the targets, EntityId to world target in slot order. `plan(layout, ids, world, anchor, facing) -> Dictionary` returns the full plan: `targets`, `slots` (EntityId to slot index), `skipped` (dead or stale IDs), `unassigned` (units beyond `max_slots`), and the `facing` used. `anchor` is a `Vector2` or `Vector3`; `facing` may be null.
+
+### `FormationLayout`
+
+A Resource that describes a formation shape (line, column, wedge, and others). Save it as a `.tres`, edit it in the inspector, and ask it for slot offsets for any unit count.
+
+Extends `Resource`. Contracts and events: C-11. Source: `addons/cohors/features/formation/formation_layout.gd`.
+
+- **Exports:** `kind`, `spacing`, `ranks`, `orientation_degrees`, `anchor`, `max_slots`, `slot_offsets`
+
+- **Methods:** `get_slots_2d(count) -> PackedVector2Array`, `get_slots_3d(count) -> PackedVector3Array`, `get_slot_count(requested) -> int`, `get_slot_capacity() -> int`, `get_warnings() -> PackedStringArray`, `get_preview_2d(count) -> Dictionary`, `get_preview_3d(count) -> Dictionary`, `to_3d(points) -> PackedVector3Array`
+
+### `SelectableComponent`
+
+Marks an entity as selectable. Set `root_entity`, and optionally a `selection_sprite` shown while the entity is selected. Emits `selected` and `deselected`.
+
+Extends `BaseComponent`. Contracts and events: C-22. Source: `addons/cohors/features/selection/selectable_component.gd`.
+
+- **Exports:** `root_entity`, `selection_sprite`, `highlight_color`
+
+- **Signals:** `selected`, `deselected`
+
+- **Methods:** `select() -> void`, `deselect() -> void`, `toggle_selection() -> void`, `set_selection_color(color) -> void`
+
+### `SelectionManager`
+
+Selects entities by `EntityId`: click, drag a box, or `select_ids()`. It keeps an insertion-ordered set, filters by team and `SelectableComponent`, and emits E-02 events on its channel.
+
+Extends `BaseManager`. Contracts and events: C-01, C-02, C-03, C-04, C-12, E-02. Source: `addons/cohors/features/selection/selection_manager.gd`.
+
+- **Exports:** `selection_box`, `picking_profile`, `selection_events`, `simulation`, `max_presentation_height`, `click_radius`, `team`
+
+- **Signals:** `selection_changed`
+
+- **Methods:** `get_selected_ids() -> Array[int]`, `is_selected(id) -> bool`, `select_at(screen_position) -> void`, `select_in_rect(rect) -> void`, `clear_selection() -> void`, `select_ids(ids) -> void`
+
+## C# types
+
+### Types you use from GDScript
+
+These are Godot classes: create them with `load("res://addons/cohors/dotnet/<path>.cs").new()` and call the methods by the names listed here (snake_case unless the entry says PascalCase).
+
+#### `FormationSlotGenerator`
+
+The Godot face of the formation slot generator: `FormationLayout` passes itself and gets local slot offsets.
+Source: `addons/cohors/dotnet/Formation/FormationSlotGenerator.cs`. Contracts and events: C-11.
+
+- **Methods:** `generate(layout, count)`, `describe(layout, count)`, `slot_count(layout, requested)`, `slot_capacity(layout)`, `validate(layout)`, `hard_slot_limit()`, `greedy_limit()`, `assign(layout, ids, positions, anchor, facing)`
+
+### C# types
+
+Plain C# types for gameplay code in the `RTSFramework` assembly.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `FormationAnchor` | enum | Where the shape sits on the forward axis relative to the local origin; values match FormationLayout.Anchor. |  |
+| `FormationAssignment` | class | Plans a group move: assigns entities to the slots of a `FormationLayout` around an anchor and returns one world target per entity. It never moves anything. | C-11 |
+| `FormationKind` | enum | Formation shape; values match FormationLayout.Kind in GDScript. |  |
+| `FormationParameters` | record struct | Every authored value of a formation layout, in the order FormationLayout exports them. |  |
+| `FormationSlots` | class | Formation slot generation: a pure, deterministic function from layout parameters and a unit count to local slot offsets. | C-11 |
+| `PlanePoint` | record struct | A world point on the movement plane: (x, y) in 2D, (x, z) in 3D. |  |
+| `SlotAssignment` | record struct | One unit placed in one slot: its ID, the slot index in layout order, and the world target. |  |
+| `SlotOffset` | record struct | A local slot offset on the movement plane: x is right, y is backwards (forward is -y). |  |
