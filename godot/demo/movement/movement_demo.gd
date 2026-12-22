@@ -9,6 +9,8 @@ const GRID_BACKEND := "res://addons/cohors/dotnet/Navigation/GridNavigationBacke
 const RUNTIME := "res://addons/cohors/dotnet/Navigation/NavigationGridRuntime.cs"
 const WIDTH := 40
 const HEIGHT := 30
+## Height of the 3D unit visual, in grid units (metres).
+const UNIT_HEIGHT_3D := 1.0
 const STARTS: Array[Vector2] = [Vector2(4.5, 24.5), Vector2(5.5, 25.5), Vector2(3.5, 26.5), Vector2(5.5, 23.5)]
 
 @export_enum("2D:2", "3D:3") var dimension := 2
@@ -117,19 +119,8 @@ func _spawn(start: Vector2) -> Node:
 		var unit_3d := UnitEntity.new()
 		unit_3d.movement_profile = movement_profile
 		unit_3d.position = Vector3(start.x, 0.0, start.y)
-		var body := MeshInstance3D.new()
-		var capsule := CapsuleMesh.new()
-		capsule.radius = 0.3
-		capsule.height = 1.0
-		body.mesh = capsule
-		body.position.y = 0.5
-		unit_3d.add_child(body)
-		var nose := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(0.15, 0.15, 0.4)
-		nose.mesh = box
-		nose.position = Vector3(0, 0.75, -0.35)
-		unit_3d.add_child(nose)
+		# The demo kit's infantry, 1 m tall like the capsule it replaces, facing -Z like the unit.
+		unit_3d.add_child(DemoModels.unit_visual(UNIT_HEIGHT_3D))
 		unit = unit_3d
 	add_child(unit)
 	return unit

@@ -5,7 +5,7 @@ Technical feature scenes for building placement and construction sites (M8-04). 
 | Scene | Shows |
 |---|---|
 | `construction_2d.tscn` | a 12x8 cell world on the (x, y) plane with a river column; placement previews, commits, a batch, builder work, a cancellation and the completion handoff |
-| `construction_3d.tscn` | the same on the (x, z) plane with box meshes; same script, same bridge |
+| `construction_3d.tscn` | the same on the (x, z) plane with box meshes; same script, same bridge. Rocks, vegetation and crates from the demo model kit (`demo/common/assets/models/`, `DemoDressing3D`) stand outside the 12x8 world, so no placement can touch them |
 
 The scenario runs by itself at 10 ticks per second (`construction_demo.gd`):
 

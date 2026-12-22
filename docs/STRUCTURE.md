@@ -34,6 +34,8 @@ cohors/
 │   ├── demo/
 │   │   ├── launcher.tscn         # main scene: lists the demos it discovers from <feature>/demo_entry.tres
 │   │   ├── common/               # shared units, scripts, materials, genre view, launcher code
+│   │   │   ├── assets/models/    # CC0 demo model kit: environment props and an infantry unit (README.md)
+│   │   │   └── dressing/         # DemoModels (kit paths, unit and crystal visuals), DemoDressing3D (prop scatter)
 │   │   └── <feature>/            # base_builder, combat, construction, control_points, cover, crowd, domains,
 │   │                             # formation, harvesting, line_of_fire, movement, multimesh, navigation, path_scatter,
 │   │                             # presentation, sandbox, simulation, squads, teams, vision

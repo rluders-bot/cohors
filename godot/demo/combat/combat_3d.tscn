@@ -1,7 +1,45 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://demo/combat/combat_demo.gd" id="1_demo"]
+[ext_resource type="Script" path="res://demo/common/dressing/demo_dressing_3d.gd" id="dress_script"]
+[ext_resource type="Script" path="res://addons/cohors/features/authoring/path_scatter_3d.gd" id="scatter_script"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/barrier.glb" id="barrier_scene"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/rock_small.glb" id="dr_rock_small"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/rock_medium.glb" id="dr_rock_medium"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/boulder_cluster.glb" id="dr_boulder_cluster"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/wreckage.glb" id="dr_wreckage"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/wreck_vehicle.glb" id="dr_wreck_vehicle"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/debris.glb" id="dr_debris"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/dead_tree.glb" id="dr_dead_tree"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/dry_bush.glb" id="dr_dry_bush"]
+
+[sub_resource type="Curve3D" id="Curve3D_barriers"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -6, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0),
+"tilts": PackedFloat32Array(0, 0)
+}
+point_count = 2
 
 [node name="Combat3D" type="Node"]
 script = ExtResource("1_demo")
 dimension = 3
+
+[node name="Dressing" type="Node3D" parent="."]
+script = ExtResource("dress_script")
+props = Array[PackedScene]([ExtResource("dr_rock_small"), ExtResource("dr_rock_medium"), ExtResource("dr_boulder_cluster"), ExtResource("dr_wreckage"), ExtResource("dr_wreck_vehicle"), ExtResource("dr_debris"), ExtResource("dr_dead_tree"), ExtResource("dr_dry_bush")])
+count = 26
+region = Rect2(-26, -18, 52, 34)
+keep_clear_rects = Array[Rect2]([Rect2(-13, -7.5, 28, 15)])
+random_seed = 307
+ground = true
+
+[node name="BarrierPath" type="Path3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 13, 0, 0)
+curve = SubResource("Curve3D_barriers")
+
+[node name="BarrierScatter" type="Node3D" parent="BarrierPath"]
+script = ExtResource("scatter_script")
+scene = ExtResource("barrier_scene")
+spacing = 3.0
+start_offset = 1.5
+align_to_path = false

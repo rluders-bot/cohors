@@ -11,7 +11,7 @@
 [ext_resource type="Script" uid="uid://bslb23mpg0llo" path="res://addons/cohors/features/command/command_manager.gd" id="4_lcg0b"]
 [ext_resource type="PackedScene" uid="uid://bdjx0t2xkn5gg" path="res://addons/cohors/features/camera/camera_controller.tscn" id="6_3gdxu"]
 [ext_resource type="PackedScene" uid="uid://ctoeptkckw6xq" path="res://addons/cohors/features/selection/selection_box.tscn" id="6_x1kyj"]
-[ext_resource type="PackedScene" uid="uid://d1t1ag5bk5u53" path="res://demo/common/scenes/entities/units/soldier.tscn" id="7_p3hpf"]
+[ext_resource type="PackedScene" path="res://demo/common/scenes/entities/units/infantry_soldier.tscn" id="7_p3hpf"]
 [ext_resource type="PackedScene" uid="uid://71g6dowvqb5i" path="res://addons/cohors/features/vision/fog_of_war.tscn" id="8_12bj3"]
 [ext_resource type="PackedScene" uid="uid://c58yspxllteqr" path="res://addons/cohors/features/vision/vision_manager.tscn" id="8_fqft5"]
 [ext_resource type="Shader" uid="uid://cbo2vdgrqc60a" path="res://addons/cohors/features/vision/detailed_fog_of_war.gdshader" id="9_wlnpp"]
@@ -20,6 +20,18 @@
 [ext_resource type="Script" path="res://addons/cohors/features/movement/movement_system.gd" id="23_movsys"]
 [ext_resource type="Script" uid="uid://cwjtc4elgxa4k" path="res://addons/cohors/features/navigation/navigation_profile.gd" id="24_navprof"]
 [ext_resource type="Script" uid="uid://cbtin0gfvwnol" path="res://addons/cohors/features/formation/formation_layout.gd" id="12_formn"]
+[ext_resource type="Script" path="res://demo/common/dressing/demo_dressing_3d.gd" id="dress_script"]
+[ext_resource type="Script" path="res://addons/cohors/features/authoring/path_scatter_3d.gd" id="scatter_script"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/fence.glb" id="fence_scene"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/rock_small.glb" id="dr_rock_small"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/rock_medium.glb" id="dr_rock_medium"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/boulder_cluster.glb" id="dr_boulder_cluster"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/dry_bush.glb" id="dr_dry_bush"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/crimson_scrub.glb" id="dr_crimson_scrub"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/grass.glb" id="dr_grass"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/dead_tree.glb" id="dr_dead_tree"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/wreck_vehicle.glb" id="dr_wreck_vehicle"]
+[ext_resource type="PackedScene" path="res://demo/common/assets/models/environment/debris.glb" id="dr_debris"]
 
 [sub_resource type="Resource" id="Resource_navprof"]
 script = ExtResource("24_navprof")
@@ -68,6 +80,13 @@ shader_parameter/debug_texture_view_size = 0.0
 [sub_resource type="ViewportTexture" id="ViewportTexture_ri1tv"]
 viewport_path = NodePath("CombinedViewport")
 
+[sub_resource type="Curve3D" id="Curve3D_fence"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 1, 0, -1.5, 0, 0, 0, 0, 0, 0, 33, 0, -1.5),
+"tilts": PackedFloat32Array(0, 0)
+}
+point_count = 2
+
 [node name="Game" type="Node3D"]
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
@@ -89,6 +108,24 @@ mesh = SubResource("PlaneMesh_2rkuc")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Map/NavigationRegion3D/MeshInstance3D/StaticBody3D"]
 shape = SubResource("BoxShape3D_m28nb")
+
+[node name="Dressing" type="Node3D" parent="Map"]
+script = ExtResource("dress_script")
+props = Array[PackedScene]([ExtResource("dr_rock_small"), ExtResource("dr_rock_medium"), ExtResource("dr_boulder_cluster"), ExtResource("dr_dry_bush"), ExtResource("dr_crimson_scrub"), ExtResource("dr_grass"), ExtResource("dr_dead_tree"), ExtResource("dr_wreck_vehicle"), ExtResource("dr_debris")])
+count = 28
+region = Rect2(-24, -24, 72, 64)
+keep_clear_rects = Array[Rect2]([Rect2(0, -2.5, 100, 102.5)])
+random_seed = 316
+
+[node name="FencePath" type="Path3D" parent="Map"]
+curve = SubResource("Curve3D_fence")
+
+[node name="FenceScatter" type="Node3D" parent="Map/FencePath"]
+script = ExtResource("scatter_script")
+scene = ExtResource("fence_scene")
+spacing = 6.4
+start_offset = 3.2
+align_to_path = false
 
 [node name="EntityRegistry" type="Node" parent="."]
 script = ExtResource("1_reg01")

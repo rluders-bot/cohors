@@ -13,6 +13,8 @@ const SPEED := 4.0
 const ALPHA_COLOR := Color(0.3, 0.6, 0.9)
 const BRAVO_COLOR := Color(0.95, 0.65, 0.2)
 const SOLO_COLOR := Color(0.6, 0.6, 0.6)
+## Height of a 3D unit (the demo kit's infantry), in world units.
+const UNIT_HEIGHT_3D := 1.2
 
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## Steps itself from _process when true; tests turn it off and call step().
@@ -186,10 +188,33 @@ func _spawn(pos: Vector2) -> int:
 	_next += 1
 	unit.pos = pos
 	unit.goal = pos
-	unit.node = GenreDemoView.marker(dimension, self, SOLO_COLOR, 0.8)
+	unit.node = _unit_node()
 	GenreDemoView.place(dimension, unit.node, pos)
 	units[unit.id] = unit
 	return unit.id
+
+
+## A unit's visual. 2D: a coloured square. 3D: the demo kit's infantry standing on a disc that carries
+## the colour.
+func _unit_node() -> Node:
+	if dimension != 3:
+		return GenreDemoView.marker(dimension, self, SOLO_COLOR, 0.8)
+	var node := Node3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.45
+	disc.bottom_radius = 0.45
+	disc.height = 0.05
+	var material := StandardMaterial3D.new()
+	material.albedo_color = SOLO_COLOR
+	disc.material = material
+	var base := MeshInstance3D.new()
+	base.name = "Base"
+	base.mesh = disc
+	base.position.y = disc.height * 0.5
+	node.add_child(base)
+	node.add_child(DemoModels.unit_visual(UNIT_HEIGHT_3D))
+	add_child(node)
+	return node
 
 
 ## Squad colour per member, solo grey; a leader is drawn larger.
@@ -209,7 +234,7 @@ func _recolor() -> void:
 			(unit.node as Polygon2D).color = color
 			(unit.node as Node2D).scale = Vector2.ONE * (1.4 if leader else 1.0)
 		else:
-			(((unit.node as MeshInstance3D).mesh as BoxMesh).material as StandardMaterial3D).albedo_color = color
+			(((unit.node.get_node("Base") as MeshInstance3D).mesh as CylinderMesh).material as StandardMaterial3D).albedo_color = color
 			(unit.node as Node3D).scale = Vector3.ONE * (1.4 if leader else 1.0)
 
 

@@ -13,6 +13,8 @@ extends Node
 
 const STEP := 1.0 / 30.0
 const KIND := "harvest"
+## Scale of the crystal deposits in 3D: the large deposit is about 1.6 m wide, the medium 1 m.
+const CRYSTAL_SCALE := 0.35
 
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## Steps itself from _process when true; tests turn it off and call step().
@@ -37,6 +39,9 @@ var tick := 0
 var _acc := 0.0
 var _label := Label.new()
 var _markers := {}
+## Resource node -> its starting amount, and the crystal model its 3D visual shows.
+var _initial := {}
+var _crystals := {}
 
 
 ## The game's movement: straight lines at a per-collector speed. Cohors only asks for it.
@@ -213,7 +218,12 @@ func _add_node(index: int, type: String, amount: int, ground: Vector2, color: Co
 	mines.append(id)
 	policy.nodes.append(id)
 	host.positions[id] = ground
-	_markers[id] = GenreDemoView.marker(dimension, self, color, 1.4)
+	_initial[id] = amount
+	if dimension == 3:
+		_markers[id] = Node3D.new() # holds the crystal model, swapped by _show_crystals
+		add_child(_markers[id])
+	else:
+		_markers[id] = GenreDemoView.marker(dimension, self, color, 1.4)
 	GenreDemoView.place(dimension, _markers[id], ground)
 
 
@@ -248,9 +258,32 @@ func _on_harvest_event(kind: String, collector: int, _node: int, _drop_off: int,
 			harvest_log.pop_front()
 
 
+## The crystal model a resource node shows in 3D (DemoModels.crystal_for its remaining amount); "" in 2D.
+func crystal_of(node: int) -> String:
+	return _crystals.get(node, "")
+
+
+## 3D only: shows each resource node as a crystal deposit sized by what is left, debris when depleted.
+func _show_crystals() -> void:
+	for node in mines:
+		var path := DemoModels.crystal_for(economy.remaining(node), _initial[node])
+		if _crystals.get(node, "") == path:
+			continue
+		var holder: Node3D = _markers[node]
+		for child in holder.get_children():
+			holder.remove_child(child)
+			child.queue_free()
+		var model: Node3D = (load(path) as PackedScene).instantiate()
+		model.scale = Vector3.ONE * CRYSTAL_SCALE
+		holder.add_child(model)
+		_crystals[node] = path
+
+
 func _refresh() -> void:
 	for collector in collectors:
 		GenreDemoView.place(dimension, _markers[collector], host.positions[collector])
+	if dimension == 3:
+		_show_crystals()
 	var lines: Array[String] = ["1: cancel/restart collector 10   2: reassign collector 11 to mine 2"]
 	for node in mines:
 		lines.append("node %d: %d left" % [EntityId.index_of(node), economy.remaining(node)])
