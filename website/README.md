@@ -28,8 +28,21 @@ navigation (or with `Ctrl+K` / `Cmd+K`).
 
 ```sh
 npm run typecheck
+npm test
 npm run build
 npm run start
+```
+
+The changelog page (`/<lang>/changelog`) reads the GitHub releases of
+`rluders/cohors` at build time (`lib/changelog.ts`). Set `GITHUB_TOKEN` to
+authenticate the request; the Pages workflow passes its own token. Without a
+token the request uses GitHub's unauthenticated limit of 60 requests per hour
+per IP address. If the request fails, for example with
+`API rate limit exceeded`, the build fails with that error instead of
+publishing an empty changelog. Build with a token in that case:
+
+```sh
+GITHUB_TOKEN=$(gh auth token) npm run build
 ```
 
 Pushes to `main` deploy the website to GitHub Pages through

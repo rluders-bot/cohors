@@ -38,11 +38,18 @@ jobs:
         run: npm run typecheck
         working-directory: website
 
+      - name: Run website tests
+        run: npm test
+        working-directory: website
+
       - name: Build static website
         run: npm run build
         working-directory: website
         env:
           GITHUB_PAGES: 'true'
+          # The changelog page reads the releases at build time; unauthenticated requests share
+          # the hosted runner's per-IP rate limit and fail the deploy intermittently.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
