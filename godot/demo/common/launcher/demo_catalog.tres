@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="DemoCatalog" load_steps=17 format=3]
+[gd_resource type="Resource" script_class="DemoCatalog" load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://demo/common/launcher/demo_catalog.gd" id="1_catalog"]
 [ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="2_entry"]
@@ -115,6 +115,13 @@ description = "Two squads and two individual units share one squad registry (M9-
 scene_2d = "res://demo/squads/squads_2d.tscn"
 scene_3d = "res://demo/squads/squads_3d.tscn"
 
+[sub_resource type="Resource" id="Resource_control_points"]
+script = ExtResource("2_entry")
+title = "Control points"
+description = "A sample objective mode: two squads capture, contest and neutralize three control points; owners are committed through the ownership service and each owned point scores per second (M11-02). Space: lock point B."
+scene_2d = "res://demo/control_points/control_points_2d.tscn"
+scene_3d = "res://demo/control_points/control_points_3d.tscn"
+
 [resource]
 script = ExtResource("1_catalog")
-entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_domains"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_squads"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting")])
+entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_domains"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_squads"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting"), SubResource("Resource_control_points")])

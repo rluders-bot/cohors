@@ -34,6 +34,9 @@ so no migration of existing fields is needed; `Ownership.is_valid_owner()` is th
   accepted changes per target, so unrelated transfers do not invalidate it.
 - `OwnershipService.new(registry, channel, policy)`: `submit(request)` queues; `commit()` is called by the
   world once per tick, after setting `tick`; `commit_atomic()` is the all-or-nothing form.
+  `commit_request(request)` validates and applies one request now, outside the queue, and returns its
+  result; it is for a system that decides a transfer inside its own tick-boundary step and needs the
+  outcome at once (control points, M11-02).
 - `OwnershipResult`: `accepted`, `reason`, `detail`, `previous_owner`, `new_owner`, `tick`.
 - `OwnershipPolicy.check(request, current_owner, world) -> String`: `""` allows; any other code rejects
   with `reason = policy_rejected` and the code in `detail`. Eligibility, duration, actors, immunity and
@@ -53,6 +56,10 @@ Reason codes (`Ownership.REASON_*`): `null_request`, `invalid_owner`, `target_mi
   offenders with their own reason and the rest as `batch_aborted`.
 - **No torn reads.** All writes of a commit happen before any `ownership_changed` signal or
   `OWNERSHIP_CHANGED` event, so a listener never sees a half-applied batch.
+- **Immediate requests.** `commit_request()` has the same validation, policy, revision and event as
+  `commit()` and leaves the queue alone. A target it changed counts as already changed for a `commit()` at
+  the same `tick`, so the first change of a tick still wins (a later queued request is `conflict`); that
+  commit then forgets them. A target already changed by `commit()` is validated against its new owner.
 - **One event per success**, with `payload.revision` the service revision and `payload.target_revision` the
   target's revision after the commit.
 
@@ -64,7 +71,8 @@ Reason codes (`Ownership.REASON_*`): `null_request`, `invalid_owner`, `target_mi
 | Commands | Validation and dispatch re-check `entity.team`, so a queued order for a transferred entity is skipped. |
 | Vision | The next vision update reads the entity's new team: it stops viewing for the old owner and starts for the new one. |
 | Resources, production | Keyed by entity ID; unaffected. A game that gates them by owner reads `owner_of()` or reacts to the event. |
-| Containment, control points | Not in the framework yet; they should subscribe to `OWNERSHIP_CHANGED` or compare `revision`. |
+| Control points (M11-02) | A point's owner is its anchor entity's owner: `AnchorOwnership` reads `owner_of(anchor)` and commits a capture or neutralization with `commit_request()`; a change made elsewhere resets the point's progress on its next evaluation. |
+| Containment | Not in the framework yet; it should subscribe to `OWNERSHIP_CHANGED` or compare `revision`. |
 
 ## Limits
 

@@ -70,6 +70,7 @@ public readonly record struct ControlPointPresence(ControlPointId Point, EntityI
 /// <summary>
 /// The ownership authority (M9-03, #226). The control point never stores an authoritative owner: it reads
 /// it here and commits a change here, atomically. <see cref="NoOwner"/> is the neutral owner.
+/// <see cref="AnchorOwnership"/> is the implementation over the GDScript <c>OwnershipService</c>.
 /// </summary>
 public interface IControlPointOwnership
 {
@@ -279,8 +280,15 @@ public sealed class ControlPoints
 			units.Add(sample.Entity.Packed);
 		}
 
-		foreach (var point in _points.Values)
+		// A snapshot: an ownership listener may add or remove points while a transfer commits. A point
+		// removed before its turn is skipped; one added during the pass is evaluated from the next tick.
+		var order = new List<Point>(_points.Values);
+		foreach (var point in order)
 		{
+			if (!_points.TryGetValue(point.Id.Value, out var current) || !ReferenceEquals(current, point))
+			{
+				continue;
+			}
 			Reconcile(point);
 			if (point.Disabled)
 			{
@@ -368,7 +376,8 @@ public sealed class ControlPoints
 		{
 			point.RejectPending = false;
 		}
-		Transition(point, contested ? ControlPointState.Contested : Resting(point), tick);
+		// A listener of the transfer may have locked or disabled the point; keep that state.
+		Transition(point, point.Disabled ? ControlPointState.Disabled : point.Locked ? ControlPointState.Locked : contested ? ControlPointState.Contested : Resting(point), tick);
 	}
 
 	private void Advance(Point point, long tick, int team, int units)
