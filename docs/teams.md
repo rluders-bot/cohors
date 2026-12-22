@@ -78,5 +78,41 @@ runtime.Tick(tick);                                           // the runtime res
 context.TryEvaluateEntity(unitAttributes, unit, team, buildSpeed, out var value);   // entity value x 1.25
 ```
 
-Exercised by `godot/tests/csharp/TeamContextTest.cs`. There is no demo scene and no GDScript surface yet: both
-are follow-ups (the issue excludes player UI).
+Exercised by `godot/tests/csharp/TeamContextTest.cs`. `AbilityStrategicExecutor.TryGetSlot(team, capability, ...)`
+returns the runtime owner and slot of a team's capability (false before its first activation and after a
+release), so a host can read the cooldown or charges from the runtime.
+
+## GDScript
+
+`TeamContextBridge` (`addons/cohors/dotnet/Teams/TeamContextBridge.cs`) is the GDScript handle. It owns no
+second registry or runtime: `configure(attribute_bridge, ability_runtime_bridge)` builds the context over the
+registry the `AttributeBridge` holds and, when the ability bridge is not null, an `AbilityStrategicExecutor` over
+that bridge's runtime, so the handler, cost, cooldown and results are the ability bridge's.
+
+- Teams cross as `int`, entities as the packed 64-bit `EntityId`. Queries take packed arrays and return one float
+  per item. `evaluate_teams` is NaN where `TryEvaluate` refuses (a negative or eliminated team, an unknown
+  attribute); it keeps reading the context's own registry after the attribute bridge is reconfigured.
+  `evaluate_entities` (the adapter) is NaN for an unknown entity or attribute, for mismatched lengths, and after
+  the attribute bridge was reconfigured (its registry is no longer the context's); an eliminated or negative team
+  gives the entity's own value.
+- Calling `configure` again releases the previous context's slots and staged requests in the ability runtime, so
+  their cooldowns reset; a failed `configure` changes nothing.
+- `stage_grant(team, key, modifiers, capabilities)`: modifiers are Dictionaries (`attribute`, `op` 0 add / 1
+  multiply / 2 override, `value`, optional `priority`, `expires_at_tick`). A key outside `uint` returns false and
+  stages nothing; every other refusal is a `commit` result.
+- `stage_activate(team, capability, target_kind, target_entity, x, y)`: the target is held by the bridge for the
+  next `commit` and passed through the activation payload handle. The synthetic owner has no position or team
+  in the runtime's target table, so strategic abilities use target kind none, a ground point with range 0, or an
+  entity with rule any and range 0. A handler sees `get_team_owner(team)` as its `owner`.
+- `commit(tick)` returns `{tick, kind, team, error, detail}` per staged change (`error` is "" or the `TeamError`
+  name); call it before the ability bridge's `Tick(tick)` and read activation outcomes from `DrainResults()`.
+- `get_cooldown_remaining(team, capability)` is -1 until the team's first activation of it.
+
+Covered by `godot/tests/gdscript/test_team_context_bridge.gd`.
+
+## Demo
+
+`demo/teams/` (launcher entry "Team modifiers", 2D and 3D) gives two teams a doctrine each, with no commander
+entity: red build speed x1.5 plus a ground-point barrage, blue +0.25 plus a recon sweep, both activated through
+`AbilityRuntimeBridge`. Revoking the red doctrine and eliminating blue remove every effect at the next tick.
+`godot/tests/gdscript/test_team_modifiers_demo.gd` drives it in both dimensions. The doctrines are the demo's own.

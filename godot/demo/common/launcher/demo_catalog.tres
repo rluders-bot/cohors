@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="DemoCatalog" load_steps=18 format=3]
+[gd_resource type="Resource" script_class="DemoCatalog" load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://demo/common/launcher/demo_catalog.gd" id="1_catalog"]
 [ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="2_entry"]
@@ -122,6 +122,13 @@ description = "A sample objective mode: two squads capture, contest and neutrali
 scene_2d = "res://demo/control_points/control_points_2d.tscn"
 scene_3d = "res://demo/control_points/control_points_3d.tscn"
 
+[sub_resource type="Resource" id="Resource_teams"]
+script = ExtResource("2_entry")
+title = "Team modifiers"
+description = "Two teams with a doctrine each, granted as data on the TeamId: a passive build-speed modifier and a strategic capability activated through the ability runtime (M10-04). Left click: red barrage; right click: blue recon; R: revoke/re-grant red; E: eliminate blue."
+scene_2d = "res://demo/teams/team_modifiers_2d.tscn"
+scene_3d = "res://demo/teams/team_modifiers_3d.tscn"
+
 [resource]
 script = ExtResource("1_catalog")
-entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_domains"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_squads"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting"), SubResource("Resource_control_points")])
+entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_domains"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_squads"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting"), SubResource("Resource_control_points"), SubResource("Resource_teams")])

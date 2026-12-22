@@ -513,9 +513,11 @@ public class TeamContextTest
 		var budget = new Budget();
 		var runtime = new AbilityRuntime(new NoTargets(), costs: budget);
 		AssertThat(runtime.Register(new AbilitySpec { Id = "airstrike", TargetKind = AbilityTargetKind.None, CooldownTicks = 3, Cost = 30 }, strike)).IsTrue();
-		var ctx = new TeamContext(Registry(), new AbilityStrategicExecutor(runtime));
+		var executor = new AbilityStrategicExecutor(runtime);
+		var ctx = new TeamContext(Registry(), executor);
 		ctx.StageGrant(T1, 1, new TeamGrant(null, new[] { "airstrike" }));
 		ctx.Commit(1);
+		AssertThat(executor.TryGetSlot(T1, "airstrike", out _, out _)).IsFalse(); // no slot before the first activation
 
 		void Tick(long tick)
 		{
@@ -533,6 +535,9 @@ public class TeamContextTest
 		AssertThat(strike.Runs.Count).IsEqual(1);
 		AssertThat(strike.Runs[0].Owner).IsEqual(AbilityStrategicExecutor.DefaultOwner(T1));
 		AssertThat(budget.Balance).IsEqual(20); // cost committed by the runtime
+		AssertThat(executor.TryGetSlot(T1, "airstrike", out var slotOwner, out var slot)).IsTrue();
+		AssertThat(slotOwner).IsEqual(AbilityStrategicExecutor.DefaultOwner(T1));
+		AssertThat(runtime.CooldownRemaining(slotOwner, slot)).IsEqual(3);
 
 		ctx.StageActivate(T1, "airstrike");
 		Tick(3);
@@ -563,6 +568,7 @@ public class TeamContextTest
 		AssertThat(ctx.Commit(7)[1].Error).IsEqual(TeamError.ExecutorRefused);
 		ctx.StageEliminate(T1);
 		ctx.Commit(8);
+		AssertThat(executor.TryGetSlot(T1, "airstrike", out _, out _)).IsFalse();
 		// The runtime no longer holds T1's slots: a fresh grant under its owner gets slot 0 (a leak would refuse the duplicate).
 		var probe = AbilityStrategicExecutor.DefaultOwner(T1);
 		AssertThat(runtime.Grant(probe, "airstrike")).IsEqual(0);

@@ -40,6 +40,7 @@ cohors/
 │   │   ├── common/               # shared units, scripts, materials, textures, launcher code (M0-11)
 │   │   ├── movement/             # movement_2d.tscn, movement_3d.tscn: units on grid paths (M3-02)
 │   │   ├── domains/              # movement_domains_2d/3d.tscn: ground, water, air units, shore and landing pad (M11-01)
+│   │   ├── teams/                # team_modifiers_2d/3d.tscn: two teams, doctrines, strategic abilities (M10-04)
 │   │   └── sandbox/              # sandbox_2d.tscn (M0-09), sandbox_3d.tscn (prototype scene, M0-11)
 │   ├── addons/gdUnit4/           # GDScript test runner 6.2.3 (M0-04) — test dependency, not shipped
 │   ├── tests/{gdscript,csharp}/  # GdUnit4 and GdUnit4Net smoke suites (M0-04); see docs/testing.md
