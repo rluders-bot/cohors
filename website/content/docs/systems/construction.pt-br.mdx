@@ -1,0 +1,44 @@
+---
+title: Posicionamento de edifícios e construção
+description: Valide uma área ocupada, reserve-a de forma atômica, construa o canteiro com trabalho inteiro e crie o edifício você mesmo.
+---
+
+<Status state="done" milestone="M8-04" />
+
+`RTSFramework.Construction` trata o posicionamento como uma transação no mundo. Uma **prévia** só lê; uma
+**confirmação** valida de novo contra o mundo atual e reserva a área ocupada de forma atômica; o posicionamento aceito
+vira um **canteiro de obras** que construtores ou o tick da simulação avançam com trabalho inteiro. O Cohors nunca cria
+o edifício: na conclusão ele entrega ao seu jogo o token da reserva, e o seu jogo instancia a cena.
+
+## Seu mundo, seu adaptador
+
+O Cohors não assume uma grade. Você implementa o adaptador de posicionamento sobre o que o seu jogo usa (células,
+hexágonos, um índice contínuo): uma consulta só de leitura, uma reserva tudo ou nada, uma liberação e uma revisão. Regras
+do jogo como terreno, inclinação, território e proximidade são restrições; uma rejeição lista todos os motivos
+(`OutOfBounds`, `Occupied`, `Constraint` com o nome da regra, `StaleRevision`, `DuplicateRequest`, ...). As áreas
+ocupadas ficam no plano do chão: 2D usa XY, 3D usa XZ.
+
+## Canteiros
+
+`Reserved → UnderConstruction → Completed`, ou `Cancelled` / `Failed`, que liberam a reserva exatamente uma vez.
+Construtores contribuem trabalho inteiro por tick; repetições, ticks antigos e trabalho não positivo são rejeitados e o
+excesso é limitado ao que falta. Quem constrói e em que ritmo é política sua. Os eventos são só de transição: colocado,
+iniciado, concluído, cancelado, falhou. De dois pedidos sobrepostos no mesmo lote, o de menor id vence em toda execução.
+
+## Pelo GDScript
+
+- Crie um recurso `BuildingDefinition` por edifício: `DefinitionKey`, `Size` ou `Outline`, `RequiredWork`,
+  `PassiveWorkPerTick`.
+- Crie um `ConstructionBridge`, passe o seu objeto adaptador para `configure(world)` (métodos `get_revision`, `query`,
+  `try_reserve`, `release`, `is_reserved`) e adicione regras com `add_constraint(name, method)`. As regras precisam ser
+  métodos vinculados: lambdas do GDScript não sobrevivem guardadas no lado C#.
+- Chame `preview`, `commit` ou `commit_batch` com um Dictionary de pedido (`definition`, `request_id`, `position`,
+  `rotation` e, opcionais, `owner`, `expected_revision`, `payload`). Em 3D passe `Vector2(x, z)` e `-rotation.y`.
+- Envie o trabalho dos construtores uma vez por tick com `contribute_batch(sites, builders, amounts, tick)`, chame
+  `step()` para o trabalho passivo e `cancel` ou `fail` para encerrar um canteiro.
+- Escute `site_completed(site)`: crie o seu edifício, associe-o a `site.reservation` e libere esse token pelo seu
+  adaptador quando o edifício for destruído.
+
+As cenas de `demo/construction/` mostram o fluxo completo em 2D e 3D. Veja `docs/construction.md` no repositório para o
+contrato e `docs/performance/construction/report.md` para o custo medido. Interface de posicionamento, malhas fantasma,
+cursores e IA de construtores não fazem parte do Cohors.

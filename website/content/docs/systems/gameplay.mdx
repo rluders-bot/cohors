@@ -80,7 +80,8 @@ flowchart LR
 - An accepted placement becomes a **construction site**: builders add integer work (`Contribute`) or the
   simulation tick adds passive work (`Step`). Cancel or fail releases the reservation once.
 - Completion fires once and hands your game the reservation token; **your game spawns the building**.
-  See `docs/construction.md` in the repository for the contract.
+  GDScript uses `BuildingDefinition` and `ConstructionBridge`; see
+  [Building placement and construction](./construction).
 
 ## Requirements
 
