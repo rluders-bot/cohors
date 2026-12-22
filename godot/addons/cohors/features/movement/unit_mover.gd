@@ -51,6 +51,10 @@ const _ARRIVE := 2
 ## The C-03 adapter of the host (SpatialAdapter2D or SpatialAdapter3D).
 var spatial: RefCounted
 var profile: MovementProfile
+## Optional. Its `domain` (M11-01) selects the movement domain whose backend answers this unit's path
+## queries and walkability clamp; the MovementSystem also refuses a query the profile does not suit
+## (DomainNavigation.validate_query, e.g. another dimension) with `no_navigation`. Null: the ground domain.
+var navigation_profile: NavigationProfile
 var state := State.IDLE
 ## The requested goal in the adapter's dimension (Vector2 in 2D, Vector3 in 3D).
 var target: Variant
@@ -77,14 +81,20 @@ var _passive := false
 var _events: Array = []
 
 
-func _init(adapter: RefCounted, movement_profile: MovementProfile = null) -> void:
+func _init(adapter: RefCounted, movement_profile: MovementProfile = null, nav_profile: NavigationProfile = null) -> void:
 	spatial = adapter
 	profile = movement_profile if movement_profile != null else MovementProfile.shared_default()
+	navigation_profile = nav_profile
 	facing = adapter.get_forward()
 
 
 func get_dimension() -> int:
 	return spatial.get_dimension()
+
+
+## The movement domain (M11-01) the unit moves in: its navigation profile's, or ground without one.
+func get_domain() -> StringName:
+	return navigation_profile.domain if navigation_profile != null else MovementDomain.GROUND
 
 
 ## Queues a move to `goal` (Vector2 in 2D, Vector3 in 3D); replaces the current order.

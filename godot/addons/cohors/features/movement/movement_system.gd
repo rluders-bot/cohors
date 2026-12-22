@@ -2,14 +2,16 @@ class_name MovementSystem
 extends Node
 ## The single movement owner of a world (C-09, M3-02). Units (UnitEntity, UnitEntity2D) register their
 ## UnitMover here, and once per physics tick the system:
-##   1. answers pending orders with one find_paths batch on the navigation backend (C-07), at most
-##      the backend profile's query_budget per tick (the rest wait);
-##   2. groups the movers by MovementProfile and, per group, advances the path cursors, builds the
-##      neighbour lists, and makes one compute_desired_velocities_2d and one integrate_2d call on a
-##      MovementBackend bound to that profile (C# stages, M3-01);
-##   3. keeps every step on walkable ground with one clamp_moves call on the navigation backend
-##      (C-07): whatever moved a unit (path, separation, a stuck side-step, a passive push), a step into
-##      blocked ground slides along it or stops. Physics colliders are not consulted;
+##   1. answers pending orders through DomainNavigation (M11-01): each unit queries the backend of its
+##      movement domain (UnitMover.get_domain(), ground by default), one find_paths batch per domain,
+##      at most that backend profile's query_budget per tick (the rest wait);
+##   2. groups the movers by MovementProfile and movement domain and, per group, advances the path
+##      cursors, builds the neighbour lists, and makes one compute_desired_velocities_2d and one
+##      integrate_2d call on a MovementBackend bound to that profile (C# stages, M3-01). Units of
+##      different domains never separate from each other (an aircraft over a tank);
+##   3. keeps every step on walkable ground with one clamp_moves call per group on the backend of the
+##      group's domain (C-07): whatever moved a unit (path, separation, a stuck side-step, a passive
+##      push), a step into blocked ground slides along it or stops. Physics colliders are not consulted;
 ##   4. applies the results through each unit's spatial adapter (C-03) and emits the unit signals
 ##      after the whole batch is applied.
 ## Every unit works on its simulation plane, so 2D and 3D units share all of this code. Units find the
@@ -31,7 +33,9 @@ const DEFAULT_QUERY_BUDGET := 64
 ## and the per-unit apply (adapter writes, signals).
 const STEP_PHASES: Array[String] = ["paths", "gather", "neighbors", "steering", "integrate", "clamp", "apply"]
 
-## The navigation backend (C-07) that answers path queries.
+## The navigation backend (C-07) of the ground domain. Used when `domain_navigation` is not set: the
+## system then routes every query through a ground-only DomainNavigation over this backend, which
+## answers exactly what the backend answers on its own.
 @export var navigation_backend: Node
 ## When set, the system prepares `navigation_backend` with this profile at ready, on the world's
 ## navigation map (2D or 3D by the profile's dimension). Leave it empty for a backend prepared elsewhere.
@@ -42,6 +46,15 @@ const STEP_PHASES: Array[String] = ["paths", "gather", "neighbors", "steering", 
 ## Step in _physics_process. Turn it off to drive step() yourself (tests, a fixed-tick world).
 @export var auto_step := true
 
+## Domain-aware navigation (M11-01): one backend per MovementDomain, connectors between them. When set,
+## it answers every path query and walkability clamp and `navigation_backend` is not read; bind the
+## ground backend in it too if ground units move in this world.
+var domain_navigation: DomainNavigation
+
+## The ground-only DomainNavigation built over `navigation_backend` when `domain_navigation` is not set,
+## and the backend it was built over.
+var _ground_navigation: DomainNavigation
+var _ground_backend: Node
 var _movers: Array[UnitMover] = []
 ## MovementProfile -> MovementBackend node bound to it.
 var _backends: Dictionary = {}
@@ -107,20 +120,27 @@ func step(delta: float) -> void:
 	_movers = live
 	_answer_path_queries()
 	_timings.paths = Time.get_ticks_usec() - started
+	# MovementProfile -> domain -> movers, each in first-registration order.
 	var groups: Dictionary = {}
 	for mover in _movers:
 		if not groups.has(mover.profile):
+			groups[mover.profile] = {}
+		var domain := mover.get_domain()
+		if not groups[mover.profile].has(domain):
 			var group: Array[UnitMover] = []
-			groups[mover.profile] = group
-		groups[mover.profile].append(mover)
+			groups[mover.profile][domain] = group
+		groups[mover.profile][domain].append(mover)
+	var navigation := get_navigation()
 	for profile: MovementProfile in groups:
 		var backend := _backend_for(profile)
-		if backend == null:
-			for mover: UnitMover in groups[profile]:
-				if mover.is_moving():
-					mover.fail(UnitMover.REASON_INVALID_PROFILE)
-			continue
-		_step_group(backend, profile, groups[profile], delta)
+		for domain: StringName in groups[profile]:
+			if backend == null:
+				for mover: UnitMover in groups[profile][domain]:
+					if mover.is_moving():
+						mover.fail(UnitMover.REASON_INVALID_PROFILE)
+				continue
+			var walkability: Object = navigation.get_backend(domain) if navigation != null else null
+			_step_group(backend, profile, groups[profile][domain], walkability, delta)
 	# Signals last, so a listener that frees a unit or issues an order sees a consistent world.
 	started = Time.get_ticks_usec()
 	for mover in _movers.duplicate():
@@ -136,33 +156,74 @@ func _answer_path_queries() -> void:
 			pending.append(mover)
 	if pending.is_empty():
 		return
-	if navigation_backend == null or not is_instance_valid(navigation_backend):
+	var navigation := get_navigation()
+	if navigation == null:
 		for mover in pending:
 			mover.fail(UnitMover.REASON_NO_NAVIGATION)
 		return
-	var budget := DEFAULT_QUERY_BUDGET
-	var nav_profile: Resource = navigation_backend.get("Profile")
-	if nav_profile != null and nav_profile.get("query_budget") != null:
-		budget = maxi(1, nav_profile.query_budget)
-	var dimension: int = navigation_backend.get_dimension()
+	# Pending movers per domain, in registration order; domains in sorted id order (deterministic).
+	var by_domain: Dictionary = {}
+	for mover in pending:
+		var domain := mover.get_domain()
+		if not by_domain.has(domain):
+			var group: Array[UnitMover] = []
+			by_domain[domain] = group
+		by_domain[domain].append(mover)
+	var domains: Array = by_domain.keys()
+	domains.sort_custom(MovementDomainRegistry.sort_ids)
 	var batch: Array[UnitMover] = []
 	var queries := []
-	for mover in pending:
-		if mover.get_dimension() != dimension:
-			mover.fail(UnitMover.REASON_NO_NAVIGATION)
+	for domain: StringName in domains:
+		if navigation.validate_domain(domain) != DomainNavigation.Reason.OK:
+			for mover: UnitMover in by_domain[domain]:
+				mover.fail(UnitMover.REASON_NO_NAVIGATION)
 			continue
-		if batch.size() >= budget:
-			break
-		batch.append(mover)
-		queries.append([mover.get_query_origin(), mover.target])
+		var backend: Object = navigation.get_backend(domain)
+		var budget := DEFAULT_QUERY_BUDGET
+		var nav_profile: Variant = backend.get("Profile")
+		if nav_profile is Resource and nav_profile.get("query_budget") != null:
+			budget = maxi(1, nav_profile.query_budget)
+		var dimension: int = backend.get_dimension()
+		var taken := 0
+		for mover: UnitMover in by_domain[domain]:
+			var origin: Variant = mover.get_query_origin()
+			if mover.get_dimension() != dimension or (mover.navigation_profile != null
+					and navigation.validate_query(mover.navigation_profile, origin) != DomainNavigation.Reason.OK):
+				mover.fail(UnitMover.REASON_NO_NAVIGATION)
+				continue
+			if taken >= budget:
+				break
+			taken += 1
+			batch.append(mover)
+			queries.append([domain, origin, domain, mover.target])
 	if queries.is_empty():
 		return
-	var results: Array = navigation_backend.find_paths(queries)
+	# Same-domain routes: one backend find_paths call per domain, never a connector.
+	var routes: Array = navigation.find_routes(queries)
 	for index in batch.size():
-		batch[index].accept_path(results[index] if index < results.size() else PackedVector2Array())
+		var route: Array = routes[index] if index < routes.size() else []
+		batch[index].accept_path(route[0].path if not route.is_empty() else PackedVector2Array())
 
 
-func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMover], delta: float) -> void:
+## The DomainNavigation that answers this system's queries: `domain_navigation` when set, else a
+## ground-only one over `navigation_backend`; null when there is neither (or the backend does not
+## implement the C-07 contract).
+func get_navigation() -> DomainNavigation:
+	if domain_navigation != null:
+		return domain_navigation
+	if navigation_backend == null or not is_instance_valid(navigation_backend):
+		_ground_navigation = null
+		_ground_backend = null
+		return null
+	if _ground_backend != navigation_backend:
+		_ground_backend = navigation_backend
+		_ground_navigation = DomainNavigation.new()
+		if _ground_navigation.bind_backend(MovementDomain.GROUND, navigation_backend) != DomainNavigation.Reason.OK:
+			_ground_navigation = null
+	return _ground_navigation
+
+
+func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMover], walkability: Object, delta: float) -> void:
 	var started := Time.get_ticks_usec()
 	var count := movers.size()
 	var positions := PackedVector2Array()
@@ -206,7 +267,7 @@ func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMove
 	var new_positions: PackedVector2Array = result[0]
 	var new_velocities: PackedVector2Array = result[1]
 	started = _lap("integrate", started)
-	_clamp_to_walkable(movers, positions, new_positions, new_velocities, delta)
+	_clamp_to_walkable(walkability, movers, positions, new_positions, new_velocities, delta)
 	started = _lap("clamp", started)
 	for index in count:
 		movers[index].end_tick(new_positions[index], new_velocities[index])
@@ -220,15 +281,16 @@ func _lap(phase: String, since: int) -> int:
 	return now
 
 
-## Keeps every step on walkable ground: one clamp_moves call (C-07) for the units of the backend's
-## dimension that moved. A clamped unit takes the clamped position, and its velocity becomes the step
-## it really made (it slides along a wall or stops against it), so stuck prevention sees it held.
-## Without a backend, or when the backend returns nothing (unprepared), the steps are kept as integrated.
-func _clamp_to_walkable(movers: Array[UnitMover], before: PackedVector2Array, after: PackedVector2Array,
-		velocities: PackedVector2Array, delta: float) -> void:
-	if navigation_backend == null or not is_instance_valid(navigation_backend) or delta <= 0.0:
+## Keeps every step on walkable ground: one clamp_moves call (C-07) on `walkability`, the backend of the
+## group's domain, for the units of its dimension that moved. A clamped unit takes the clamped position,
+## and its velocity becomes the step it really made (it slides along a wall or stops against it), so
+## stuck prevention sees it held. Without a backend (an unbound domain), or when the backend returns
+## nothing (unprepared), the steps are kept as integrated.
+func _clamp_to_walkable(walkability: Object, movers: Array[UnitMover], before: PackedVector2Array,
+		after: PackedVector2Array, velocities: PackedVector2Array, delta: float) -> void:
+	if walkability == null or not is_instance_valid(walkability) or delta <= 0.0:
 		return
-	var dimension: int = navigation_backend.get_dimension()
+	var dimension: int = walkability.get_dimension()
 	var is_2d := dimension == SpatialDimension.DIM_2D
 	var indices := PackedInt32Array()
 	var froms: Variant = PackedVector2Array() if is_2d else PackedVector3Array()
@@ -246,7 +308,7 @@ func _clamp_to_walkable(movers: Array[UnitMover], before: PackedVector2Array, af
 			tos.append(Vector3(after[index].x, height, after[index].y))
 	if indices.is_empty():
 		return
-	var clamped: Variant = navigation_backend.clamp_moves(froms, tos)
+	var clamped: Variant = walkability.clamp_moves(froms, tos)
 	if clamped == null or clamped.size() != indices.size():
 		return
 	for k in indices.size():

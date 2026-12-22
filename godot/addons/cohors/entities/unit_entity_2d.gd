@@ -21,6 +21,8 @@ signal passive_movement_finished
 @export var sight_range: int = 2
 ## See UnitEntity.movement_profile. Lengths are in pixels for a pixel-scale 2D world.
 @export var movement_profile: MovementProfile
+## See UnitEntity.navigation_profile; its dimension must be 2. Leave it empty for a ground unit.
+@export var navigation_profile: NavigationProfile
 
 var spatial: SpatialAdapter2D
 var mover: UnitMover
@@ -55,7 +57,7 @@ func _ready() -> void:
 	add_to_group("entities")
 	add_to_group("units")
 	spatial = SpatialAdapter2D.new(self)
-	mover = UnitMover.new(spatial, movement_profile)
+	mover = UnitMover.new(spatial, movement_profile, navigation_profile)
 	mover.finished.connect(movement_finished.emit)
 	mover.failed.connect(movement_failed.emit)
 	mover.passive_started.connect(passive_movement_started.emit)

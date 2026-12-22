@@ -19,6 +19,10 @@ signal passive_movement_finished
 ## Speed, acceleration, arrival, separation, avoidance, stuck prevention and facing smoothing. Units
 ## that share a profile are batched together; without one the unit uses MovementProfile.shared_default().
 @export var movement_profile: MovementProfile
+## Movement domain (M11-01) and navigation constraints of this unit: its `domain` selects the backend
+## that answers its paths and keeps it on walkable space (ground, water, air, ...), and its dimension
+## must be 3. Leave it empty for a ground unit.
+@export var navigation_profile: NavigationProfile
 
 var spatial: SpatialAdapter3D
 var mover: UnitMover
@@ -33,7 +37,7 @@ func _ready() -> void:
 	add_to_group("units")
 	state_machine = get_node_or_null("StateMachine") as StateMachine
 	spatial = SpatialAdapter3D.new(self)
-	mover = UnitMover.new(spatial, movement_profile)
+	mover = UnitMover.new(spatial, movement_profile, navigation_profile)
 	mover.finished.connect(movement_finished.emit)
 	mover.failed.connect(movement_failed.emit)
 	mover.passive_started.connect(passive_movement_started.emit)
