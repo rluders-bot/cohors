@@ -1,0 +1,8 @@
+preview_batch requests=100 existing_sites=2000 accepted=78 iterations=500 p50=0.0613ms p95=0.0788ms p99=0.0938ms alloc_per_iteration=28536B
+preview_batch requests=500 existing_sites=2000 accepted=383 iterations=500 p50=0.3119ms p95=0.3496ms p99=0.8750ms alloc_per_iteration=143696B
+preview_batch requests=1000 existing_sites=2000 accepted=773 iterations=500 p50=0.6068ms p95=0.6764ms p99=1.1988ms alloc_per_iteration=286200B
+commit_batch requests=100 existing_sites=2000 accepted_first=78 iterations=200 p50=0.1058ms p95=1.2648ms p99=1.8556ms alloc_per_iteration=50812B
+commit_batch requests=500 existing_sites=2000 accepted_first=378 iterations=200 p50=0.5486ms p95=2.9163ms p99=5.4161ms alloc_per_iteration=625872B
+commit_batch requests=1000 existing_sites=2000 accepted_first=742 iterations=200 p50=1.0528ms p95=5.0381ms p99=6.5512ms alloc_per_iteration=876660B
+contribute_tick sites=1000 contributions_per_tick=1000 work_on_site1=1560 iterations=500 p50=0.1478ms p95=0.1675ms p99=0.2189ms alloc_per_iteration=40B
+passive_step sites=1000 iterations=500 p50=0.0273ms p95=0.0355ms p99=0.0509ms alloc_per_iteration=8067B
