@@ -14,22 +14,17 @@ signal entity_revealed(team: int, ids: PackedInt64Array)
 ## E-07: tracked entities (EntityIds) that left `team`'s sight this tick.
 signal entity_hidden(team: int, ids: PackedInt64Array)
 
-## Color of area the units saw and not seeing currently. Can see in Debug Texture View
-@export var fog_circle_color : Color = Color(1.0, 1.0, 1.0)
-## Color of area the units see around them. Can see in Debug Texture View
-@export var shroud_circle_color : Color = Color(0.25, 0.25, 0.25)
 @export_category("Fog Values")
 
-## The size of a single pixel in the 3D world
-@export_range(1, 10000, 1,"suffix:px/length") var texture_units_per_world_unit : int : # px/length
-		set(value):
-			_texture_units_per_world_unit = value
-		get:
-			return _texture_units_per_world_unit
-# private backing store
-var _texture_units_per_world_unit: int = 2
+## Fog texture value (0..255) of cells the observing team explored but does not see now. Visible cells
+## are 255 and unexplored cells 0; the fog overlay draws 1 - value / 255 of its color, so the default
+## (64, a quarter) covers explored ground with 75 % fog.
+@export_range(0, 255, 1) var explored_alpha : int = 64:
+	set(value):
+		explored_alpha = clampi(value, 0, 255)
+		_fog_dirty = true
 
-## AAA
+## Optional ground mesh; when set, its size is the fog size.
 @export var map_mesh_node : MeshInstance3D:
 	set(value):
 		map_mesh_node = value
@@ -39,8 +34,6 @@ var _texture_units_per_world_unit: int = 2
 ## Size of the generated fog
 @export var fog_size : Vector2i = DEFAULT_SIZE:
 	set(value):
-		var map_effective_size = value * texture_units_per_world_unit
-		find_child("CombinedViewport").size = map_effective_size
 		fog_size = value
 	get:
 		if map_mesh_node:
@@ -57,8 +50,7 @@ var _texture_units_per_world_unit: int = 2
 			_resync_observer()
 ## How many teams the backend tracks; entity teams outside 0..team_count-1 neither see nor are seen.
 @export_range(1, 64, 1) var team_count : int = 2
-## Side of one visibility cell in world units. The fog texture keeps texture_units_per_world_unit, so a
-## cell covers cell_size * texture_units_per_world_unit pixels.
+## Side of one visibility cell in world units. The fog texture has one texel per cell.
 @export_range(0.25, 16.0, 0.25, "suffix:m") var grid_cell_size : float = 1.0
 ## Opt-in 2.5D height-aware line of sight (M8-07). Off: elevation never affects visibility (the flat
 ## 2D rule, unchanged). On: ground elevation, occluder bits and occluder tops read from `environment` can
@@ -101,14 +93,15 @@ var simulation_sight_range : float = 2.0
 var containment : RefCounted
 
 @export_category("Debug Values")
-## Reveals the whole fog.
+## Reveals the whole fog: every texel of the fog texture reads visible. Vision itself is unchanged.
 @export var reveal_fog : bool = false:
 	set(value):
-		find_child("Revealer").set_visible(value)
-	get:
-		return find_child("Revealer").is_visible()
+		reveal_fog = value
+		_fog_dirty = true
+		if is_node_ready():
+			_paint_fog()
 
-# Backend state. No per-unit nodes: two layer textures and one VisionGrid for any unit count.
+# Backend state. No per-unit nodes: one fog texture and one VisionGrid for any unit count.
 var _grid : RefCounted
 var _registry : EntityRegistry
 var _tick : int = 0
@@ -125,26 +118,18 @@ var _info_radii := PackedFloat32Array()
 var _info_facings := PackedVector2Array()
 var _info_cones := PackedFloat32Array()
 var _visible_ids : Dictionary = {}  # id -> true, tracked entities visible to observing_team
-var _explored_layer : TextureRect
-var _visible_layer : TextureRect
-var _explored_image : Image
-var _visible_image : Image
-
-@onready var _revealer : ColorRect = find_child("Revealer")
-@onready var _fog_viewport : SubViewport = find_child("FogViewport")
-@onready var _fog_viewport_container : SubViewportContainer = find_child("FogViewportContainer")
-@onready var _combined_viewport : SubViewport = find_child("CombinedViewport")
-
-# No set function, to prevent setting from outside
-var combined_viewport  : SubViewport :
-	get:
-		return _combined_viewport as SubViewport
+# The fog: one L8 image (one texel per cell) and the texture it is uploaded to. The texture object never
+# changes, so the fog overlay and the minimap bind it once; it is re-uploaded only when the fog changes.
+var _fog_image : Image
+var _fog_texture := ImageTexture.new()
+var _fog_uploads : int = 0
 
 func _ready() -> void:
 	if not Engine.is_editor_hint():
-		_revealer.hide()
 		if not _setup_backend():
 			push_warning("VisionManager: the C# vision backend is not available (no .NET build); vision is off")
+	if _fog_dirty:
+		_paint_fog() # without the backend the fog stays fully fogged (or revealed)
 
 
 func _physics_process(_delta : float) -> void:
@@ -158,16 +143,16 @@ func _physics_process(_delta : float) -> void:
 
 
 func reveal() -> void:
-	_revealer.show()
+	reveal_fog = true
 
 
 func resize(map_size: Vector2) -> void:
-	var map_effective_size = map_size * texture_units_per_world_unit
-	find_child("FogViewport").size = map_effective_size
-	find_child("CombinedViewport").size = map_effective_size
+	fog_size = Vector2i(map_size)
+	_fog_dirty = true
 	if _grid != null:
-		fog_size = Vector2i(map_size)
 		_configure_grid()
+	elif is_node_ready():
+		_paint_fog()
 
 
 func get_visible_units() -> Array[Node3D]:
@@ -183,10 +168,22 @@ func get_visible_units() -> Array[Node3D]:
 	return seen
 
 
-func get_fog_texture() -> ViewportTexture:
-	var viewport = combined_viewport if combined_viewport else $CombinedViewport
-	var texture = viewport.get_texture() if viewport else null
-	return texture
+## The fog texture (L8, one texel per cell, texel (0, 0) at the world origin): 255 where the observing team
+## sees the cell now, `explored_alpha` where it explored it, 0 elsewhere. Always the same object; it is
+## re-uploaded in place only on the frames the fog changes. The fog overlay and the minimap sample it.
+func get_fog_image_texture() -> ImageTexture:
+	return _fog_texture
+
+
+## The fog image behind get_fog_image_texture() (L8, one pixel per cell). Null before the first paint.
+func get_fog_image() -> Image:
+	return _fog_image
+
+
+## How many times the fog texture was uploaded to the GPU. It grows only when the fog changes.
+func get_fog_upload_count() -> int:
+	return _fog_uploads
+
 
 func _get_configuration_warnings() -> PackedStringArray:
 	var warnings : Array[String] = []
@@ -252,17 +249,6 @@ func _apply_height_policy() -> void:
 	_fog_dirty = true
 
 
-## The explored layer of the fog as an image (one pixel per cell): shroud color where the observing
-## team has seen the cell. Null without the backend.
-func get_explored_image() -> Image:
-	return _explored_image
-
-
-## The visible layer: fog color where the observing team sees the cell now. Null without the backend.
-func get_visible_image() -> Image:
-	return _visible_image
-
-
 ## The viewers pushed on the last update (id, team, plane position, radius in world units, facing,
 ## cone_angle), for the vision overlay. Empty without the backend.
 func get_viewers() -> Array[Dictionary]:
@@ -288,32 +274,10 @@ func _setup_backend() -> bool:
 	if script == null or not script.can_instantiate():
 		return false
 	_grid = script.new()
-	_explored_layer = _make_layer(_fog_viewport)
-	_visible_layer = _make_layer(null)
-	_fog_viewport_container.add_sibling(_visible_layer)
 	if _configure_grid():
 		return true
-	# Roll back so no stale backend state is left.
-	_explored_layer.free()
-	_visible_layer.free()
-	_explored_layer = null
-	_visible_layer = null
-	_explored_image = null
-	_visible_image = null
-	_grid = null
+	_grid = null # roll back so no stale backend state is left
 	return false
-
-
-func _make_layer(parent : Node) -> TextureRect:
-	var layer := TextureRect.new()
-	layer.name = "FogLayer"
-	layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	layer.stretch_mode = TextureRect.STRETCH_SCALE
-	layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if parent:
-		parent.add_child(layer)
-	return layer
 
 
 func _grid_size() -> Vector2i:
@@ -329,14 +293,6 @@ func _configure_grid() -> bool:
 	_target_ids.clear()
 	_visible_ids.clear()
 	_own_ids.clear()
-	var pixels := Vector2(size) * grid_cell_size * texture_units_per_world_unit
-	for layer in [_explored_layer, _visible_layer]:
-		layer.position = Vector2.ZERO
-		layer.size = pixels
-	_explored_image = Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
-	_visible_image = Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
-	_explored_layer.texture = ImageTexture.create_from_image(_explored_image)
-	_visible_layer.texture = ImageTexture.create_from_image(_visible_image)
 	if not _blocked.is_empty():
 		var walls := PackedVector2Array()
 		for cell in _blocked:
@@ -547,14 +503,24 @@ func _emit_event(event_name : StringName, payload : Dictionary) -> void:
 		events.emit(GameEvent.create(event_name, EntityId.INVALID, EntityId.INVALID, null, payload))
 
 
-# Repaints the two layers from the backend state: explored cells in the shroud color (the fog viewport
-# never clears, so they persist) and currently visible cells in the fog color on top.
+# Rebuilds the fog image from the backend state in one boundary call (255 visible, explored_alpha explored,
+# 0 unexplored) and uploads it. Runs only when the fog is dirty: a vision change of the observing team,
+# new walls, a new team or grid, or reveal_fog. Same size: an in-place update(); new size: set_image().
 func _paint_fog() -> void:
 	_fog_dirty = false
 	var size := _grid_size()
-	_explored_image.set_data(size.x, size.y, false, Image.FORMAT_RGBA8,
-		_grid.get_layer_pixels(observing_team, 1, shroud_circle_color))
-	_visible_image.set_data(size.x, size.y, false, Image.FORMAT_RGBA8,
-		_grid.get_layer_pixels(observing_team, 2, fog_circle_color))
-	_explored_layer.texture.update(_explored_image)
-	_visible_layer.texture.update(_visible_image)
+	var pixels := PackedByteArray()
+	if reveal_fog:
+		pixels.resize(size.x * size.y)
+		pixels.fill(255)
+	elif _grid != null:
+		pixels = _grid.get_fog_pixels(observing_team, 255, explored_alpha)
+	else:
+		pixels.resize(size.x * size.y) # no backend: all fog
+	if _fog_image != null and _fog_image.get_size() == size:
+		_fog_image.set_data(size.x, size.y, false, Image.FORMAT_L8, pixels)
+		_fog_texture.update(_fog_image)
+	else:
+		_fog_image = Image.create_from_data(size.x, size.y, false, Image.FORMAT_L8, pixels)
+		_fog_texture.set_image(_fog_image)
+	_fog_uploads += 1

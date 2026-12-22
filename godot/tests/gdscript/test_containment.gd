@@ -202,11 +202,11 @@ func test_vision_drops_contained_viewers_and_targets() -> void:
 	# A garrisoned viewer reveals nothing.
 	bridge.enter(BUNKER, viewer.entity_id)
 	manager.step_backend()
-	assert_int(manager.get_visible_image().get_pixel(5, 5).a8).is_equal(0)
+	assert_int(manager.get_fog_image().get_pixel(5, 5).r8).is_not_equal(255) # explored, not visible
 	assert_bool(manager.get_viewers().is_empty()).is_true()
 	# Both come back after they exit.
 	bridge.exit(viewer.entity_id, Vector3(5.5, 0, 5.5))
 	bridge.exit(enemy.entity_id, Vector3(6.5, 0, 5.5))
 	manager.step_backend()
-	assert_int(manager.get_visible_image().get_pixel(5, 5).a8).is_equal(255)
+	assert_int(manager.get_fog_image().get_pixel(5, 5).r8).is_equal(255)
 	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_true()

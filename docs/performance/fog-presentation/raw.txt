@@ -1,0 +1,59 @@
+## before-1 (git unknown, 2026-12-22T23:10:43Z)
+frame_ms {"p50": 1.826, "p95": 8.937, "p99": 10.238, "max": 11.618, "samples": 3885}
+tick_ms {"p50": 1.795, "p95": 8.861, "p99": 10.115, "max": 11.518, "samples": 3885}
+vision_step {"p50": 1.79, "p95": 8.815, "p99": 10.066, "max": 11.465, "samples": 3885}
+vision_step_change {"p50": 8.815, "p95": 10.2, "p99": 10.818, "max": 11.465, "samples": 388}
+vision_step_idle {"p50": 1.779, "p95": 1.957, "p99": 2.063, "max": 2.976, "samples": 3497}
+gpu_render {"p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0, "samples": 3885}
+manifest {"map_size": 256, "viewers": 64, "sight_range": 8, "change_every_ticks": 10, "ticks": 5035, "always_updating_subviewports": 2, "note": "gpu_render reads 0 headless; run windowed on a GPU for GPU time"}
+environment {"cpu": "Intel Core Processor (Skylake, IBRS)", "cpu_threads": 6, "os": "Fedora Linux 45 (Container Image)", "gpu": "", "graphics_api": "vulkan ", "display_server": "headless"}
+
+## after-1 (git ae20dcf, 2026-12-22T23:10:56Z)
+frame_ms {"p50": 1.966, "p95": 5.687, "p99": 5.886, "max": 17.709, "samples": 4204}
+tick_ms {"p50": 1.932, "p95": 5.64, "p99": 5.823, "max": 17.58, "samples": 4204}
+vision_step {"p50": 1.928, "p95": 5.592, "p99": 5.769, "max": 17.462, "samples": 4204}
+vision_step_change {"p50": 5.589, "p95": 5.878, "p99": 8.026, "max": 17.462, "samples": 420}
+vision_step_idle {"p50": 1.922, "p95": 2.097, "p99": 3.305, "max": 14.781, "samples": 3784}
+gpu_render {"p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0, "samples": 4204}
+manifest {"map_size": 256, "viewers": 64, "sight_range": 8, "change_every_ticks": 10, "ticks": 5454, "always_updating_subviewports": 0, "note": "gpu_render reads 0 headless; run windowed on a GPU for GPU time", "fog_uploads": 547}
+environment {"cpu": "Intel Core Processor (Skylake, IBRS)", "cpu_threads": 6, "os": "Fedora Linux 45 (Container Image)", "gpu": "", "graphics_api": "vulkan ", "display_server": "headless"}
+
+## before-2 (git unknown, 2026-12-22T23:11:10Z)
+frame_ms {"p50": 1.892, "p95": 9.307, "p99": 10.645, "max": 16.095, "samples": 3715}
+tick_ms {"p50": 1.857, "p95": 9.216, "p99": 10.506, "max": 15.962, "samples": 3715}
+vision_step {"p50": 1.852, "p95": 9.165, "p99": 10.439, "max": 15.862, "samples": 3715}
+vision_step_change {"p50": 9.165, "p95": 10.913, "p99": 12.418, "max": 15.862, "samples": 371}
+vision_step_idle {"p50": 1.832, "p95": 2.084, "p99": 2.914, "max": 3.576, "samples": 3344}
+gpu_render {"p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0, "samples": 3715}
+manifest {"map_size": 256, "viewers": 64, "sight_range": 8, "change_every_ticks": 10, "ticks": 4799, "always_updating_subviewports": 2, "note": "gpu_render reads 0 headless; run windowed on a GPU for GPU time"}
+environment {"cpu": "Intel Core Processor (Skylake, IBRS)", "cpu_threads": 6, "os": "Fedora Linux 45 (Container Image)", "gpu": "", "graphics_api": "vulkan ", "display_server": "headless"}
+
+## after-2 (git ae20dcf, 2026-12-22T23:11:24Z)
+frame_ms {"p50": 1.903, "p95": 5.502, "p99": 5.914, "max": 14.965, "samples": 4399}
+tick_ms {"p50": 1.867, "p95": 5.452, "p99": 5.859, "max": 14.858, "samples": 4399}
+vision_step {"p50": 1.862, "p95": 5.398, "p99": 5.806, "max": 14.848, "samples": 4399}
+vision_step_change {"p50": 5.384, "p95": 5.88, "p99": 6.595, "max": 8.771, "samples": 440}
+vision_step_idle {"p50": 1.846, "p95": 2.055, "p99": 2.422, "max": 14.848, "samples": 3959}
+gpu_render {"p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0, "samples": 4399}
+manifest {"map_size": 256, "viewers": 64, "sight_range": 8, "change_every_ticks": 10, "ticks": 5694, "always_updating_subviewports": 0, "note": "gpu_render reads 0 headless; run windowed on a GPU for GPU time", "fog_uploads": 571}
+environment {"cpu": "Intel Core Processor (Skylake, IBRS)", "cpu_threads": 6, "os": "Fedora Linux 45 (Container Image)", "gpu": "", "graphics_api": "vulkan ", "display_server": "headless"}
+
+## before-3 (git unknown, 2026-12-22T23:11:37Z)
+frame_ms {"p50": 1.834, "p95": 8.731, "p99": 9.906, "max": 12.201, "samples": 3841}
+tick_ms {"p50": 1.798, "p95": 8.635, "p99": 9.797, "max": 12.049, "samples": 3841}
+vision_step {"p50": 1.793, "p95": 8.588, "p99": 9.746, "max": 11.995, "samples": 3841}
+vision_step_change {"p50": 8.588, "p95": 10.894, "p99": 11.062, "max": 11.995, "samples": 384}
+vision_step_idle {"p50": 1.767, "p95": 2.044, "p99": 2.148, "max": 2.712, "samples": 3457}
+gpu_render {"p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0, "samples": 3841}
+manifest {"map_size": 256, "viewers": 64, "sight_range": 8, "change_every_ticks": 10, "ticks": 4871, "always_updating_subviewports": 2, "note": "gpu_render reads 0 headless; run windowed on a GPU for GPU time"}
+environment {"cpu": "Intel Core Processor (Skylake, IBRS)", "cpu_threads": 6, "os": "Fedora Linux 45 (Container Image)", "gpu": "", "graphics_api": "vulkan ", "display_server": "headless"}
+
+## after-3 (git ae20dcf, 2026-12-22T23:11:51Z)
+frame_ms {"p50": 1.915, "p95": 5.59, "p99": 5.72, "max": 14.641, "samples": 4347}
+tick_ms {"p50": 1.88, "p95": 5.543, "p99": 5.669, "max": 14.515, "samples": 4347}
+vision_step {"p50": 1.875, "p95": 5.497, "p99": 5.613, "max": 14.499, "samples": 4347}
+vision_step_change {"p50": 5.496, "p95": 5.643, "p99": 5.789, "max": 6.631, "samples": 434}
+vision_step_idle {"p50": 1.871, "p95": 1.979, "p99": 2.115, "max": 14.499, "samples": 3913}
+gpu_render {"p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0, "samples": 4347}
+manifest {"map_size": 256, "viewers": 64, "sight_range": 8, "change_every_ticks": 10, "ticks": 5627, "always_updating_subviewports": 0, "note": "gpu_render reads 0 headless; run windowed on a GPU for GPU time", "fog_uploads": 564}
+environment {"cpu": "Intel Core Processor (Skylake, IBRS)", "cpu_threads": 6, "os": "Fedora Linux 45 (Container Image)", "gpu": "", "graphics_api": "vulkan ", "display_server": "headless"}

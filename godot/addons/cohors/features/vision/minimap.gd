@@ -2,8 +2,8 @@
 extends TextureRect
 ## Minimap: the fog of the main view plus one marker per entity the observing team can see (C-15).
 ##
-## Presentation only. It owns no visibility state: fog comes from the VisionManager's texture (the
-## same one the main view uses), and markers come from the EntityRegistry (C-01) filtered by
+## Presentation only. It owns no visibility state: fog comes from the VisionManager's fog ImageTexture
+## (the same one the main view uses), and markers come from the EntityRegistry (C-01) filtered by
 ## VisionManager.is_entity_visible, so a live enemy outside vision is never drawn. Selection rings come
 ## from the SelectionManager (E-02 state). Markers are drawn in this control's own canvas pass; no node
 ## is created per unit.
@@ -67,11 +67,8 @@ func _ready() -> void:
 		push_error("Minimap missing VisionManager – minimap will be disabled. Minimap Node Name: " + self.name)
 		set_physics_process(false)
 		return
-	var texture := vision_manager.get_fog_texture()
-	if texture != null:
-		fog_texture = texture
-	else:
-		push_error("Failed to retrieve fog of war texture. Minimap Node Name: " + self.name)
+	# The manager's fog ImageTexture: the same object for its lifetime, re-uploaded only on vision changes.
+	fog_texture = vision_manager.get_fog_image_texture()
 
 
 func _physics_process(_delta : float) -> void:

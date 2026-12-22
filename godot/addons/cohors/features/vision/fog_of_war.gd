@@ -15,16 +15,6 @@ var _vision_manager : VisionManager
 
 @export_category("Fog Values")
 
-## The size of a single pixel in the 3D world
-var _texture_units_per_world_unit: int = 2
-@export_range(1, 10000, 1,"suffix:px/length") var texture_units_per_world_unit : int = 2 : # px/length
-	set(value):
-		if material_override:
-			material_override.set_shader_parameter("texture_units_per_world_unit", value)
-		_texture_units_per_world_unit = value
-	get:
-		return _texture_units_per_world_unit
-
 ## Color of the generated fog
 @export var fog_color : Color :
 	set(value):
@@ -67,8 +57,9 @@ var _texture_units_per_world_unit: int = 2
 		return 0.2
 
 # Private backing field to store the texture
-var _fog_texture : ViewportTexture
-var fog_texture : ViewportTexture:
+var _fog_texture : Texture2D
+## The fog texture the shader samples: VisionManager.get_fog_image_texture(), one texel per vision cell.
+var fog_texture : Texture2D:
 	set(value):
 		_fog_texture = value # Store in backing field
 		if material_override: # Check if material exists
@@ -79,16 +70,14 @@ var fog_texture : ViewportTexture:
 
 func _ready() -> void:
 	if vision_manager:
-		await vision_manager.ready
-		var fog_texture_result = vision_manager.get_fog_texture()
-		if fog_texture_result:
-			fog_texture = fog_texture_result
+		_apply_fog_texture_from_vision_manager()
 	else:
 		push_warning("FogOfWarManager: 'vision_manager' is not assigned – fog texture cannot be applied.")
 
+# The texture object never changes (the manager re-uploads it in place), so it is bound once.
 func _apply_fog_texture_from_vision_manager() -> void:
 	if _vision_manager == null:
 		return
-	var fog_texture_result = _vision_manager.get_fog_texture()
-	if fog_texture_result:
-		fog_texture = fog_texture_result
+	fog_texture = _vision_manager.get_fog_image_texture()
+	if material_override:
+		material_override.set_shader_parameter("world_units_per_texel", _vision_manager.grid_cell_size)

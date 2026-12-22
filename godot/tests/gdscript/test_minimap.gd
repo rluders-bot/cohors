@@ -132,7 +132,7 @@ func test_2d_entities_get_markers_too() -> void:
 
 func test_fog_texture_is_the_main_views() -> void:
 	_update()
-	assert_object(minimap.fog_texture).is_same(manager.get_fog_texture())
+	assert_object(minimap.fog_texture).is_same(manager.get_fog_image_texture())
 
 
 func test_no_node_per_unit_and_resolution_is_configurable() -> void:
