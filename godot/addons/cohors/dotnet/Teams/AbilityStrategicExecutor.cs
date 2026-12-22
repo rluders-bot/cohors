@@ -91,6 +91,23 @@ public sealed class AbilityStrategicExecutor : IStrategicExecutor
 		return found;
 	}
 
+	/// <summary>
+	/// Releases every team this executor holds runtime state for (as <see cref="TeamReleased"/> does for one), for a
+	/// host that replaces the executor while the runtime lives on.
+	/// </summary>
+	public void ReleaseAll()
+	{
+		var teams = new SortedSet<int>(_pending.Keys);
+		foreach (var key in _slots.Keys)
+		{
+			teams.Add(key.Team);
+		}
+		foreach (var team in teams)
+		{
+			TeamReleased(new TeamId(team));
+		}
+	}
+
 	public void TeamReleased(TeamId team)
 	{
 		// A request from the released lifetime must not resolve against a slot granted after the release.

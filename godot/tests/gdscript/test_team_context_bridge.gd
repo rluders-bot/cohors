@@ -147,3 +147,28 @@ func test_without_an_ability_runtime_activation_reports_no_executor() -> void:
 	teams.stage_activate(RED, STRIKE, 0, 0, 0.0, 0.0)
 	assert_array(_errors(teams.commit(1))).contains_exactly(["", "NoExecutor"])
 	assert_int(teams.get_cooldown_remaining(RED, STRIKE)).is_equal(-1)
+
+
+func test_reconfiguring_releases_the_previous_runtime_slots_and_staged_requests() -> void:
+	var teams := _make()
+	teams.stage_grant(RED, 10, [] as Array[Dictionary], PackedStringArray([STRIKE]))
+	teams.stage_activate(RED, STRIKE, 3, 0, 1.0, 1.0)
+	teams.commit(1)
+	abilities.Tick(1)
+	abilities.DrainResults()
+	# A request staged in the runtime, then a reconfigure before the runtime's tick.
+	teams.stage_activate(RED, STRIKE, 3, 0, 2.0, 2.0)
+	assert_array(_errors(teams.commit(2))).contains_exactly([""])
+	assert_str(teams.configure(attributes, abilities)).is_empty()
+	abilities.Tick(2)
+	assert_int(runs.size()).is_equal(1)
+	# The fresh context starts clean: the old slot (and its cooldown) is gone, so a new grant activates.
+	teams.stage_grant(RED, 10, [] as Array[Dictionary], PackedStringArray([STRIKE]))
+	teams.stage_activate(RED, STRIKE, 3, 0, 3.0, 3.0)
+	assert_array(_errors(teams.commit(3))).contains_exactly(["", ""])
+	abilities.Tick(3)
+	assert_int(runs.size()).is_equal(2)
+	assert_float(runs[1]["x"]).is_equal(3.0)
+	# A failed reconfigure changes nothing: the slot and its cooldown stay.
+	assert_str(teams.configure(AttributeBridge.new(), abilities)).is_equal("NotConfigured")
+	assert_int(teams.get_cooldown_remaining(RED, STRIKE)).is_equal(5)

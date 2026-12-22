@@ -36,7 +36,8 @@ public partial class TeamContextBridge : RefCounted
 	/// <summary>
 	/// Builds a fresh context over the registry <paramref name="attributes"/> holds now (configure it first) and, when
 	/// <paramref name="abilities"/> is not null, activates capabilities through its runtime. Returns "" or
-	/// "NotConfigured". Reconfiguring drops every grant; reconfiguring the attribute bridge afterwards makes
+	/// "NotConfigured" (and then changes nothing). Reconfiguring drops every grant and releases the previous context's
+	/// runtime slots and staged requests (so their cooldowns reset); reconfiguring the attribute bridge afterwards makes
 	/// <see cref="evaluate_entities"/> return NaN until this bridge is configured again.
 	/// </summary>
 	public string configure(AttributeBridge attributes, AbilityRuntimeBridge? abilities)
@@ -46,6 +47,8 @@ public partial class TeamContextBridge : RefCounted
 		{
 			return NotConfigured;
 		}
+		// The runtime outlives this context: drop the old context's slots and staged requests in it.
+		_executor?.ReleaseAll();
 		_attributes = attributes;
 		_registry = set.Registry;
 		_executor = abilities == null ? null : new AbilityStrategicExecutor(abilities.Runtime, TargetOf);
