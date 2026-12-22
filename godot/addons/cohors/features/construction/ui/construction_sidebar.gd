@@ -67,6 +67,7 @@ var _last_result: Dictionary = {}
 var _placed_site: Dictionary = {}
 var _pending_site := 0
 var _rows: Dictionary = {} # BuildingDefinition -> {button, bar}
+var _dirty := false # a ProductionModel signal changed what the rows show since the last _refresh()
 var _list: VBoxContainer
 
 
@@ -165,12 +166,14 @@ func cancel_building(definition: BuildingDefinition) -> bool:
 
 
 ## Advances the queue by `seconds`; holds while a building is ready (C&C: place it before the next one). Returns
-## how many buildings became ready.
+## how many buildings became ready. The rows are redrawn only when the model reported a change (an idle queue
+## advances every physics frame and must not rewrite every label).
 func advance(seconds: float) -> int:
 	if not is_configured() or not _ready_items.is_empty():
 		return 0
 	var done: int = _model.advance(seconds)
-	_refresh()
+	if _dirty:
+		_refresh()
 	return done
 
 
@@ -329,14 +332,17 @@ func _preview() -> Dictionary:
 
 
 func _on_queued(handle: int, _index: int) -> void:
+	_dirty = true
 	build_queued.emit(_queued.get(handle))
 
 
 func _on_started(handle: int) -> void:
+	_dirty = true
 	build_started.emit(_queued.get(handle))
 
 
 func _on_progress(handle: int, progress: float) -> void:
+	_dirty = true
 	build_progress.emit(_queued.get(handle), progress)
 
 
@@ -344,6 +350,7 @@ func _on_completed(handle: int) -> void:
 	var definition: BuildingDefinition = _queued.get(handle)
 	_queued.erase(handle)
 	_ready_items.append(definition)
+	_dirty = true
 	build_ready.emit(definition)
 
 
@@ -387,7 +394,10 @@ func _on_button_input(event: InputEvent, definition: BuildingDefinition) -> void
 		accept_event()
 
 
+## Redraws every row from get_status(). Called on the state changes only: ProductionModel signals (through
+## advance()), queue and cancel, placement start and end.
 func _refresh() -> void:
+	_dirty = false
 	for definition: BuildingDefinition in _rows:
 		var row: Dictionary = _rows[definition]
 		var status := get_status(definition)
