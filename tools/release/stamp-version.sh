@@ -17,11 +17,13 @@ core="${version%%-*}"
 short="${commit:0:7}"
 
 # check-version.sh at the end proves every file now carries the version plugin.cfg carries.
-stamp() { sed -i "$2" "$root/$1"; } # <file> <sed expression>
+# Portable to the BSD sed of the macOS runner: no `sed -i`, no GNU-only regex such as `\|`.
+stamp() { sed "$2" "$root/$1" > "$root/$1.stamp" && mv "$root/$1.stamp" "$root/$1"; } # <file> <sed expression>
 stamp godot/addons/cohors/plugin.cfg "s/^version=\"[^\"]*\"\$/version=\"$version\"/"
 stamp godot/project.godot "s/^config\/version=\"[^\"]*\"\$/config\/version=\"$version\"/"
 stamp godot/RTSFramework.csproj "s/<Version>[^<]*<\/Version>/<Version>$version<\/Version>/"
-stamp godot/export_presets.cfg "s/^application\/\(short_version\|version\)=\"[^\"]*\"\$/application\/\1=\"$version\"/"
+stamp godot/export_presets.cfg "s/^application\/short_version=\"[^\"]*\"\$/application\/short_version=\"$version\"/"
+stamp godot/export_presets.cfg "s/^application\/version=\"[^\"]*\"\$/application\/version=\"$version\"/"
 stamp native/CMakeLists.txt "s/^project(cohors_native VERSION [0-9][^ ]* /project(cohors_native VERSION $core /"
 
 # check-version.sh wants a '## [<version>]' section: add one above the first version section.

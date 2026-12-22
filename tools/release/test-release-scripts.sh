@@ -143,6 +143,27 @@ if git -C "$root" ls-files --error-unmatch godot/addons/cohors/README.md >/dev/n
 	info="$(python3 -I -c "import sys,zipfile;print(zipfile.ZipFile(sys.argv[1]).read('addons/cohors/build-info.txt').decode())" "$dzip" 2>/dev/null)"
 	[[ "$info" == *"version=$dv"* && "$info" == *"commit=0123456"* && "$info" == *"date=2026-01-02T03:04Z"* ]] \
 		&& ok "dev package has build-info.txt" || fail "dev package has build-info.txt"
+	# The macOS runner has BSD sed: no in-place edit without a suffix, no GNU regex extensions.
+	# Approximate it with a sed that refuses -i and runs GNU sed in POSIX mode.
+	if real_sed="$(command -v sed)" && "$real_sed" --posix q </dev/null >/dev/null 2>&1; then
+		shim="$work/posix-sed"; mkdir -p "$shim"
+		cat > "$shim/sed" <<SHIM
+#!/usr/bin/env bash
+for a in "\$@"; do [[ "\$a" == -i* ]] && { echo "sed: -i is not portable" >&2; exit 1; }; done
+exec "$real_sed" --posix "\$@"
+SHIM
+		chmod +x "$shim/sed"
+		posix_clone="$work/posix-clone"
+		git clone -q "$root" "$posix_clone"
+		rm -rf "$posix_clone/tools/release"; cp -R "$here" "$posix_clone/tools/release"
+		PATH="$shim:$PATH" "$posix_clone/tools/release/stamp-version.sh" "$dv" 0123456789abcdef 2026-01-02T03:04Z >/dev/null 2>&1 \
+			&& ok "stamp works with a POSIX-only sed (macOS)" || fail "stamp works with a POSIX-only sed (macOS)"
+		grep -qx "application/short_version=\"$dv\"" "$posix_clone/godot/export_presets.cfg" \
+			&& grep -qx "application/version=\"$dv\"" "$posix_clone/godot/export_presets.cfg" \
+			&& ok "POSIX stamp sets both macOS export versions" || fail "POSIX stamp sets both macOS export versions"
+	else
+		echo "skip - POSIX sed check needs GNU sed --posix"
+	fi
 	expect_ok "stamping a clone leaves this checkout alone" "$here/check-version.sh"
 	[[ ! -e "$root/godot/addons/cohors/build-info.txt" ]] && ok "no build-info.txt in this checkout" || fail "no build-info.txt in this checkout"
 else
