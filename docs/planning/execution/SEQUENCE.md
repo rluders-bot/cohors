@@ -555,7 +555,7 @@ file; pick an unused `order` (existing demos use steps of 10).
 | #14 C&C-style build UI | Out of scope: demos are not games and the framework ships no game UI. Close as not planned. |
 | #21 StateMachine transition parameters | Done in #21: `state_transitioned` carries optional `StateData`; `get_current_state_name()` and `get_previous_state_name()`. |
 | #46 Path3D node-placement map tool | Editor content tool; post-`0.1.0` backlog. |
-| #48 Duplicated unit does not move | Prototype movement bug; covered by M3-02 (regression case), close when M3-02 merges. |
+| #48 Duplicated unit does not move | Not reproducible: a Collector duplicated from `soldier.tscn` (cylinder mesh and collider, shared or unique movement profile) walks to its order in `test_unit_movement.gd`; the units tutorial has a "My new unit does not move" checklist. Close with a pointer to it. |
 
 ## 8. GitHub sync (pending)
 

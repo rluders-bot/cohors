@@ -653,6 +653,67 @@ func _scenes_under(dir_path: String, found: Array[String]) -> void:
 		_scenes_under(dir_path.path_join(sub), found)
 
 
+## #48 reproduction: the unit the report built. soldier.tscn is copied to its own scene file the way the
+## editor's Duplicate does (new file, no shared uid, the embedded mesh and collider copied with it), the
+## capsule mesh and collider become cylinders, and the root is renamed Collector. The movement profile stays
+## the shared external soldier_movement.tres, as a duplicate keeps it.
+func _collector_scene() -> PackedScene:
+	var text := FileAccess.get_file_as_string("res://demo/common/scenes/entities/units/soldier.tscn")
+	var header := RegEx.create_from_string(" uid=\"uid://[a-z0-9]+\"\\]").search(text)
+	text = text.replace(header.get_string(), "]")
+	text = text.replace("CapsuleShape3D", "CylinderShape3D").replace("CapsuleMesh", "CylinderMesh")
+	text = text.replace("[node name=\"Soldier\" ", "[node name=\"Collector\" ")
+	var path := "user://collector_%d.tscn" % OS.get_process_id()
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+	var scene := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	return scene
+
+
+func test_a_collector_duplicated_from_the_soldier_moves_with_a_shared_or_unique_profile() -> void:
+	# #48: "I duplicated Soldier, changed the mesh and collision to a cylinder and the name to Collector;
+	# it gets the move command and enters the move state, but does not move."
+	var collector_scene := _collector_scene()
+	assert_object(collector_scene).is_not_null()
+	for unique_profile: bool in [false, true]:
+		var scene: Node = (load("res://demo/sandbox/sandbox_3d.tscn") as PackedScene).instantiate()
+		add_child(scene)
+		var soldier: UnitEntity = scene.find_children("*", "UnitEntity", true, false)[0]
+		var collector: UnitEntity = collector_scene.instantiate()
+		assert_str(collector.name).is_equal("Collector")
+		assert_object((collector.get_node("CollisionShape3D") as CollisionShape3D).shape).is_instanceof(CylinderShape3D)
+		assert_object((collector.get_node("MeshInstance3D") as MeshInstance3D).mesh).is_instanceof(CylinderMesh)
+		assert_object(collector.movement_profile).is_same(soldier.movement_profile)
+		if unique_profile:
+			collector.movement_profile = collector.movement_profile.duplicate()  # the inspector's Make Unique
+			assert_object(collector.movement_profile).is_not_same(soldier.movement_profile)
+		collector.position = soldier.global_position + Vector3(0, 0, 3)
+		scene.get_node("Entities").add_child(collector)
+		var variant := "unique profile" if unique_profile else "shared profile"
+		var goal := collector.global_position + Vector3(3, 0, 2)
+		await _await_sandbox_navmesh(scene, goal)
+		var counts := _counter(collector)
+		var start := _flat(collector.global_position)
+		collector._on_command_issued("move", goal, {})
+		assert_str(collector.state_machine.current_state.name).is_equal("Move")
+		for i in 600:
+			if counts.finished > 0 or not counts.failed.is_empty():
+				break
+			await get_tree().physics_frame
+		assert_array(counts.failed).override_failure_message("collector (%s) failed: %s" % [variant, counts.failed]).is_empty()
+		assert_int(counts.finished).override_failure_message("collector (%s) never arrived" % variant).is_equal(1)
+		assert_float(_flat(collector.global_position).distance_to(start)).is_greater(3.0)
+		assert_float(_flat(collector.global_position).distance_to(_flat(goal))).is_less(0.2)
+		assert_str(collector.state_machine.current_state.name).is_equal("Idle")
+		# The original soldier is not moved by its duplicate's order.
+		assert_bool(soldier.is_moving()).is_false()
+		remove_child(scene)
+		scene.free()
+		await get_tree().physics_frame
+
+
 func test_no_addon_or_demo_scene_has_a_navigation_agent() -> void:
 	var scenes: Array[String] = []
 	_scenes_under("res://addons/cohors", scenes)
