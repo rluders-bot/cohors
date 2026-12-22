@@ -1,7 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://demo/skirmish/skirmish_demo.gd" id="1_demo"]
-
-[node name="Skirmish3D" type="Node"]
-script = ExtResource("1_demo")
-dimension = 3

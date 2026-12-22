@@ -1,3 +1,64 @@
+# Combat and squads demo (M6-08)
+
+| Scene | What it shows |
+| --- | --- |
+| `combat_2d.tscn` | two blue squads form up, take one attack order each, and destroy a guarded red target with melee strikes, projectiles and an ability; `Node2D` visuals and a canvas debug overlay |
+| `combat_3d.tscn` | the same with `Node3D` visuals, range circles and target lines as 3D lines, and `Label3D` texts; same scripts, same modules |
+
+The launcher entry is "Combat and squads". The scene plays itself; there are no controls.
+
+## The scenario
+
+1. **Form up.** Alpha (4 melee units) and Bravo (3 ranged units) are squads of one `SquadRegistryBridge`.
+   The demo orders each **squad** to a `FormationLayout` grid around its anchor (`SquadBridge.issue_move`);
+   the squad fans the order out as one `move_requested` per live member.
+2. **Attack.** When every member stands on its slot, each squad gets one attack order on the red target
+   (`SquadBridge.issue_attack`), fanned out as `attack_requested`. No unit is ordered on its own.
+3. **Melee and projectile damage.** Alpha closes in and strikes through `AttackBridge` (range, team and
+   cooldown) and the target's `DamageableComponent`. Bravo stays at range and fires travelling projectiles:
+   `ProjectileSimulationBridge` resolves the hits at 30 Hz and applies them through one damage sink that calls
+   the target's `DamageableComponent`; `ProjectilePresenter` only draws them. The two red guards hit back at
+   the nearest blue unit in their range (they do not move or choose targets beyond that: no AI).
+4. **Ability with a cooldown.** Bravo's current leader casts "bolt" (`AbilityLibraryBridge` +
+   `AbilityBridge`, 20 damage, range 9, 3 s cooldown) whenever the bridge accepts it. The bridge refuses it
+   with `out_of_range` while Bravo approaches and `on_cooldown` between casts; the effect reaches the target
+   through the library's `effect_requested` signal. If the leader falls, the squad elects the next one and
+   the bolt goes with the leadership.
+5. **Destroyed target.** The target's `DamageableComponent` emits `ENTITY_DESTROYED` (E-04) once; the demo
+   hides it and the scenario ends (`scenario_completed`). A fallen blue unit leaves its squad through
+   `SquadRegistryBridge.notify_destroyed`.
+
+## What to look at
+
+The debug overlay draws, for every live unit: a health bar and `hp` text, the attack cooldown (`atk`), the
+attack range as a circle, and a line to its current target (`-> UnitN`). Bravo's leader also shows the bolt
+cooldown. The top label shows the phase, squad sizes, the target's health and the damage dealt by each path
+(melee, projectile, ability).
+
+`combat_demo.gd` holds no squad list and does no combat arithmetic: membership and leaders come from the
+squad registry, and every range, cooldown, health and death rule from the C# bridges. `combat_unit.gd` is
+the entity node (`entity_id`, `team`, a `Components` child with the `DamageableComponent`), so the same
+component serves 2D and 3D. `combat_overlay.gd` only reads public state.
+
+## Mapping to the genre references (plan/09 §4)
+
+These are mechanics references only; the demo ships no content from them.
+
+| Reference style | Mechanic in this demo | Modules |
+| --- | --- | --- |
+| Company of Heroes | squads in formation that take one order together | `SquadRegistryBridge`, `SquadBridge`, `FormationLayout` |
+| Dawn of War | squads with leaders and leader succession; a melee squad and a ranged squad | `SquadBridge.get_leader`, `notify_destroyed`, `AttackBridge` |
+| League of Legends | an ability with range and cooldown, bound to one caster | `AbilityLibraryBridge`, `AbilityBridge` |
+| Command & Conquer | a guarded target destroyed by mixed melee and ranged fire | `DamageableComponent`, `ProjectileSimulationBridge` |
+
+Cover, suppression, morale, directional armour and AI opponents are out of scope (M6-08).
+
+## Smoke test
+
+`tests/gdscript/test_combat_demo.gd` runs the scenario headless in 2D and 3D: squad orders, all three damage
+paths, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target.
+`tests/gdscript/test_genre_demos.gd` checks that the scripts here touch no private framework member.
+
 # Projectile demo (M6-03)
 
 | Scene | What it shows |
@@ -7,10 +68,7 @@
 
 Every 1.5 s a shooter fires one projectile of each kind at a moving target. Hits resolve in
 `ProjectileSimulationBridge` at 30 Hz and reach the target's health through one damage callable; the
-visuals only follow the simulation state.
+visuals only follow the simulation state. This scene has no launcher entry (the folder's entry is the
+combat and squads demo); open it directly.
 
-## Line-of-fire demo (M8-08)
-
-| Scene | What it shows |
-| --- | --- |
-| `line_of_fire_2d.tscn` / `line_of_fire_3d.tscn` | a shooter and two visible enemies: one behind a wall (blocked), one in the open (clear). Space destroys the wall; the shot opens at the next tick commit. Queries run as one batch (`LineOfFireBridge`); nothing applies damage |
+The line-of-fire demo (M8-08) lives in `demo/line_of_fire/`.

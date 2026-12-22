@@ -101,6 +101,6 @@ Tests: `godot/tests/gdscript/test_squad_registry_bridge.gd` and `test_squad_abil
 are ordered directly, and transfer, despawn and dissolve change membership without touching the units.
 Tests: `godot/tests/gdscript/test_squads_demo.gd`.
 
-## Not included yet
-
-- The skirmish demo (`demo/skirmish/`) still keeps its own array of IDs instead of a squad.
+`godot/demo/combat/` (M6-08, launcher entry "Combat and squads") gives two squads one formation order and
+one attack order each, and binds an `AbilityBridge` ability to a squad's current leader. Tests:
+`godot/tests/gdscript/test_combat_demo.gd`.

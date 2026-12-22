@@ -97,7 +97,7 @@ Fog of War, team and explored state are never inputs.
 
 Cost: [performance/line-of-fire/report.md](performance/line-of-fire/report.md) (about 2-3 us per pair in a Debug build, no allocation per query).
 
-Demo: `demo/combat/line_of_fire_2d.tscn`, `line_of_fire_3d.tscn`. Tests: `tests/csharp/LineOfFireTest.cs`,
+Demo: `demo/line_of_fire/line_of_fire_2d.tscn`, `line_of_fire_3d.tscn`. Tests: `tests/csharp/LineOfFireTest.cs`,
 `tests/gdscript/test_line_of_fire.gd`.
 
 ## Entry points

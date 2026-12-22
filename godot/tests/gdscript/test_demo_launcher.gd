@@ -9,7 +9,7 @@ const FIXTURES := "res://tests/fixtures/demo_discovery/"
 const CATALOG_ORDER := [
 	"Sandbox", "Navigation overlay", "Formation layouts", "Movement", "Movement domains",
 	"Crowd stress", "Presentation adapters", "MultiMesh crowd", "Simulation 5k", "Base builder",
-	"Squad skirmish", "Squads", "Line of fire", "Vision overlay", "Cover and terrain", "Harvesting",
+	"Combat and squads", "Squads", "Line of fire", "Vision overlay", "Cover and terrain", "Harvesting",
 	"Control points", "Team modifiers", "Construction",
 ]
 

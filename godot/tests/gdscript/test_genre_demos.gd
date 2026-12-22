@@ -1,9 +1,9 @@
 extends GdUnitTestSuite
-## M6-07: the base-builder and squad-skirmish demos run their critical loop in 2D and 3D from the
-## public modules, and no demo script touches a private framework member.
+## M6-07: the base-builder demo runs its critical loop in 2D and 3D from the public modules, and no
+## genre demo script (base builder, combat and squads, squads) touches a private framework member.
+## The combat and squads scenario (M6-08) has its own smoke test: test_combat_demo.gd.
 
 const BASE_BUILDER := {2: "res://demo/base_builder/base_builder_2d.tscn", 3: "res://demo/base_builder/base_builder_3d.tscn"}
-const SKIRMISH := {2: "res://demo/skirmish/skirmish_2d.tscn", 3: "res://demo/skirmish/skirmish_3d.tscn"}
 const MAX_STEPS := 1500
 
 
@@ -53,36 +53,9 @@ func test_base_builder_resource_depletes_and_cancel_refunds(dimension: int, _nam
 	assert_bool(demo.production.is_empty()).is_true()
 
 
-func test_skirmish_loop_completes(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
-	var demo := _boot(SKIRMISH[dimension])
-	var destroyed := [false]
-	demo.target_destroyed.connect(func(_id: int) -> void: destroyed[0] = true)
-	assert_int(demo.order_formation(Vector2(-1, 0))).is_equal(demo.SQUAD_SIZE)
-	var steps := 0
-	while not demo.formed and steps < MAX_STEPS:
-		demo.step()
-		steps += 1
-	assert_bool(demo.formed).is_true()
-	assert_int(demo.order_attack(EntityId.pack(999, 1))).is_equal(0)
-	assert_int(demo.order_attack(demo.target_id)).is_equal(demo.SQUAD_SIZE)
-	while demo.is_alive(demo.target_id) and steps < MAX_STEPS:
-		demo.step()
-		steps += 1
-	assert_bool(demo.is_alive(demo.target_id)).is_false()
-	assert_bool(destroyed[0]).is_true()
-	assert_int(demo.health_of(demo.target_id)).is_equal(0)
-	# Damage was taken on both sides, and E-04 says so.
-	var took_damage := false
-	for id: int in demo.squad:
-		took_damage = took_damage or demo.health_of(id) < 50
-	assert_bool(took_damage).override_failure_message("guards never hurt the squad").is_true()
-	assert_array(demo.log_combat).contains([GameEvents.DAMAGE_APPLIED, GameEvents.ENTITY_DESTROYED])
-	assert_array(demo.log_orders).contains([GameEvents.ORDER_ISSUED])
-
-
 func test_demo_scripts_touch_no_private_member() -> void:
 	var pattern := RegEx.create_from_string("[A-Za-z_\\)\\]]\\._[a-z]")
-	for dir in ["res://demo/base_builder", "res://demo/skirmish", "res://demo/squads", "res://demo/common/genre"]:
+	for dir in ["res://demo/base_builder", "res://demo/combat", "res://demo/squads", "res://demo/common/genre"]:
 		for file in DirAccess.get_files_at(dir):
 			if not file.ends_with(".gd"):
 				continue

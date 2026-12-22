@@ -17,8 +17,8 @@ controls. A launcher scene lists them.
 | Simulation | 5,000 units drawn from snapshots | M4 |
 | Vision | grid fog of war, reveal, minimap | M5 |
 | Base builder | place a building, harvest, queue and produce a unit | M6 |
-| Combat | squads, attacks, projectiles, abilities | M6 |
-| Squad skirmish | formation, attack, damage, destroy a target (M6-07) | M6 |
+| Combat and squads | two squads in formation take squad orders; melee, projectiles and a cooldown-bound ability destroy a target; debug overlay (M6-08) | M6 |
+| Line of fire | a wall blocks a shot until it is destroyed (M8-08) | M8 |
 | Harvesting | collectors gather and deliver as tasks, game-owned policies, cancel and reassign (M8-03) | M8 |
 | Squads | two squads and individual units on one squad registry: squad orders, transfer, despawn, dissolve (M9-01) | M9 |
 | Team modifiers | two teams with a doctrine each: passive modifier and strategic ability (M10-04) | M10 |
