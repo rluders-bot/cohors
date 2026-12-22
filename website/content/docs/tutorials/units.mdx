@@ -144,4 +144,29 @@ Things to know:
   `MovementSystem` and `EntityRegistry` by walking up the tree.
 - `move()` takes a `Vector2` for `UnitEntity2D` and a `Vector3` for `UnitEntity`; the height is ignored.
 
+## My new unit does not move
+
+A unit copied from another one (for example the demo `Soldier` duplicated with a new mesh, collider and
+name) moves like the original: the mesh and collision shape take no part in movement. When an order
+reaches the unit but it stays put, connect `movement_failed(reason)` first; the reason tells you which
+item below to check. A demo move state that goes back to idle at once usually means the order failed.
+
+- **Navigation.** The start and the goal must both be on walkable space of the backend the world's
+  `MovementSystem` uses: a baked `NavigationRegion3D` (or 2D) under the navmesh backend, or a cell of the
+  navigation grid. A goal off the map or behind walls fails with `unreachable`; a missing or unprepared
+  backend, or a `navigation_profile` of the other dimension, fails with `no_navigation`.
+- **Movement system.** The unit registers with the first `MovementSystem` in the scene tree when it
+  enters the tree. Without one, `move()` fails with `no_movement_system`. The `MovementSystem` must also
+  have its `navigation_backend` set.
+- **Movement profile.** An empty `movement_profile` uses `MovementProfile.shared_default()`. A profile with
+  a zero or invalid value (for example `max_speed = 0`) fails the order with `invalid_profile`. A copied
+  unit shares the original's profile file until you make it unique, so a change to one changes both.
+- **Collision layers.** Collision layers do not move a unit. They decide what a right click hits: the
+  click becomes a move order only when it hits a ground collider in the `surface` group (the tutorials
+  put it on physics layer 1). The
+  unit's footprint for steering is the profile's `agent_radius`, not its collision shape.
+- **Script and states.** The copy must keep a `UnitEntity` (or `UnitEntity2D`) script. An order from the
+  `CommandManager` arrives in `_on_command_issued(command, target, context)`, and the unit, or its move
+  state, has to call `move()` with the target.
+
 Next: [Select and order](./select-and-order).
