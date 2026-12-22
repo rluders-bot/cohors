@@ -36,8 +36,8 @@ documentação ou ferramentas. Não adicione o repositório inteiro ao seu proje
 
 ## Experimente uma versão de desenvolvimento
 
-Cada merge em `main` que altera o addon ou as demonstrações publica uma
-[versão de desenvolvimento](https://github.com/rluders/cohors/releases/tag/dev): o pacote do addon
+Cada merge em `main` que altera o addon ou as demonstrações inicia uma compilação que, quando dá
+certo, publica uma [versão de desenvolvimento](https://github.com/rluders/cohors/releases/tag/dev): o pacote do addon
 `cohors-<versão>-dev.<N>.zip`, as três demonstrações para desktop e o `SHA256SUMS`. Ela substitui a
 versão de desenvolvimento anterior, não é testada manualmente, pode quebrar a qualquer momento e não
 tem suporte nem garantia de atualização; as demonstrações para desktop não são assinadas. Use-a para
@@ -48,9 +48,10 @@ experimentar uma mudança antes de ela ser lançada.
    *Project > Project Settings > Plugins*. O arquivo `addons/cohors/build-info.txt` informa a versão e
    o commit instalados.
 
-Para voltar a uma versão estável, apague `addons/cohors/` de novo, descompacte no lugar o pacote da
-[versão mais recente](https://github.com/rluders/cohors/releases/latest) e compile o assembly C#
-novamente.
+Para voltar a uma versão estável, quando houver uma publicada: primeiro baixe o pacote da
+[versão mais recente](https://github.com/rluders/cohors/releases/latest), depois apague
+`addons/cohors/`, descompacte o pacote na raiz do projeto (não dentro de `addons/cohors/`) e compile o
+assembly C# novamente.
 
 ## Próximos passos
 

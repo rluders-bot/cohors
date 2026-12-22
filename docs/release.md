@@ -138,8 +138,10 @@ does not automate it.
   The current development build stays as it is; enable the workflow again to resume, and run it by
   hand to build the current `main` at once.
 - **Roll back a bad build:** revert the change on `main`; the merge publishes a fixed build. To take
-  the bad build down meanwhile, pause the channel and delete the release and its tag
-  (`gh release delete dev --cleanup-tag --yes`); the next run creates both again.
+  the bad build down meanwhile, pause the channel, wait until no `Development build` run is queued or
+  in progress (disabling does not stop runs already started; let a publishing run finish rather than
+  cancel it), then delete the release and its tag (`gh release delete dev --cleanup-tag --yes`); the
+  next run creates both again.
 - A failed run publishes nothing: the previous development build and its assets stay in place.
 
 ## Known gaps

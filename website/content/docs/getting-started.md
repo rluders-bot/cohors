@@ -36,8 +36,8 @@ step-by-step install guide on this site. The package contains only the addon fol
 
 ## Try a development build
 
-Every merge to `main` that changes the addon or the demos publishes a
-[development build](https://github.com/rluders/cohors/releases/tag/dev): the addon package
+Every merge to `main` that changes the addon or the demos starts a build, and when it succeeds it
+publishes a [development build](https://github.com/rluders/cohors/releases/tag/dev): the addon package
 `cohors-<version>-dev.<N>.zip`, the three desktop demos, and `SHA256SUMS`. It replaces the previous
 development build, is not tested by hand, may break at any time, and has no support or upgrade
 guarantees; the desktop demos are unsigned. Use it to try a change before it is released.
@@ -47,9 +47,9 @@ guarantees; the desktop demos are unsigned. Use it to try a change before it is 
    *Project > Project Settings > Plugins*. `addons/cohors/build-info.txt` names the version and
    commit you installed.
 
-To go back to a stable version, delete `addons/cohors/` again, unzip the package of the
-[latest release](https://github.com/rluders/cohors/releases/latest) in its place, and rebuild the C#
-assembly.
+To go back to a stable version, once one is published: first download the package of the
+[latest release](https://github.com/rluders/cohors/releases/latest), then delete `addons/cohors/`,
+unzip the package into the project root (not into `addons/cohors/`), and rebuild the C# assembly.
 
 ## Where to go next
 
