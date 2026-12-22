@@ -46,7 +46,7 @@ func _ready() -> void:
 	abilities.RegisterAbility(
 		{"id": BARRAGE, "target_kind": 3, "target_rule": 2, "range": 0.0, "cooldown_ticks": 90}, _on_barrage)
 	abilities.RegisterAbility({"id": RECON, "target_kind": 0, "cooldown_ticks": 60}, _on_recon)
-	teams.Configure(attributes, abilities)
+	teams.configure(attributes, abilities)
 	var index := 1
 	for team: int in UNITS:
 		for position: Vector2 in UNITS[team]:
@@ -58,7 +58,7 @@ func _ready() -> void:
 	bases.fill(1.0)
 	attributes.SetBaseBatch(_entities, BUILD_SPEED, bases)
 	_grant_red()
-	teams.StageGrant(BLUE, DOCTRINE, [{"attribute": BUILD_SPEED, "op": 0, "value": 0.25}] as Array[Dictionary], PackedStringArray([RECON]))
+	teams.stage_grant(BLUE, DOCTRINE, [{"attribute": BUILD_SPEED, "op": 0, "value": 0.25}] as Array[Dictionary], PackedStringArray([RECON]))
 	_build_view()
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
@@ -67,7 +67,7 @@ func _ready() -> void:
 
 
 func _grant_red() -> void:
-	teams.StageGrant(RED, DOCTRINE, [{"attribute": BUILD_SPEED, "op": 1, "value": 1.5}] as Array[Dictionary], PackedStringArray([BARRAGE]))
+	teams.stage_grant(RED, DOCTRINE, [{"attribute": BUILD_SPEED, "op": 1, "value": 1.5}] as Array[Dictionary], PackedStringArray([BARRAGE]))
 
 
 func _physics_process(delta: float) -> void:
@@ -80,7 +80,7 @@ func _physics_process(delta: float) -> void:
 ## One simulation tick: the team boundary first, then the ability runtime resolves the staged activations.
 func step() -> void:
 	_tick += 1
-	for r: Dictionary in teams.Commit(_tick):
+	for r: Dictionary in teams.commit(_tick):
 		if r["error"] != "":
 			_note("team %d %s refused: %s %s" % [r["team"], r["kind"], r["error"], r["detail"]])
 	abilities.Tick(_tick)
@@ -102,7 +102,7 @@ func _on_recon(caster: int, _kind: int, _target: int, _x: float, _y: float, tick
 
 
 func _team_of(caster: int) -> int:
-	return RED if caster == teams.GetTeamOwner(RED) else BLUE
+	return RED if caster == teams.get_team_owner(RED) else BLUE
 
 
 func _note(line: String) -> void:
@@ -121,16 +121,16 @@ func _refresh() -> void:
 			(_unit_nodes[i] as Node3D).scale = Vector3(1.0, value, 1.0)
 	var lines: Array[String] = [
 		"Left click: red barrage. Right click: blue recon. R: revoke/re-grant red doctrine. E: eliminate blue.",
-		"tick %d  revision %d  live team modifiers %d" % [_tick, teams.GetRevision(), teams.GetModifierCount()],
+		"tick %d  revision %d  live team modifiers %d" % [_tick, teams.get_revision(), teams.get_modifier_count()],
 	]
 	for team: int in [RED, BLUE]:
 		var team_name := "red" if team == RED else "blue"
 		var capability := BARRAGE if team == RED else RECON
 		var unit_value: float = values[0 if team == RED else UNITS[RED].size()]
 		lines.append("%s: team build speed %.2f, unit %.2f, capabilities %s, cooldown %d%s" % [
-			team_name, teams.EvaluateTeams(PackedInt32Array([team]), BUILD_SPEED)[0], unit_value,
-			Array(teams.GetCapabilities(team)), maxi(teams.GetCooldownRemaining(team, capability), 0),
-			" (eliminated)" if teams.IsEliminated(team) else ""])
+			team_name, teams.evaluate_teams(PackedInt32Array([team]), BUILD_SPEED)[0], unit_value,
+			Array(teams.get_capabilities(team)), maxi(teams.get_cooldown_remaining(team, capability), 0),
+			" (eliminated)" if teams.is_eliminated(team) else ""])
 	lines.append_array(events)
 	_label.text = "\n".join(lines)
 
@@ -185,29 +185,29 @@ func _place(node: Node, plane: Vector2) -> void:
 
 ## Stages a red barrage at a ground point; it resolves at the next tick.
 func barrage(point: Vector2) -> void:
-	teams.StageActivate(RED, BARRAGE, 3, 0, point.x, point.y)
+	teams.stage_activate(RED, BARRAGE, 3, 0, point.x, point.y)
 
 
 func recon() -> void:
-	teams.StageActivate(BLUE, RECON, 0, 0, 0.0, 0.0)
+	teams.stage_activate(BLUE, RECON, 0, 0, 0.0, 0.0)
 
 
 ## Stages the loss (or the return) of the red doctrine: its modifier and capability go (or come back) together.
 func toggle_red_doctrine() -> void:
 	if _red_granted:
-		teams.StageRevoke(RED, DOCTRINE)
+		teams.stage_revoke(RED, DOCTRINE)
 	else:
 		_grant_red()
 	_red_granted = not _red_granted
 
 
 func eliminate_blue() -> void:
-	teams.StageEliminate(BLUE)
+	teams.stage_eliminate(BLUE)
 
 
 ## Each unit's build speed through the team adapter, red units first.
 func unit_build_speeds() -> PackedFloat32Array:
-	return teams.EvaluateEntities(_entities, _entity_teams, BUILD_SPEED)
+	return teams.evaluate_entities(_entities, _entity_teams, BUILD_SPEED)
 
 
 func _unhandled_input(event: InputEvent) -> void:

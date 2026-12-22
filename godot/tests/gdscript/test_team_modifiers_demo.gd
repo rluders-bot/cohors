@@ -17,8 +17,8 @@ func test_two_teams_hold_isolated_doctrines(dimension: int, _name: String, test_
 	var demo := _boot(dimension)
 	# Red units x1.5, blue units +0.25, over the same base value.
 	assert_array(Array(demo.unit_build_speeds())).contains_exactly([1.5, 1.5, 1.5, 1.25, 1.25, 1.25])
-	assert_array(Array(demo.teams.GetCapabilities(demo.RED))).contains_exactly([demo.BARRAGE])
-	assert_array(Array(demo.teams.GetCapabilities(demo.BLUE))).contains_exactly([demo.RECON])
+	assert_array(Array(demo.teams.get_capabilities(demo.RED))).contains_exactly([demo.BARRAGE])
+	assert_array(Array(demo.teams.get_capabilities(demo.BLUE))).contains_exactly([demo.RECON])
 
 
 func test_strategic_capabilities_run_through_the_ability_runtime(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
@@ -28,7 +28,7 @@ func test_strategic_capabilities_run_through_the_ability_runtime(dimension: int,
 	demo.step()
 	assert_str(demo.events[-2]).contains("team 1 barrage at (12.0, 6.0)")
 	assert_str(demo.events[-1]).contains("team 2 recon sweep")
-	assert_int(demo.teams.GetCooldownRemaining(demo.RED, demo.BARRAGE)).is_equal(90)
+	assert_int(demo.teams.get_cooldown_remaining(demo.RED, demo.BARRAGE)).is_equal(90)
 	# The runtime's cooldown refuses the next barrage; the demo logs the runtime outcome.
 	demo.barrage(Vector2(1, 1))
 	demo.step()
@@ -41,7 +41,7 @@ func test_revoke_and_elimination_remove_every_effect(dimension: int, _name: Stri
 	demo.eliminate_blue()
 	demo.step()
 	assert_array(Array(demo.unit_build_speeds())).contains_exactly([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
-	assert_int(demo.teams.GetModifierCount()).is_equal(0)
+	assert_int(demo.teams.get_modifier_count()).is_equal(0)
 	demo.barrage(Vector2(3, 3))
 	demo.recon()
 	demo.step()
@@ -51,4 +51,4 @@ func test_revoke_and_elimination_remove_every_effect(dimension: int, _name: Stri
 	demo.toggle_red_doctrine()
 	demo.step()
 	assert_array(Array(demo.unit_build_speeds())).contains_exactly([1.5, 1.5, 1.5, 1.0, 1.0, 1.0])
-	assert_bool(demo.teams.IsEliminated(demo.BLUE)).is_true()
+	assert_bool(demo.teams.is_eliminated(demo.BLUE)).is_true()

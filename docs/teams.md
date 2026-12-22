@@ -85,23 +85,23 @@ release), so a host can read the cooldown or charges from the runtime.
 ## GDScript
 
 `TeamContextBridge` (`addons/cohors/dotnet/Teams/TeamContextBridge.cs`) is the GDScript handle. It owns no
-second registry or runtime: `Configure(attribute_bridge, ability_runtime_bridge)` builds the context over the
+second registry or runtime: `configure(attribute_bridge, ability_runtime_bridge)` builds the context over the
 registry the `AttributeBridge` holds and, when the ability bridge is not null, an `AbilityStrategicExecutor` over
 that bridge's runtime, so the handler, cost, cooldown and results are the ability bridge's.
 
-- Teams cross as `int`, entities as the packed 64-bit `EntityId`. Queries take packed arrays: `EvaluateTeams`
-  and `EvaluateEntities` (the adapter) return one float per item, NaN for what `TryEvaluate*` refuses, for
+- Teams cross as `int`, entities as the packed 64-bit `EntityId`. Queries take packed arrays: `evaluate_teams`
+  and `evaluate_entities` (the adapter) return one float per item, NaN for what `TryEvaluate*` refuses, for
   mismatched lengths, and after the attribute bridge was reconfigured (its registry is no longer the context's).
-- `StageGrant(team, key, modifiers, capabilities)`: modifiers are Dictionaries (`attribute`, `op` 0 add / 1
+- `stage_grant(team, key, modifiers, capabilities)`: modifiers are Dictionaries (`attribute`, `op` 0 add / 1
   multiply / 2 override, `value`, optional `priority`, `expires_at_tick`). A key outside `uint` returns false and
-  stages nothing; every other refusal is a `Commit` result.
-- `StageActivate(team, capability, target_kind, target_entity, x, y)`: the target is held by the bridge for the
-  next `Commit` and passed through the activation payload handle. The synthetic owner has no position or team
+  stages nothing; every other refusal is a `commit` result.
+- `stage_activate(team, capability, target_kind, target_entity, x, y)`: the target is held by the bridge for the
+  next `commit` and passed through the activation payload handle. The synthetic owner has no position or team
   in the runtime's target table, so strategic abilities use target kind none, a ground point with range 0, or an
-  entity with rule any and range 0. A handler sees `GetTeamOwner(team)` as its `owner`.
-- `Commit(tick)` returns `{tick, kind, team, error, detail}` per staged change (`error` is "" or the `TeamError`
+  entity with rule any and range 0. A handler sees `get_team_owner(team)` as its `owner`.
+- `commit(tick)` returns `{tick, kind, team, error, detail}` per staged change (`error` is "" or the `TeamError`
   name); call it before the ability bridge's `Tick(tick)` and read activation outcomes from `DrainResults()`.
-- `GetCooldownRemaining(team, capability)` is -1 until the team's first activation of it.
+- `get_cooldown_remaining(team, capability)` is -1 until the team's first activation of it.
 
 Covered by `godot/tests/gdscript/test_team_context_bridge.gd`.
 

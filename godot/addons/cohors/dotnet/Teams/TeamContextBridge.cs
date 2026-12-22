@@ -1,3 +1,4 @@
+#pragma warning disable IDE1006 // Method names are snake_case so GDScript can call them.
 namespace RTSFramework.Teams;
 
 using System.Collections.Generic;
@@ -16,7 +17,7 @@ using RTSFramework.Unlocks;
 /// activation is a request in that runtime: its handler, cost, cooldown and results stay the runtime's.
 ///
 /// Teams cross as <c>int</c>, entities as the signed 64-bit <c>EntityId</c> values. Changes are staged and applied by
-/// <see cref="Commit"/>; call it once per simulation tick, before the ability runtime's <c>Tick</c> of the same tick.
+/// <see cref="commit"/>; call it once per simulation tick, before the ability runtime's <c>Tick</c> of the same tick.
 /// Queries take packed arrays, so a whole group crosses the boundary in one call.
 /// </summary>
 [GlobalClass]
@@ -36,9 +37,9 @@ public partial class TeamContextBridge : RefCounted
 	/// Builds a fresh context over the registry <paramref name="attributes"/> holds now (configure it first) and, when
 	/// <paramref name="abilities"/> is not null, activates capabilities through its runtime. Returns "" or
 	/// "NotConfigured". Reconfiguring drops every grant; reconfiguring the attribute bridge afterwards makes
-	/// <see cref="EvaluateEntities"/> return NaN until this bridge is configured again.
+	/// <see cref="evaluate_entities"/> return NaN until this bridge is configured again.
 	/// </summary>
-	public string Configure(AttributeBridge attributes, AbilityRuntimeBridge? abilities)
+	public string configure(AttributeBridge attributes, AbilityRuntimeBridge? abilities)
 	{
 		var set = attributes?.Set;
 		if (set == null)
@@ -53,15 +54,15 @@ public partial class TeamContextBridge : RefCounted
 		return "";
 	}
 
-	public bool IsConfigured() => _context != null;
+	public bool is_configured() => _context != null;
 
 	/// <summary>
 	/// Stages a grant under <paramref name="key"/> (0..4294967295, unique per team). <paramref name="modifiers"/> are
 	/// Dictionaries with <c>attribute</c> (int), <c>op</c> (0 add, 1 multiply, 2 override), <c>value</c>, optional
 	/// <c>priority</c> and <c>expires_at_tick</c> (below 0: no expiry). False, staging nothing, when not configured or
-	/// the key is out of range; every other refusal arrives as a <see cref="Commit"/> result.
+	/// the key is out of range; every other refusal arrives as a <see cref="commit"/> result.
 	/// </summary>
-	public bool StageGrant(int team, long key, Array<Dictionary> modifiers, string[] capabilities)
+	public bool stage_grant(int team, long key, Array<Dictionary> modifiers, string[] capabilities)
 	{
 		if (_context == null || key < 0 || key > uint.MaxValue)
 		{
@@ -82,7 +83,7 @@ public partial class TeamContextBridge : RefCounted
 		return true;
 	}
 
-	public bool StageRevoke(int team, long key)
+	public bool stage_revoke(int team, long key)
 	{
 		if (_context == null || key < 0 || key > uint.MaxValue)
 		{
@@ -93,14 +94,14 @@ public partial class TeamContextBridge : RefCounted
 	}
 
 	/// <summary>Moves every grant of <paramref name="from"/> to <paramref name="to"/> (a team switch or merge).</summary>
-	public bool StageRemap(int from, int to)
+	public bool stage_remap(int from, int to)
 	{
 		_context?.StageRemap(new TeamId(from), new TeamId(to));
 		return _context != null;
 	}
 
 	/// <summary>Removes every grant of the team and refuses later changes to it.</summary>
-	public bool StageEliminate(int team)
+	public bool stage_eliminate(int team)
 	{
 		_context?.StageEliminate(new TeamId(team));
 		return _context != null;
@@ -108,11 +109,11 @@ public partial class TeamContextBridge : RefCounted
 
 	/// <summary>
 	/// Stages a strategic activation. <paramref name="targetKind"/> is the M10-02 kind (0 none, 1 self, 2 entity,
-	/// 3 ground point). The runtime owner is synthetic (<see cref="GetTeamOwner"/>) and has no position or team in the
+	/// 3 ground point). The runtime owner is synthetic (<see cref="get_team_owner"/>) and has no position or team in the
 	/// target table, so strategic abilities use target kind none, a ground point with range 0, or an entity with
 	/// target rule any and range 0.
 	/// </summary>
-	public bool StageActivate(int team, string capability, int targetKind, long targetEntity, float x, float y)
+	public bool stage_activate(int team, string capability, int targetKind, long targetEntity, float x, float y)
 	{
 		if (_context == null)
 		{
@@ -130,7 +131,7 @@ public partial class TeamContextBridge : RefCounted
 	/// <see cref="TeamError"/> name) and <c>detail</c>. An accepted Activate means the request was staged in the
 	/// ability runtime; its outcome comes from that runtime's <c>DrainResults()</c> after its <c>Tick</c>.
 	/// </summary>
-	public Array<Dictionary> Commit(long tick)
+	public Array<Dictionary> commit(long tick)
 	{
 		var list = new Array<Dictionary>();
 		if (_context == null)
@@ -158,21 +159,21 @@ public partial class TeamContextBridge : RefCounted
 		return list;
 	}
 
-	public long GetRevision() => _context?.Revision ?? 0;
+	public long get_revision() => _context?.Revision ?? 0;
 
 	/// <summary>The revision at which anything affecting the team last changed; 0 if never touched, -1 for a negative team.</summary>
-	public long GetTeamRevision(int team) =>
+	public long get_team_revision(int team) =>
 		_context != null && _context.TryGetTeamRevision(new TeamId(team), out var revision) ? revision : -1;
 
-	public bool IsEliminated(int team) => _context?.IsEliminated(new TeamId(team)) ?? false;
+	public bool is_eliminated(int team) => _context?.IsEliminated(new TeamId(team)) ?? false;
 
-	public bool HasCapability(int team, string capability) => _context?.HasCapability(new TeamId(team), capability) ?? false;
+	public bool has_capability(int team, string capability) => _context?.HasCapability(new TeamId(team), capability) ?? false;
 
 	/// <summary>The capabilities the team holds, sorted, without duplicates.</summary>
-	public string[] GetCapabilities(int team) => _context?.Capabilities(new TeamId(team)).ToArray() ?? System.Array.Empty<string>();
+	public string[] get_capabilities(int team) => _context?.Capabilities(new TeamId(team)).ToArray() ?? System.Array.Empty<string>();
 
 	/// <summary>Each team's own value of <paramref name="attribute"/>, in order; NaN for a negative or eliminated team or an unknown attribute.</summary>
-	public float[] EvaluateTeams(int[] teams, int attribute)
+	public float[] evaluate_teams(int[] teams, int attribute)
 	{
 		var output = new float[teams.Length];
 		System.Array.Fill(output, float.NaN);
@@ -193,9 +194,9 @@ public partial class TeamContextBridge : RefCounted
 	/// <summary>
 	/// The entity adapter, batched: entity <c>i</c>'s value in the attribute bridge with team <c>teams[i]</c>'s modifiers
 	/// on top. A negative or eliminated team contributes nothing. NaN for an unknown entity or attribute, mismatched
-	/// array lengths, or an attribute bridge reconfigured since <see cref="Configure"/>.
+	/// array lengths, or an attribute bridge reconfigured since <see cref="configure"/>.
 	/// </summary>
-	public float[] EvaluateEntities(long[] entities, int[] teams, int attribute)
+	public float[] evaluate_entities(long[] entities, int[] teams, int attribute)
 	{
 		var output = new float[entities.Length];
 		System.Array.Fill(output, float.NaN);
@@ -215,18 +216,18 @@ public partial class TeamContextBridge : RefCounted
 	}
 
 	/// <summary>The synthetic ability-runtime owner ID of a team: the <c>owner</c> a handler receives for its activations.</summary>
-	public long GetTeamOwner(int team) => AbilityStrategicExecutor.DefaultOwner(new TeamId(team)).ToGodot();
+	public long get_team_owner(int team) => AbilityStrategicExecutor.DefaultOwner(new TeamId(team)).ToGodot();
 
 	/// <summary>Ticks left on the team's cooldown for a capability; -1 when the team has never activated it (no runtime slot yet) or there is no runtime.</summary>
-	public int GetCooldownRemaining(int team, string capability) =>
+	public int get_cooldown_remaining(int team, string capability) =>
 		_executor != null && _executor.TryGetSlot(new TeamId(team), capability, out var owner, out var slot)
 			? _executor.Runtime.CooldownRemaining(owner, slot)
 			: -1;
 
 	/// <summary>Live team modifiers: zero when nothing is granted.</summary>
-	public int GetModifierCount() => _context?.ModifierCount ?? 0;
+	public int get_modifier_count() => _context?.ModifierCount ?? 0;
 
-	public int GetTeamsWithGrants() => _context?.TeamsWithGrants ?? 0;
+	public int get_teams_with_grants() => _context?.TeamsWithGrants ?? 0;
 
 	private AbilityTarget TargetOf(StrategicActivation activation) =>
 		_targets.TryGetValue(activation.Payload, out var target) ? target : AbilityTarget.None;
