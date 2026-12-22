@@ -22,8 +22,8 @@ the listed tasks · **External** waiting on something outside the repository (se
   - M0-08: spatial adapter C-03, `SpatialAdapter2D`/`SpatialAdapter3D` (see `docs/spatial.md`).
   - M0-05: benchmark harness and `BenchmarkReport` schema v1, C-20 (see `docs/benchmarks.md`).
   - M0-09: 2D sandbox `demo/sandbox/sandbox_2d.tscn` (unit placed through the spatial adapter).
-  - M0-11: demo launcher (`demo/launcher.tscn`, main scene) built from `demo_catalog.tres`; shared demo
-    content in `demo/common/`; every catalog scene boots headless in the tests.
+  - M0-11: demo launcher (`demo/launcher.tscn`, main scene) built from per-folder `demo_entry.tres` files
+    (discovered since #300); shared demo content in `demo/common/`; every listed scene boots headless in the tests.
   - M0-10: picking seam (`Picking.for_viewport`, 2D and 3D services, `PickingProfile` masks); the
     `Raycaster` autoload is gone. **M0 is complete.**
   - M0.5-01: reference workloads `reference_3d` (legacy Soldier units) and `reference_2d` (synthetic,
@@ -541,8 +541,10 @@ Benchmark workloads live in `benchmarks/`, not `demo/`.
 | `demo/construction/` | placement preview/commit, builder work, cancellation, host-spawned buildings; C&C build sidebar with ghost placement | M8-04 (#283), #14 |
 
 The prototype scene became `demo/sandbox/sandbox_3d.tscn` in M0-11 and is reduced to the sandbox
-purpose as later tasks move each feature into its own folder. A task that adds a demo folder appends
-one `DemoEntry` to `demo/common/launcher/demo_catalog.tres`; the catalog boot test then covers it.
+purpose as later tasks move each feature into its own folder. A task that adds a demo folder adds its
+own `demo/<feature>/demo_entry.tres` (a `DemoEntry` with title, description, `order` and the 2D/3D
+scene paths); the launcher discovers it and the boot test then covers it (#300). It touches no shared
+file; pick an unused `order` (existing demos use steps of 10).
 
 ## 7. Legacy issues
 

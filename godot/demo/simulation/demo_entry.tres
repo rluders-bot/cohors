@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="DemoEntry" format=3]
+
+[ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+title = "Simulation 5k"
+description = "5,000 units from snapshots through one MultiMesh, with selection by ID and batched orders (M4-09). Click/drag: select; right click: move; R: restart."
+order = 90
+scene_2d = "res://demo/simulation/simulation_2d.tscn"
+scene_3d = "res://demo/simulation/simulation_3d.tscn"

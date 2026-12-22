@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="DemoEntry" format=3]
+
+[ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+title = "Squad skirmish"
+description = "A squad forms up from a FormationLayout, attacks, takes damage and destroys a target, from the combat bridges (M6-07)."
+order = 110
+scene_2d = "res://demo/skirmish/skirmish_2d.tscn"
+scene_3d = "res://demo/skirmish/skirmish_3d.tscn"

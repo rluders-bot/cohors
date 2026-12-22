@@ -32,7 +32,7 @@ cohors/
 │   │   ├── plugin.cfg  plugin.gd # plugin entry
 │   │   └── plugin_types.gd       # the only list of registered node types (C-21)
 │   ├── demo/
-│   │   ├── launcher.tscn         # main scene: lists the demos from common/launcher/demo_catalog.tres
+│   │   ├── launcher.tscn         # main scene: lists the demos it discovers from <feature>/demo_entry.tres
 │   │   ├── common/               # shared units, scripts, materials, genre view, launcher code
 │   │   └── <feature>/            # base_builder, combat, construction, control_points, cover, crowd, domains,
 │   │                             # formation, harvesting, movement, multimesh, navigation, presentation,
