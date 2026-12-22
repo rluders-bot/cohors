@@ -49,6 +49,9 @@ scripts live now is in the [migration notes](website/content/docs/reference/migr
   76.0 ms at 10k (report only). Frame cost, GC, and the reference hardware are not yet measured. Console
   support is **deferred**: no console export was validated.
   [Report](docs/performance/scale/README.md).
+- **Build sidebar (#14).** `ConstructionSidebar`, a Command & Conquer style `Control`: queue a building,
+  watch its progress, then place it with a ghost checked by `ConstructionBridge.preview()`; cancel with
+  right click or Escape. See [Building placement and construction](website/content/docs/systems/construction.mdx).
 
 ### Known gaps
 

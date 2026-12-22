@@ -43,6 +43,18 @@ Extends `BaseComponent`. Contracts and events: C-17, E-05. Source: `addons/cohor
 
 - **Methods:** `use_economy(economy) -> void`, `get_node_id() -> int`, `collect(amount, collector) -> int`, `collect_into(stock, amount, collector) -> int`, `deplete() -> void`
 
+### `ConstructionSidebar`
+
+A Command & Conquer style build sidebar (`PanelContainer`): click a building to queue it, click it again when ready to place it; a ghost follows the cursor, tinted by `ConstructionBridge.preview()`; left click commits, right click or Escape returns it to ready, and right click on a button cancels. The queue is a C# `ProductionModel` (C-18) that holds while a building is ready; a placed site gets its whole `RequiredWork` at once, so `site_completed` reaches your spawn handler. Your game draws the ghost and maps the cursor to the ground (`screen_to_ground`).
+
+Extends `PanelContainer`. Source: `addons/cohors/features/construction/ui/construction_sidebar.gd`.
+
+- **Exports:** `definitions`, `max_queue_size`, `work_per_second`, `request_id_base`, `rotate_key`, `rotate_step`, `auto_advance`
+
+- **Signals:** `build_queued`, `build_started`, `build_progress`, `build_ready`, `build_cancelled`, `placement_started`, `placement_updated`, `placement_cancelled`, `building_placed`
+
+- **Methods:** `configure(bridge, producer, buildings) -> bool`, `press(definition) -> bool`, `queue_building(definition) -> bool`, `cancel_building(definition) -> bool`, `advance(seconds) -> int`, `get_status(definition) -> Dictionary`, `begin_placement(definition) -> bool`, `move_placement(ground_position) -> Dictionary`, `rotate_placement(radians) -> Dictionary`, `confirm_placement() -> Dictionary`, `cancel_placement() -> void`, `is_placing() -> bool`, `get_placing() -> BuildingDefinition`, `get_placement_result() -> Dictionary`
+
 ### `DamageableComponent`
 
 The node facade over the C# damage model: maximum and current health, damage, repair, and death once. The owner must expose `entity_id` and `team`: a `BaseEntity`, or any 2D or 3D node that meets that minimal contract. Emits `on_damage` and `on_destroyed`.

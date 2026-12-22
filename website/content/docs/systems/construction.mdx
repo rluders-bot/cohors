@@ -38,6 +38,27 @@ failed. Of two overlapping requests in one batch, the lower request id wins on e
 - Listen to `site_completed(site)`: spawn your building, key it by `site.reservation`, and release that token through
   your adapter when the building is destroyed.
 
-The `demo/construction/` scenes show the whole flow in 2D and 3D. See `docs/construction.md` in the repository for the
-contract and `docs/performance/construction/report.md` for measured cost. Placement UI, ghost meshes, cursors and
-builder AI are not part of Cohors.
+## Build sidebar (Command & Conquer style)
+
+`ConstructionSidebar` (`addons/cohors/features/construction/ui/`) is a ready-made `Control` for the build-then-place
+flow: the building is produced first, then placed already built.
+
+1. Add it to a `CanvasLayer` and call `configure(bridge, producer, [definitions])`; `producer` is the packed `EntityId`
+   of the construction yard. It lists one button per `BuildingDefinition`.
+2. A click queues a building. Progress runs at `work_per_second` (a building takes `RequiredWork / work_per_second`
+   seconds) on the C# production queue; call `advance(seconds)` from your tick, or leave `auto_advance` on. While a
+   building is ready the queue holds.
+3. Click a ready building to place it. Set `screen_to_ground` (`func(screen_position, definition) -> Vector2`, snapped
+   as you like) and draw a ghost from `placement_updated(definition, position, rotation, result)`: `result.accepted`
+   comes from `bridge.preview()`, so your adapter and constraints decide the tint.
+4. Left click commits. The sidebar adds the site's whole `RequiredWork` at once, so your `site_completed` handler spawns
+   the building as usual, then `building_placed` fires. A rejected click changes nothing. Right click or Escape
+   returns the building to ready, and E (`rotate_key`) turns it. Right click on a button cancels its last queued
+   item, or drops a ready one.
+
+Every mouse action is also a method (`press`, `cancel_building`, `move_placement`, `rotate_placement`,
+`confirm_placement`, `cancel_placement`). Costs and refunds, tech trees, worker-built sites and art are not included.
+
+The `demo/construction/` scenes show the whole flow in 2D and 3D, sidebar included. See `docs/construction.md` in the
+repository for the contract and `docs/performance/construction/report.md` for measured cost. Builder AI is not part of
+Cohors.

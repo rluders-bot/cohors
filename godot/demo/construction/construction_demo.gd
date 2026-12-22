@@ -7,6 +7,9 @@ extends Node
 ##   4. commit a second barracks and cancel it at tick 15: its cells are released;
 ##   5. two builders add work to the first barracks in one batch per tick; the tower builds itself (passive work);
 ##   6. on completion THIS SCRIPT (the host, not Cohors) spawns the building and binds it to the token.
+## The ConstructionSidebar (top right, #14) adds the player's side: click a building to queue it, click it again
+## when READY, move the ghost (green: valid, red: not), left click places, right click / Escape cancels, E rotates;
+## right click a button cancels. Placed buildings go through the same site_completed handoff.
 ## Same script for 2D and 3D; only `dimension` differs (3D maps the ground plane to XZ). R restarts.
 
 const TICK := 0.1
@@ -17,6 +20,9 @@ const BUILDERS := [1 | (1 << 32), 2 | (1 << 32)] # packed EntityIds; who builds 
 const BARRACKS: BuildingDefinition = preload("res://demo/construction/barracks.tres")
 const TOWER: BuildingDefinition = preload("res://demo/construction/tower.tres")
 const PlacementWorld := preload("res://demo/construction/demo_placement_world.gd")
+const YARD := 3 | (1 << 32) # packed EntityId of the construction yard: the sidebar's producer and builder
+const GHOST_VALID := Color(0.3, 1.0, 0.3, 0.45)
+const GHOST_INVALID := Color(1.0, 0.25, 0.25, 0.45)
 
 @export_enum("2D:2", "3D:3") var dimension := 2
 
@@ -34,19 +40,31 @@ var _scale := 1.0
 var _origin := Vector2.ZERO
 var _root: Node
 var _label := Label.new()
+var _camera: Camera3D
+var _ghost: Node
+var sidebar := ConstructionSidebar.new()
 
 
 func _ready() -> void:
 	if dimension == 3:
-		var cam := Camera3D.new()
-		add_child(cam)
-		cam.position = Vector3(WORLD_SIZE.x / 2.0, 11, WORLD_SIZE.y + 4)
-		cam.rotation_degrees = Vector3(-60, 0, 0)
+		_camera = Camera3D.new()
+		add_child(_camera)
+		_camera.position = Vector3(WORLD_SIZE.x / 2.0, 11, WORLD_SIZE.y + 4)
+		_camera.rotation_degrees = Vector3(-60, 0, 0)
 	else:
 		_scale = 48.0
 		_origin = Vector2(520, 60) # the log sits on the left
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
+	sidebar.position = Vector2(1200, 60)
+	sidebar.auto_advance = false # advanced from step_tick, like the sites
+	sidebar.request_id_base = 100 # clear of the scripted request ids
+	sidebar.screen_to_ground = _screen_to_ground
+	sidebar.build_ready.connect(func(d: BuildingDefinition) -> void: _log("sidebar: %s ready to place" % d.DefinitionKey))
+	sidebar.placement_updated.connect(_on_placement_updated)
+	sidebar.placement_cancelled.connect(func(_d: BuildingDefinition) -> void: _drop_ghost())
+	sidebar.building_placed.connect(_on_building_placed)
+	layer.add_child(sidebar)
 	add_child(layer)
 	start()
 
@@ -62,6 +80,7 @@ func start() -> void:
 		_root.queue_free()
 	_root = Node3D.new() if dimension == 3 else Node2D.new()
 	add_child(_root)
+	_ghost = null # freed with _root
 	buildings.clear()
 	_site_nodes.clear()
 	log_lines.clear()
@@ -76,6 +95,7 @@ func start() -> void:
 	bridge.site_completed.connect(_on_completed)
 	bridge.site_cancelled.connect(_on_ended)
 	bridge.site_failed.connect(_on_ended)
+	sidebar.configure(bridge, YARD, [BARRACKS, TOWER])
 	_draw_ground()
 
 	var wet := bridge.preview(_request(BARRACKS, 1, Vector2(RIVER_X, 2)))
@@ -127,6 +147,7 @@ func step_tick() -> void:
 	if tick == CANCEL_TICK and _cancel_site != 0:
 		bridge.cancel(_cancel_site, "player cancelled")
 	bridge.step()
+	sidebar.advance(TICK)
 	tick += 1
 	_refresh()
 
@@ -147,6 +168,50 @@ func _on_ended(site: Dictionary, detail: String, released: bool) -> void:
 	_drop_marker(site.id)
 	_log("site %d %s (%s), reservation released: %s, cells occupied: %d" % [
 		site.id, site.state.to_lower(), detail, released, world.occupied_cells()])
+
+
+## The cursor on the ground plane, snapped so the footprint covers whole cells (the demo's own choice).
+func _screen_to_ground(screen_position: Vector2, definition: BuildingDefinition) -> Vector2:
+	var ground: Vector2
+	if dimension == 3:
+		var from := _camera.project_ray_origin(screen_position)
+		var dir := _camera.project_ray_normal(screen_position)
+		if is_zero_approx(dir.y):
+			return Vector2.ZERO
+		var hit := from + dir * (-from.y / dir.y)
+		ground = Vector2(hit.x, hit.z)
+	else:
+		ground = (screen_position - _origin) / _scale
+	var half := definition.Size / 2.0
+	return (ground - half).round() + half
+
+
+## The ghost: the host draws it, tinted by the bridge's preview the sidebar reports.
+func _on_placement_updated(definition: BuildingDefinition, ground: Vector2, angle: float, result: Dictionary) -> void:
+	var color := GHOST_VALID if result.accepted else GHOST_INVALID
+	if _ghost == null:
+		_ghost = _make_rect(ground, definition.Size, color, 0.6)
+	if _ghost is MeshInstance3D:
+		_ghost.position = Vector3(ground.x, 0.3, ground.y)
+		_ghost.rotation.y = -angle
+		(_ghost.material_override as StandardMaterial3D).albedo_color = color
+	else:
+		var rect := _ghost as ColorRect
+		rect.position = _origin + ground * _scale - rect.size / 2.0
+		rect.pivot_offset = rect.size / 2.0
+		rect.rotation = angle
+		rect.color = color
+
+
+func _on_building_placed(definition: BuildingDefinition, site: Dictionary) -> void:
+	_drop_ghost()
+	_log("sidebar: placed a %s as site %d" % [definition.DefinitionKey, site.id])
+
+
+func _drop_ghost() -> void:
+	if _ghost != null:
+		_ghost.queue_free()
+		_ghost = null
 
 
 func _drop_marker(id: int) -> void:

@@ -19,8 +19,13 @@ The scenario runs by itself at 10 ticks per second (`construction_demo.gd`):
    its `PassiveWorkPerTick`. Sites grow with progress (taller in 3D, more opaque in 2D).
 6. On `site_completed` the demo script, not Cohors, spawns the building and keys it by the reservation token.
 
-**Controls:** R restarts.
+The sidebar (top right, `ConstructionSidebar`, #14) is the player's side: click a building to queue it; when it says
+READY, click it again and move the ghost (green: valid, red: rejected by the bridge's preview); left click places it
+already built, right click or Escape returns it to ready, E rotates; right click on a button cancels. A placed
+building goes through the same `site_completed` handoff.
+
+**Controls:** R restarts; the mouse and E / Escape for the sidebar.
 
 The placement adapter (`demo_placement_world.gd`) and the terrain rule belong to the demo: Cohors assumes no
-grid. Building data is in `barracks.tres` and `tower.tres` (`BuildingDefinition`). Placement UI, ghosts and
-builder AI are out of scope. See `docs/construction.md`.
+grid. Building data is in `barracks.tres` and `tower.tres` (`BuildingDefinition`). The ghost and the cursor mapping are
+the demo's too; builder AI is out of scope. See `docs/construction.md`.
