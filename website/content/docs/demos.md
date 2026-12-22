@@ -21,6 +21,7 @@ controls. A launcher scene lists them.
 | Squad skirmish | formation, attack, damage, destroy a target (M6-07) | M6 |
 | Harvesting | collectors gather and deliver as tasks, game-owned policies, cancel and reassign (M8-03) | M8 |
 | Squads | two squads and individual units on one squad registry: squad orders, transfer, despawn, dissolve (M9-01) | M9 |
+| Team modifiers | two teams with a doctrine each: passive modifier and strategic ability (M10-04) | M10 |
 
 The first piece of the Sandbox is in: `godot/demo/sandbox/sandbox_2d.tscn` shows one unit on a grid,
 placed through the 2D spatial adapter, with a `CameraController2D` that pans (arrow keys, screen edges)
@@ -32,3 +33,10 @@ The Navigation demo (`demo/navigation/`, launcher entry "Navigation overlay") sh
 with walls, a costed patch, the grid backend, runtime obstacles, and the
 [debug overlays](./systems/navigation#debug-overlays). Left click sets the flow goal and path end; right
 click toggles a wall and the overlay shows the chunk revision change.
+
+The Team modifiers demo (`demo/teams/`, launcher entry "Team modifiers") gives two teams a doctrine as data
+on their team, with no commander entity, through [`TeamContextBridge`](./systems/gameplay#team-modifiers): red
+units build 1.5x faster and red holds a barrage, blue units build +0.25 faster and blue holds a recon sweep. Both
+abilities run through the ability runtime, which owns their cooldowns. Left click fires the red barrage at the
+point, right click the blue recon; R revokes or re-grants the red doctrine and E eliminates blue. Every change
+applies at the next tick.

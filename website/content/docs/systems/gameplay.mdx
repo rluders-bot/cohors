@@ -283,6 +283,35 @@ activate through its ability runtime. Changes are staged and applied at the tick
 anything bumps a revision, and revoking, remapping or eliminating a team removes or moves every effect it held.
 The framework defines no factions, generals or balance values. Details: the internal `docs/teams.md`.
 
+**From GDScript**, use `TeamContextBridge`. `Configure(attribute_bridge, ability_runtime_bridge)` shares the
+attribute IDs of an `AttributeBridge` and activates capabilities through an `AbilityRuntimeBridge` (pass `null` for
+no activation); there is no second modifier or ability engine. Each simulation tick, call `Commit(tick)` and then the
+ability bridge's `Tick(tick)`.
+
+```gdscript
+var teams := TeamContextBridge.new()
+teams.Configure(attributes, abilities)
+teams.StageGrant(1, 100,
+	[{"attribute": BUILD_SPEED, "op": 1, "value": 1.25}] as Array[Dictionary],  # passive: x1.25
+	PackedStringArray(["strategic.airstrike"]))                                # unlock: an ability id
+teams.StageActivate(1, "strategic.airstrike", 3, 0, cell.x, cell.y)          # ground point
+for result in teams.Commit(tick):     # {tick, kind, team, error, detail}, in staging order
+	if result["error"] != "":
+		push_warning(result["error"])
+abilities.Tick(tick)                  # cost, cooldown and handler are the ability runtime's
+var speeds := teams.EvaluateEntities(unit_ids, unit_teams, BUILD_SPEED)  # entity value, then team modifiers
+```
+
+- **Queries:** `EvaluateTeams`, `EvaluateEntities`, `HasCapability`, `GetCapabilities` (sorted), `IsEliminated`,
+  `GetRevision`, `GetTeamRevision` and `GetCooldownRemaining(team, capability)` (-1 before the first activation).
+  A value the context cannot give (eliminated team, unknown entity or attribute) is NaN.
+- **Lifecycle:** `StageRevoke(team, key)`, `StageRemap(from, to)` and `StageEliminate(team)` apply at the next `Commit`.
+- **Targets:** the runtime owner of a team is synthetic (`GetTeamOwner(team)`, the `owner` your handler
+  receives) and has no position, so give strategic abilities target kind none, a ground point with range 0, or an
+  entity with target rule any and range 0.
+
+The [Team modifiers demo](../demos) shows two teams with isolated doctrines in 2D and 3D.
+
 ## Feature demos
 
 | Demo | Shows | Task |
@@ -290,8 +319,9 @@ The framework defines no factions, generals or balance values. Details: the inte
 | Economy | collectors drain a node, a building queues and completes items | M6-07 |
 | Combat | two squads in formation, melee and projectiles, damage, one ability | M6-08 |
 | Harvesting | three collectors as harvest tasks over several nodes and two drop-offs; cancel and reassign | M8-03 |
+| Team modifiers | two teams with a doctrine each: a passive modifier and a strategic ability, no commander entity | M10-04 |
 
-All use a debug overlay, not game UI, and run headless smoke tests in 2D and 3D.
+All use a debug overlay or label, not game UI, and run headless smoke tests in 2D and 3D.
 
 ## Cover and terrain queries
 

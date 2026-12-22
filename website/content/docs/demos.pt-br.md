@@ -21,6 +21,7 @@ lançadora lista todas.
 | Escaramuça de esquadrão | formação, ataque, dano, destruir um alvo (M6-07) | M6 |
 | Coleta | coletores coletam e entregam como tarefas, políticas do jogo, cancelar e reatribuir (M8-03) | M8 |
 | Esquadrões | dois esquadrões e unidades individuais em um registro de esquadrões: ordens de esquadrão, transferência, despawn, dissolução (M9-01) | M9 |
+| Modificadores de equipe | duas equipes com uma doutrina cada: modificador passivo e habilidade estratégica (M10-04) | M10 |
 
 A primeira parte do Sandbox já existe: `godot/demo/sandbox/sandbox_2d.tscn` mostra uma unidade sobre
 uma grade, posicionada pelo adaptador espacial 2D, com um `CameraController2D` que se move (setas,
@@ -34,3 +35,10 @@ A demonstração de Navegação (`demo/navigation/`, entrada "Navigation overlay
 grade 2D e uma 3D com paredes, uma área com custo, o backend de grade, obstáculos em tempo de execução e
 as sobreposições de depuração. O clique esquerdo define o destino do fluxo e o fim do caminho; o clique
 direito alterna uma parede, e a sobreposição mostra a mudança de revisão do chunk.
+
+A demonstração de Modificadores de equipe (`demo/teams/`, entrada "Team modifiers" no lançador) dá a duas
+equipes uma doutrina como dados da equipe, sem entidade de comandante, pelo `TeamContextBridge`: as unidades
+vermelhas constroem 1,5x mais rápido e a equipe vermelha tem um bombardeio; as azuis constroem +0,25 mais
+rápido e a azul tem um reconhecimento. As duas habilidades passam pelo runtime de habilidades, que controla as
+recargas. O clique esquerdo dispara o bombardeio vermelho no ponto e o clique direito o reconhecimento azul;
+R revoga ou concede de novo a doutrina vermelha e E elimina a equipe azul. Toda mudança vale no tick seguinte.
