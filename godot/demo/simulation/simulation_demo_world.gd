@@ -4,7 +4,9 @@ extends Node
 ## (through the SimulationFacade), are written to a snapshot once per tick, and are drawn by ONE
 ## MultiMesh in 2D or 3D. There is no Node per unit. Selection and orders go through the
 ## SelectionManager and CommandManager by EntityId and the world's spatial index (M4-06). The 2D and 3D
-## worlds differ only in `dimension`: same grid, spawn, orders, and simulation.
+## worlds differ only in `dimension`: same grid, spawn, orders, and simulation. Interactive worlds publish
+## the order lifecycle events on `order_events` after each tick, and a RouteMarkers2D / RouteMarkers3D
+## draws the queued waypoints of the selected units (#311).
 ##
 ## Workload (fixed; changing it invalidates earlier reports, so bump WORKLOAD_VERSION):
 ## - a WIDTH x HEIGHT grid of 1-unit cells; a wall WALL_THICKNESS cells thick at x = WALL_X with one gap
@@ -63,6 +65,10 @@ var feed := MultiMeshFeed.new()
 var backend: Node
 var selection: SelectionManager
 var commands: CommandManager
+## E-03 order events of the interactive world (CommandManager ingress and SimulationFacade lifecycle).
+var order_events: EventChannel
+## The RouteMarkers2D or RouteMarkers3D of the interactive world.
+var route_markers: Node
 ## The unit IDs in creation order.
 var ids := PackedInt64Array()
 ## Finished legs: {leg, ticks, seconds, arrived, timed_out}.
@@ -162,6 +168,8 @@ func step() -> String:
 	if total_ticks == 0:
 		first_step_usec = last_sim_usec
 	_read_stage_costs()
+	if order_events != null:
+		sim.emit_order_events(order_events)
 	_publish()
 	if not auto_step:
 		_tick_samples.append(last_sim_usec + last_snapshot_usec)
@@ -368,10 +376,29 @@ func _build_input() -> void:
 	selection.selection_events = selection_channel
 	selection.simulation = sim
 	add_child(selection)
+	order_events = EventChannel.new()
 	commands = CommandManager.new()
 	commands.selection_events = selection_channel
+	commands.order_events = order_events
 	commands.simulation = sim
 	add_child(commands)
+	if dimension == SpatialDimension.DIM_2D:
+		var markers_2d := RouteMarkers2D.new()
+		markers_2d.line_width = 0.25
+		markers_2d.marker_radius = 1.0
+		markers_2d.font_size = 2
+		route_markers = markers_2d
+	else:
+		var markers_3d := RouteMarkers3D.new()
+		markers_3d.marker_radius = 1.2
+		markers_3d.label_offset = 2.0
+		markers_3d.label_pixel_size = 0.06
+		route_markers = markers_3d
+	route_markers.name = "RouteMarkers"
+	route_markers.simulation = sim
+	route_markers.selection_events = selection_channel
+	route_markers.order_events = order_events
+	add_child(route_markers)
 
 
 ## The floor and the wall blocks around the gap, as primitive shapes (no art).

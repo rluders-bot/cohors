@@ -20,7 +20,10 @@ one batched group order sends every unit to its slot in the mirrored block on th
 seeded, so a run repeats from the commit and the seed.
 
 **Controls:** left click or drag selects units (by ID, through the spatial index); right click sends the
-selection to the point as one command; `A` selects every unit; `R` restarts the scenario.
+selection to the point as one command; Shift + right click appends the point as a waypoint
+(`OrderPolicy.APPEND`); `A` selects every unit; `R` restarts the scenario. The routes of the selected units
+are drawn with numbered markers (`RouteMarkers2D` / `RouteMarkers3D`, see `docs/orders.md`); the next
+scripted leg replaces them.
 
 The overlay is a live read-out of the last tick (simulation, snapshot write, presentation update, and the
 five simulation stages) and of the frame time. The measured result (frame and tick p50/p95/p99, stages,

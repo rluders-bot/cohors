@@ -67,6 +67,11 @@ Subclass it for game rules and call `super.validate()` first.
 - **Queued orders (M8-02):** MOVE carries a `policy` and `STOP` cancels the recipients' orders; both reach
   simulated units in the same batched call (one MOVE batch and one STOP batch per run, in queue order).
   The simulation owns the queues: [orders.md](orders.md).
+- **Waypoints (#311):** holding the `queue_action` InputMap action (`queue_order`, Shift in this project)
+  while pressing `command` issues the MOVE with `POLICY_APPEND` (`input_policy()`), so the point joins the
+  end of each recipient's route; without it the MOVE replaces the route. Formation slot orders carry the
+  same policy and, when appended, face from where the routes end (`route_end_facing`). See
+  [orders.md](orders.md#waypoints-and-route-markers).
 - **Clearing:** the queue clears when the selection becomes empty or the team changes.
 
 Tests: `tests/gdscript/test_command_queue.gd`, including an end-to-end move in the 3D sandbox.
