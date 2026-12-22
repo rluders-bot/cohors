@@ -1,3 +1,4 @@
+#pragma warning disable IDE1006 // Method names are snake_case so GDScript can call them.
 namespace RTSFramework.Gameplay;
 
 using System.Collections.Generic;
@@ -93,7 +94,7 @@ public partial class ControlPointsBridge : RefCounted
 	private ControlPoints? _points;
 
 	/// <summary>(Re)creates an empty registry over <paramref name="ownershipService"/>. False when it is null.</summary>
-	public bool Configure(GodotObject ownershipService)
+	public bool configure(GodotObject ownershipService)
 	{
 		if (ownershipService == null)
 		{
@@ -111,7 +112,7 @@ public partial class ControlPointsBridge : RefCounted
 	/// Registers a point anchored to an ownable live entity. False when not configured, when the id is taken,
 	/// when the policy is invalid or when the service does not know the anchor as ownable.
 	/// </summary>
-	public bool AddPoint(int id, Dictionary policy, Vector2 position, long anchor)
+	public bool add_point(int id, Dictionary policy, Vector2 position, long anchor)
 	{
 		if (_points == null || _ownership == null || policy == null)
 		{
@@ -133,7 +134,7 @@ public partial class ControlPointsBridge : RefCounted
 		return true;
 	}
 
-	public bool RemovePoint(int id)
+	public bool remove_point(int id)
 	{
 		if (_points == null || _ownership == null || !_points.Remove(new ControlPointId(id)))
 		{
@@ -143,10 +144,10 @@ public partial class ControlPointsBridge : RefCounted
 		return true;
 	}
 
-	public bool HasPoint(int id) => _points != null && _points.Contains(new ControlPointId(id));
+	public bool has_point(int id) => _points != null && _points.Contains(new ControlPointId(id));
 
 	/// <summary>Registered ids in ascending order.</summary>
-	public int[] GetIds()
+	public int[] get_ids()
 	{
 		var ids = new List<int>();
 		if (_points != null)
@@ -160,37 +161,37 @@ public partial class ControlPointsBridge : RefCounted
 	}
 
 	/// <summary>The lifecycle state, or -1 for an unknown point.</summary>
-	public int GetState(int id) => _points != null && _points.TryGetState(new ControlPointId(id), out var state) ? (int)state : -1;
+	public int get_state(int id) => _points != null && _points.TryGetState(new ControlPointId(id), out var state) ? (int)state : -1;
 
-	public int GetProgress(int id) => _points?.Progress(new ControlPointId(id)) ?? 0;
+	public int get_progress(int id) => _points?.Progress(new ControlPointId(id)) ?? 0;
 
-	public int GetOwner(int id) => _points?.Owner(new ControlPointId(id)) ?? IControlPointOwnership.NoOwner;
+	public int get_owner(int id) => _points?.Owner(new ControlPointId(id)) ?? IControlPointOwnership.NoOwner;
 
-	/// <summary>The team <see cref="GetProgress"/> measures: the capturer of a neutral point, the owner of an owned one.</summary>
-	public int GetCapturer(int id) => _points?.Capturer(new ControlPointId(id)) ?? IControlPointOwnership.NoOwner;
+	/// <summary>The team <c>get_progress</c> measures: the capturer of a neutral point, the owner of an owned one.</summary>
+	public int get_capturer(int id) => _points?.Capturer(new ControlPointId(id)) ?? IControlPointOwnership.NoOwner;
 
-	public long GetRevision(int id) => _points?.Revision(new ControlPointId(id)) ?? 0;
+	public long get_revision(int id) => _points?.Revision(new ControlPointId(id)) ?? 0;
 
-	public long GetAnchor(int id) => (_points?.Anchor(new ControlPointId(id)) ?? EntityId.Invalid).ToGodot();
+	public long get_anchor(int id) => (_points?.Anchor(new ControlPointId(id)) ?? EntityId.Invalid).ToGodot();
 
-	public Vector2 GetPosition(int id)
+	public Vector2 get_position(int id)
 	{
 		var p = _points?.Position(new ControlPointId(id)) ?? default;
 		return new Vector2(p.X, p.Y);
 	}
 
-	public float GetRadius(int id) => _points?.Policy(new ControlPointId(id))?.Radius ?? 0f;
+	public float get_radius(int id) => _points?.Policy(new ControlPointId(id))?.Radius ?? 0f;
 
-	public bool SetLocked(int id, bool locked, long tick) => _points != null && _points.SetLocked(new ControlPointId(id), locked, tick);
+	public bool set_locked(int id, bool locked, long tick) => _points != null && _points.SetLocked(new ControlPointId(id), locked, tick);
 
-	public bool SetDisabled(int id, bool disabled, long tick) => _points != null && _points.SetDisabled(new ControlPointId(id), disabled, tick);
+	public bool set_disabled(int id, bool disabled, long tick) => _points != null && _points.SetDisabled(new ControlPointId(id), disabled, tick);
 
 	/// <summary>
 	/// Advances every point by one tick from one presence snapshot: sample i is entity <c>entities[i]</c> of
 	/// team <c>teams[i]</c> inside point <c>points[i]</c>. Input order does not matter. False, evaluating
 	/// nothing, when not configured or when the arrays differ in length.
 	/// </summary>
-	public bool Evaluate(long tick, int[] points, long[] entities, int[] teams)
+	public bool evaluate(long tick, int[] points, long[] entities, int[] teams)
 	{
 		if (_points == null || points.Length != entities.Length || points.Length != teams.Length)
 		{
@@ -211,7 +212,7 @@ public partial class ControlPointsBridge : RefCounted
 	/// <c>captured</c> (<c>team</c>, <c>previous_owner</c>) and <c>transfer_rejected</c> (<c>requested_owner</c>,
 	/// <c>reason</c>). Grouped in that order; each group keeps its emission order (ascending point id per tick).
 	/// </summary>
-	public Array<Dictionary> DrainEvents()
+	public Array<Dictionary> drain_events()
 	{
 		var events = new Array<Dictionary>();
 		if (_points == null)

@@ -45,7 +45,7 @@ var _label := Label.new()
 func _ready() -> void:
 	add_child(registry)
 	service = OwnershipService.new(registry)
-	points.Configure(service)
+	points.configure(service)
 	_root = Node3D.new() if dimension == 3 else Node2D.new()
 	add_child(_root)
 	if dimension == 3:
@@ -58,7 +58,7 @@ func _ready() -> void:
 		_origin = Vector3(60, 0, 0)
 	for id: int in POINTS:
 		var flag := _spawn_entity(Ownership.NEUTRAL)
-		points.AddPoint(id, POLICY, POINTS[id], flag.entity_id)
+		points.add_point(id, POLICY, POINTS[id], flag.entity_id)
 		_point_markers[id] = _make_marker(POINTS[id], Color.GRAY, 0.8)
 	for team: int in ROUTES:
 		for i in SQUAD_SIZE:
@@ -77,7 +77,7 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_SPACE:
 		_b_locked = not _b_locked
-		points.SetLocked(2, _b_locked, tick)
+		points.set_locked(2, _b_locked, tick)
 
 
 func _process(delta: float) -> void:
@@ -98,18 +98,18 @@ func step() -> void:
 	var teams := PackedInt32Array()
 	# Host-side presence adapter: a distance check per point (a game would use its spatial query).
 	for id: int in POINTS:
-		var radius: float = points.GetRadius(id)
+		var radius: float = points.get_radius(id)
 		for unit in _units:
 			if (unit["pos"] as Vector2).distance_to(POINTS[id]) <= radius:
 				ids.append(id)
 				entities.append((unit["entity"] as BaseEntity).entity_id)
 				teams.append(unit["team"])
-	points.Evaluate(tick, ids, entities, teams)
-	for event in points.DrainEvents():
+	points.evaluate(tick, ids, entities, teams)
+	for event in points.drain_events():
 		_log(event)
 	if tick % TICKS_PER_SECOND == 0:
 		for id: int in POINTS:
-			var owner: int = points.GetOwner(id)
+			var owner: int = points.get_owner(id)
 			if scores.has(owner):
 				scores[owner] += 1
 
@@ -143,12 +143,12 @@ func _refresh() -> void:
 	var states := ["neutral", "owned", "contested", "locked", "disabled"]
 	var rows: Array[String] = []
 	for id: int in POINTS:
-		var owner: int = points.GetOwner(id)
-		var state: int = points.GetState(id)
+		var owner: int = points.get_owner(id)
+		var state: int = points.get_state(id)
 		var color: Color = Color.GOLD if state == 2 else TEAM_COLORS.get(owner, Color.GRAY)
 		_set_color(_point_markers[id], color)
 		rows.append("%s: %s owner %d progress %d/%d (team %d)" % [POINT_NAMES[id], states[state], owner,
-			points.GetProgress(id), POLICY["capture_threshold"], points.GetCapturer(id)])
+			points.get_progress(id), POLICY["capture_threshold"], points.get_capturer(id)])
 	for unit in _units:
 		_place(unit["marker"], unit["pos"], 0.3)
 	_label.text = "Hold the line: 1 score per owned point per second. Space: lock B.\nscore blue %d  red %d\n%s\n%s" % [

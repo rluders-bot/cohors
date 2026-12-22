@@ -35,7 +35,7 @@ func before_test() -> void:
 	channel.subscribe(func(event: GameEvent) -> void: ownership_events.append(event))
 	service = OwnershipService.new(registry, channel)
 	points = ControlPointsBridge.new()
-	assert_bool(points.Configure(service)).is_true()
+	assert_bool(points.configure(service)).is_true()
 	flag = _entity(Ownership.NEUTRAL)
 	tick = 0
 
@@ -65,8 +65,8 @@ func _step(samples: Array = []) -> Array[Dictionary]:
 		ids.append(sample[0])
 		entities.append(sample[1])
 		teams.append(sample[2])
-	assert_bool(points.Evaluate(tick, ids, entities, teams)).is_true()
-	return points.DrainEvents()
+	assert_bool(points.evaluate(tick, ids, entities, teams)).is_true()
+	return points.drain_events()
 
 
 func _types(events: Array[Dictionary]) -> Array:
@@ -75,12 +75,12 @@ func _types(events: Array[Dictionary]) -> Array:
 
 func test_capture_commits_the_anchor_owner_through_the_service() -> void:
 	var unit := _entity(1)
-	assert_bool(points.AddPoint(7, POLICY, Vector2(4, 5), flag.entity_id)).is_true()
-	assert_int(points.GetState(7)).is_equal(NEUTRAL_STATE)
-	assert_int(points.GetOwner(7)).is_equal(Ownership.NEUTRAL)
+	assert_bool(points.add_point(7, POLICY, Vector2(4, 5), flag.entity_id)).is_true()
+	assert_int(points.get_state(7)).is_equal(NEUTRAL_STATE)
+	assert_int(points.get_owner(7)).is_equal(Ownership.NEUTRAL)
 	assert_array(_types(_step([[7, unit.entity_id, 1]]))).is_empty()
-	assert_int(points.GetProgress(7)).is_equal(1)
-	assert_int(points.GetCapturer(7)).is_equal(1)
+	assert_int(points.get_progress(7)).is_equal(1)
+	assert_int(points.get_capturer(7)).is_equal(1)
 	_step([[7, unit.entity_id, 1]])
 	var events := _step([[7, unit.entity_id, 1]])
 	assert_array(_types(events)).contains_exactly(["state_changed", "captured"])
@@ -91,7 +91,7 @@ func test_capture_commits_the_anchor_owner_through_the_service() -> void:
 	assert_int(events[1]["tick"]).is_equal(3)
 	# The anchor holds the owner; the service validated, counted and announced the change.
 	assert_int(flag.team).is_equal(1)
-	assert_int(points.GetOwner(7)).is_equal(1)
+	assert_int(points.get_owner(7)).is_equal(1)
 	assert_int(service.revision_of(flag.entity_id)).is_equal(1)
 	assert_int(ownership_events.size()).is_equal(1)
 	assert_int(ownership_events[0].subject).is_equal(flag.entity_id)
@@ -105,9 +105,9 @@ func test_capture_commits_the_anchor_owner_through_the_service() -> void:
 func test_enemy_neutralizes_then_captures_an_owned_point() -> void:
 	flag.team = 0
 	var enemy := _entity(1)
-	assert_bool(points.AddPoint(1, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
-	assert_int(points.GetState(1)).is_equal(OWNED_STATE)
-	assert_int(points.GetProgress(1)).is_equal(3)
+	assert_bool(points.add_point(1, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
+	assert_int(points.get_state(1)).is_equal(OWNED_STATE)
+	assert_int(points.get_progress(1)).is_equal(3)
 	_step([[1, enemy.entity_id, 1]])
 	_step([[1, enemy.entity_id, 1]])
 	var events := _step([[1, enemy.entity_id, 1]])
@@ -125,16 +125,16 @@ func test_enemy_neutralizes_then_captures_an_owned_point() -> void:
 func test_contested_point_pauses_and_invalid_teams_are_ignored() -> void:
 	var blue := _entity(0)
 	var red := _entity(1)
-	assert_bool(points.AddPoint(2, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
+	assert_bool(points.add_point(2, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
 	_step([[2, blue.entity_id, 0]])
 	var events := _step([[2, red.entity_id, 1], [2, blue.entity_id, 0]])
 	assert_array(_types(events)).contains_exactly(["state_changed"])
 	assert_int(events[0]["to"]).is_equal(CONTESTED_STATE)
-	assert_int(points.GetProgress(2)).is_equal(1)
+	assert_int(points.get_progress(2)).is_equal(1)
 	# NEUTRAL and an out-of-range team never count as present, so blue holds the point alone.
 	events = _step([[2, blue.entity_id, 0], [2, red.entity_id, Ownership.NEUTRAL], [2, red.entity_id, 0x10000]])
 	assert_int(events[0]["to"]).is_equal(NEUTRAL_STATE)
-	assert_int(points.GetProgress(2)).is_equal(2)
+	assert_int(points.get_progress(2)).is_equal(2)
 	assert_int(flag.team).is_equal(Ownership.NEUTRAL)
 
 
@@ -142,7 +142,7 @@ func test_refused_transfer_keeps_the_owner_and_reports_once_per_streak() -> void
 	var refusing := RefuseLocked.new()
 	service.policy = refusing
 	var unit := _entity(1)
-	assert_bool(points.AddPoint(3, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
+	assert_bool(points.add_point(3, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
 	_step([[3, unit.entity_id, 1]])
 	_step([[3, unit.entity_id, 1]])
 	var events := _step([[3, unit.entity_id, 1]])
@@ -158,57 +158,57 @@ func test_refused_transfer_keeps_the_owner_and_reports_once_per_streak() -> void
 
 func test_owner_changed_outside_resets_progress() -> void:
 	var unit := _entity(1)
-	assert_bool(points.AddPoint(4, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
+	assert_bool(points.add_point(4, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
 	_step([[4, unit.entity_id, 1]])
 	service.submit(OwnershipRequest.create(flag.entity_id, 2))
 	assert_bool(service.commit()[0].accepted).is_true()
-	assert_int(points.GetOwner(4)).is_equal(2)
+	assert_int(points.get_owner(4)).is_equal(2)
 	var events := _step()
 	assert_array(_types(events)).contains_exactly(["state_changed"])
 	assert_int(events[0]["to"]).is_equal(OWNED_STATE)
-	assert_int(points.GetProgress(4)).is_equal(3)
+	assert_int(points.get_progress(4)).is_equal(3)
 
 
 func test_anchor_removed_makes_the_point_neutral_and_refuses_capture() -> void:
 	var unit := _entity(1)
-	assert_bool(points.AddPoint(5, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
+	assert_bool(points.add_point(5, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
 	var anchor_id := flag.entity_id
 	root.remove_child(flag)
 	flag.free()
-	assert_int(points.GetOwner(5)).is_equal(Ownership.NEUTRAL)
+	assert_int(points.get_owner(5)).is_equal(Ownership.NEUTRAL)
 	_step([[5, unit.entity_id, 1]])
 	_step([[5, unit.entity_id, 1]])
 	var events := _step([[5, unit.entity_id, 1]])
 	assert_array(_types(events)).contains_exactly(["transfer_rejected"])
 	assert_str(events[0]["reason"]).is_equal(Ownership.REASON_TARGET_MISSING)
-	assert_int(points.GetAnchor(5)).is_equal(anchor_id)
+	assert_int(points.get_anchor(5)).is_equal(anchor_id)
 
 
 func test_registry_validates_points() -> void:
-	assert_bool(points.AddPoint(1, POLICY, Vector2(1, 2), flag.entity_id)).is_true()
-	assert_bool(points.AddPoint(1, POLICY, Vector2.ZERO, flag.entity_id)).is_false()  # id taken
-	assert_bool(points.AddPoint(2, {"capture_threshold": 0, "capture_rate": 1, "neutralize_rate": 1}, Vector2.ZERO, flag.entity_id)).is_false()
-	assert_bool(points.AddPoint(2, {"capture_rate": 1}, Vector2.ZERO, flag.entity_id)).is_false()
-	assert_bool(points.AddPoint(2, POLICY, Vector2.ZERO, EntityId.INVALID)).is_false()
-	assert_bool(points.AddPoint(2, POLICY, Vector2.ZERO, EntityId.pack(999, 1))).is_false()  # not a live entity
-	assert_bool(points.AddPoint(2, POLICY.merged({"radius": 2.5}), Vector2.ZERO, flag.entity_id)).is_true()
-	assert_array(Array(points.GetIds())).contains_exactly([1, 2])
-	assert_vector(points.GetPosition(1)).is_equal(Vector2(1, 2))
-	assert_float(points.GetRadius(2)).is_equal(2.5)
-	assert_bool(points.Evaluate(1, PackedInt32Array([1]), PackedInt64Array(), PackedInt32Array([0]))).is_false()
-	assert_bool(points.RemovePoint(1)).is_true()
-	assert_bool(points.HasPoint(1)).is_false()
-	assert_int(points.GetState(1)).is_equal(-1)
-	assert_bool(ControlPointsBridge.new().AddPoint(1, POLICY, Vector2.ZERO, flag.entity_id)).is_false()  # not configured
+	assert_bool(points.add_point(1, POLICY, Vector2(1, 2), flag.entity_id)).is_true()
+	assert_bool(points.add_point(1, POLICY, Vector2.ZERO, flag.entity_id)).is_false()  # id taken
+	assert_bool(points.add_point(2, {"capture_threshold": 0, "capture_rate": 1, "neutralize_rate": 1}, Vector2.ZERO, flag.entity_id)).is_false()
+	assert_bool(points.add_point(2, {"capture_rate": 1}, Vector2.ZERO, flag.entity_id)).is_false()
+	assert_bool(points.add_point(2, POLICY, Vector2.ZERO, EntityId.INVALID)).is_false()
+	assert_bool(points.add_point(2, POLICY, Vector2.ZERO, EntityId.pack(999, 1))).is_false()  # not a live entity
+	assert_bool(points.add_point(2, POLICY.merged({"radius": 2.5}), Vector2.ZERO, flag.entity_id)).is_true()
+	assert_array(Array(points.get_ids())).contains_exactly([1, 2])
+	assert_vector(points.get_position(1)).is_equal(Vector2(1, 2))
+	assert_float(points.get_radius(2)).is_equal(2.5)
+	assert_bool(points.evaluate(1, PackedInt32Array([1]), PackedInt64Array(), PackedInt32Array([0]))).is_false()
+	assert_bool(points.remove_point(1)).is_true()
+	assert_bool(points.has_point(1)).is_false()
+	assert_int(points.get_state(1)).is_equal(-1)
+	assert_bool(ControlPointsBridge.new().add_point(1, POLICY, Vector2.ZERO, flag.entity_id)).is_false()  # not configured
 
 
 func test_locked_point_freezes_progress() -> void:
 	var unit := _entity(1)
-	assert_bool(points.AddPoint(6, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
-	assert_bool(points.SetLocked(6, true, 0)).is_true()
-	var events := points.DrainEvents()
+	assert_bool(points.add_point(6, POLICY, Vector2.ZERO, flag.entity_id)).is_true()
+	assert_bool(points.set_locked(6, true, 0)).is_true()
+	var events := points.drain_events()
 	assert_int(events[0]["to"]).is_equal(3)
 	for i in 5:
 		_step([[6, unit.entity_id, 1]])
-	assert_int(points.GetProgress(6)).is_equal(0)
+	assert_int(points.get_progress(6)).is_equal(0)
 	assert_int(flag.team).is_equal(Ownership.NEUTRAL)
