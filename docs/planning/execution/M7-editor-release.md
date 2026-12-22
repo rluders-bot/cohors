@@ -276,10 +276,10 @@ invalidates the comparison.
 
 ## M7 completion checklist
 
-- [ ] Editor registration, inspectors, and validation are usable.
-- [ ] The debug dock exposes navigation, vision, movement, and tick data.
-- [ ] The public API, tutorials, and changelog are published.
-- [ ] A versioned desktop release and an installable addon package exist.
-- [ ] The 5k/10k report is public and compared against the budgets.
-- [ ] The console support decision is evidence-based.
-- [ ] An external developer can build a prototype without reading internals.
+- [x] Editor registration, inspectors, and validation are usable. (#203)
+- [x] The debug dock exposes navigation, vision, movement, and tick data. (#201)
+- [x] The public API, tutorials, and changelog are published. (#244)
+- [ ] A versioned desktop release and an installable addon package exist. *Open: the release pipeline (#204, #246, #286) and the rolling `dev` pre-release (#291) exist, but no `v0.1.0` tag or release yet.*
+- [x] The 5k/10k report is public and compared against the budgets. (#205)
+- [x] The console support decision is evidence-based. (#205)
+- [ ] An external developer can build a prototype without reading internals. *Open: the tutorials are published (#244), but no external developer has tried them yet.*

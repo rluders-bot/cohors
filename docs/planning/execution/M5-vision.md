@@ -263,11 +263,11 @@ disabled.
 
 ## M5 completion checklist
 
-- [ ] Visibility is computed on the grid backend, not by per-unit Area nodes.
-- [ ] The C# and C++ backends agree on visibility within tolerance.
-- [ ] `VisionManager` creates no per-unit vision nodes on the new backend.
-- [ ] The minimap reads IDs and backend visibility, filtered by the observing team.
-- [ ] Fog, reveal, and hide events are batched.
-- [ ] 2D and 3D parity tests pass.
-- [ ] The old `revealed_units` group dependency is gone.
-- [ ] Memory and node count are measured before and after.
+- [x] Visibility is computed on the grid backend, not by per-unit Area nodes. (#194, #195)
+- [x] The C# and C++ backends agree on visibility within tolerance. (#196)
+- [x] `VisionManager` creates no per-unit vision nodes on the new backend. (#195)
+- [x] The minimap reads IDs and backend visibility, filtered by the observing team. (#208)
+- [x] Fog, reveal, and hide events are batched. (#195)
+- [x] 2D and 3D parity tests pass. (#240)
+- [x] The old `revealed_units` group dependency is gone. (#240)
+- [x] Memory and node count are measured before and after. (#195)

@@ -34,6 +34,22 @@ User-facing outputs of the plan: the [tutorials](../../website/content/docs/tuto
 under [reference/](../../website/content/docs/reference/contracts.mdx), and the
 [changelog](../../CHANGELOG.md) (M7-03).
 
+## Keeping SEQUENCE.md in step with GitHub
+
+`tools/planning/check-sequence.sh` reads every task row of the
+[execution/SEQUENCE.md](execution/SEQUENCE.md) status tables (§3) and compares its Status column with
+the GitHub issue it names (`gh issue view N --json state,stateReason`). It prints each mismatch and
+exits 1 if there is one. A mismatch is:
+
+- **Done**, but the issue is open;
+- **Blocked** or **Ready**, but the issue is closed as completed;
+- **Cancelled**, but the issue is closed as completed;
+- the issue is closed as not planned, but the row is not **Cancelled**.
+
+Run it before you update the status snapshot, and fix every row it reports. It needs an authenticated
+`gh`, so it runs locally and is not part of CI. `COHORS_REPO` selects another repository (default
+`rluders/cohors`). `tools/planning/test-check-sequence.sh` tests it with a fake `gh`.
+
 ## Precedence when pages disagree
 
 ADRs (`plan/08`) → task text in `execution/M*.md` → `execution/SEQUENCE.md` → other `plan/` pages →
