@@ -118,7 +118,33 @@ Tests: `tests/csharp/ConstructionSystemTest.cs` (grid adapter, gridless box adap
 Cost: [performance/construction/report.md](performance/construction/report.md) (placement batches and 1,000 sites
 taking work; local runs only, not the reference machine).
 
+## Build sidebar (#14)
+
+`addons/cohors/features/construction/ui/construction_sidebar.gd` (`ConstructionSidebar`, a `PanelContainer`) is the
+player-facing Command & Conquer flow on top of the facade: build first, then place the finished building.
+
+- **Queue and progress** are a C# `ProductionModel` (C-18) keyed by the sidebar's own handles; a building takes
+  `RequiredWork / work_per_second` seconds. `advance(seconds)` is the only clock (`auto_advance` calls it from
+  `_physics_process`; a host with a tick turns that off). While any building is ready, `advance` does nothing: the
+  next one waits until the ready one is placed or dropped.
+- **Placement** is the bridge's: every ghost move is `preview()` (read-only), the click is `commit()` with
+  `request_id` counting up from `request_id_base`. On acceptance the sidebar calls `contribute_batch` once with the
+  definition's whole `RequiredWork` and the producer as builder, so `site_placed`, `site_started` and
+  `site_completed` fire synchronously and the host's usual completion handler spawns the building. Then
+  `building_placed(definition, site)` fires with the completed site. If a listener ends the site before it
+  completes, the building stays ready and placement goes on.
+- **Cancel**: right click or Escape during placement returns the building to ready (nothing lost); right click on a
+  button cancels that building's most recently queued item, else drops a ready one. No costs are charged or
+  refunded: an economy is the game's.
+- **Host side**: the sidebar does not draw the ghost or read the camera. The host sets `screen_to_ground` and draws
+  from `placement_updated(definition, position, rotation, result)`. The demo snaps footprints to whole cells and
+  tints a ColorRect (2D) or a box (3D).
+
+Tests: `tests/gdscript/test_construction_sidebar.gd` (queue, hold, full queue, cancel, preview, place, rejected and
+cancelled placement, a listener ending the site, real input events) and the sidebar case in
+`tests/gdscript/test_construction_demo.gd` (2D and 3D).
+
 ## Not here
 
-Placement UI, ghosts, cursor, effects, builder AI and assignment, a catalog contract/event ID, and a builder-task
-adapter (#214 can consume `Contribute` later).
+Effects, cursors, costs and refunds in the sidebar, tech trees, worker-built sites in the sidebar flow, builder AI and
+assignment, a catalog contract/event ID, and a builder-task adapter (#214 can consume `Contribute` later).
