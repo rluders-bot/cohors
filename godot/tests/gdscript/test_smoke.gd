@@ -26,6 +26,6 @@ func test_interop_probe_is_a_csharp_global_class() -> void:
 
 func test_interop_probe_checksum_from_gdscript() -> void:
 	var probe: Node = auto_free(load(PROBE_SCRIPT).new())
-	assert_int(probe.ComputeChecksum(0)).is_equal(7)
-	assert_int(probe.ComputeChecksum(5)).is_equal(162)
-	assert_int(probe.ComputeChecksum(-1)).is_equal(-24)
+	assert_int(probe.compute_checksum(0)).is_equal(7)
+	assert_int(probe.compute_checksum(5)).is_equal(162)
+	assert_int(probe.compute_checksum(-1)).is_equal(-24)

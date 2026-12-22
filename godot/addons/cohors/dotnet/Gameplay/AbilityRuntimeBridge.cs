@@ -10,7 +10,7 @@ using RTSFramework.Movement;
 /// GDScript-facing handle on one <see cref="AbilityRuntime"/> (M10-02). GDScript authors definitions (a
 /// Dictionary) and the game-specific handler (a Callable); C# owns validation, cooldowns, charges and ordering.
 /// The boundary is crossed in batches, never per entity per frame: target states arrive as one packed array
-/// per tick (<see cref="SetTargetStates"/>), results leave as one Array per tick (<see cref="DrainResults"/>),
+/// per tick (<see cref="set_target_states"/>), results leave as one Array per tick (<see cref="drain_results"/>),
 /// and a handler Callable runs only when an activation is accepted.
 /// Definition keys: id, target_kind (0 none, 1 self, 2 entity, 3 ground point), target_rule (0 hostile,
 /// 1 friendly, 2 any), range, cooldown_ticks, cast_ticks, max_charges, charge_recharge_ticks, passive, cost, payload.
@@ -73,7 +73,7 @@ public partial class AbilityRuntimeBridge : RefCounted
 	internal AbilityRuntime Runtime => _runtime;
 
 	/// <summary>Optional cost seam: reserve(owner, ability_id, cost) -> int (0 rejects), commit(id), release(id).</summary>
-	public void SetCostCallables(Callable reserve, Callable commit, Callable release)
+	public void set_cost_callables(Callable reserve, Callable commit, Callable release)
 	{
 		_costs.Reserve = reserve;
 		_costs.Commit = commit;
@@ -81,7 +81,7 @@ public partial class AbilityRuntimeBridge : RefCounted
 	}
 
 	/// <summary>Replaces the target table in one call: ids, and per id x, y, height, team, alive (5 floats).</summary>
-	public bool SetTargetStates(long[] ids, float[] data)
+	public bool set_target_states(long[] ids, float[] data)
 	{
 		if (data.Length != ids.Length * 5)
 		{
@@ -99,7 +99,7 @@ public partial class AbilityRuntimeBridge : RefCounted
 
 	private static int Int(Dictionary d, string key, int fallback) => d.TryGetValue(key, out var v) ? v.AsInt32() : fallback;
 
-	public bool RegisterAbility(Dictionary definition, Callable handler)
+	public bool register_ability(Dictionary definition, Callable handler)
 	{
 		var spec = new AbilitySpec
 		{
@@ -118,33 +118,33 @@ public partial class AbilityRuntimeBridge : RefCounted
 		return _runtime.Register(spec, new CallableHandler(handler));
 	}
 
-	public int Grant(long owner, string abilityId) => _runtime.Grant(EntityId.FromGodot(owner), abilityId);
+	public int grant(long owner, string abilityId) => _runtime.Grant(EntityId.FromGodot(owner), abilityId);
 
 	/// <summary>Grants a second slot of an ability the owner already has (the host explicitly allows duplicates).</summary>
-	public int GrantDuplicate(long owner, string abilityId) => _runtime.Grant(EntityId.FromGodot(owner), abilityId, allowDuplicate: true);
+	public int grant_duplicate(long owner, string abilityId) => _runtime.Grant(EntityId.FromGodot(owner), abilityId, allowDuplicate: true);
 
-	public bool RevokeSlot(long owner, int slot) => _runtime.Revoke(EntityId.FromGodot(owner), slot);
-	public bool RemoveOwner(long owner) => _runtime.RemoveOwner(EntityId.FromGodot(owner));
+	public bool revoke_slot(long owner, int slot) => _runtime.Revoke(EntityId.FromGodot(owner), slot);
+	public bool remove_owner(long owner) => _runtime.RemoveOwner(EntityId.FromGodot(owner));
 
-	/// <summary>Stages an activation; returns its sequence number. Resolved at the next <see cref="Tick"/>.</summary>
-	public long Submit(long owner, int slot, int targetKind, long targetEntity, float x, float y)
+	/// <summary>Stages an activation; returns its sequence number. Resolved at the next <see cref="tick"/>.</summary>
+	public long submit(long owner, int slot, int targetKind, long targetEntity, float x, float y)
 	{
 		var kind = (AbilityTargetKind)targetKind;
 		var target = new AbilityTarget(kind, EntityId.FromGodot(targetEntity), new Vec2(x, y));
 		return _runtime.Submit(EntityId.FromGodot(owner), slot, target);
 	}
 
-	public bool CancelRequest(long sequence) => _runtime.CancelRequest(sequence);
-	public bool Cancel(long owner) => _runtime.Cancel(EntityId.FromGodot(owner));
-	public bool Interrupt(long owner, string reason) => _runtime.Interrupt(EntityId.FromGodot(owner), reason);
+	public bool cancel_request(long sequence) => _runtime.CancelRequest(sequence);
+	public bool cancel(long owner) => _runtime.Cancel(EntityId.FromGodot(owner));
+	public bool interrupt(long owner, string reason) => _runtime.Interrupt(EntityId.FromGodot(owner), reason);
 
-	public void Tick(long tick) => _runtime.Tick(tick);
+	public void tick(long tick) => _runtime.Tick(tick);
 
-	public int GetCooldownRemaining(long owner, int slot) => _runtime.CooldownRemaining(EntityId.FromGodot(owner), slot);
-	public int GetCharges(long owner, int slot) => _runtime.Charges(EntityId.FromGodot(owner), slot);
+	public int get_cooldown_remaining(long owner, int slot) => _runtime.CooldownRemaining(EntityId.FromGodot(owner), slot);
+	public int get_charges(long owner, int slot) => _runtime.Charges(EntityId.FromGodot(owner), slot);
 
 	/// <summary>All terminal results since the last call, as Dictionaries: tick, sequence, owner, slot, ability, outcome (name), reason, payload.</summary>
-	public Array<Dictionary> DrainResults()
+	public Array<Dictionary> drain_results()
 	{
 		var list = new Array<Dictionary>();
 		foreach (var r in _runtime.Results)

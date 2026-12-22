@@ -23,7 +23,7 @@ public partial class AttributeBridge : RefCounted
 	/// Dictionaries with <c>id</c> (int), <c>key</c>, <c>unit</c> (String), <c>default</c>, <c>min</c>, <c>max</c> (float).
 	/// Returns "" or the error name; on error the previous configuration is kept.
 	/// </summary>
-	public string Configure(Array<Dictionary> definitions)
+	public string configure(Array<Dictionary> definitions)
 	{
 		var list = new List<AttributeDefinition>(definitions.Count);
 		foreach (var d in definitions)
@@ -45,18 +45,18 @@ public partial class AttributeBridge : RefCounted
 		return "";
 	}
 
-	public bool IsConfigured() => _set != null;
+	public bool is_configured() => _set != null;
 
 	/// <summary>The set behind this bridge, for other C# bridges that share its registry (M10-04 team context).</summary>
 	internal AttributeSet? Set => _set;
 
-	public long GetRevision() => _set?.Revision ?? 0;
+	public long get_revision() => _set?.Revision ?? 0;
 
 	/// <summary>The attribute ID for a key, or -1.</summary>
-	public int GetAttributeId(string key) =>
+	public int get_attribute_id(string key) =>
 		_set != null && _set.Registry.TryGetId(key, out var id) ? id.Value : -1;
 
-	public string SetBaseBatch(long[] entities, int attribute, float[] values)
+	public string set_base_batch(long[] entities, int attribute, float[] values)
 	{
 		if (_set == null)
 		{
@@ -69,9 +69,9 @@ public partial class AttributeBridge : RefCounted
 	/// Applies one modifier to every entity in <paramref name="entities"/>. <paramref name="op"/> is 0 add,
 	/// 1 multiply, 2 override; <paramref name="sourceKind"/> is 0 owner key, 1 entity ID;
 	/// <paramref name="expiresAtTick"/> below 0 means no expiry. Returns the modifier IDs (empty on rejection;
-	/// check <see cref="GetLastError"/>).
+	/// check <see cref="get_last_error"/>).
 	/// </summary>
-	public long[] AddModifierBatch(long[] entities, int attribute, int op, float value, long sourceValue, int sourceKind, int priority, long expiresAtTick)
+	public long[] add_modifier_batch(long[] entities, int attribute, int op, float value, long sourceValue, int sourceKind, int priority, long expiresAtTick)
 	{
 		_lastError = AttributeError.None;
 		if (_set == null)
@@ -102,11 +102,11 @@ public partial class AttributeBridge : RefCounted
 
 	private AttributeError _lastError;
 
-	/// <summary>The error name of the last <see cref="AddModifierBatch"/> call ("" for none).</summary>
-	public string GetLastError() => _lastError.Name();
+	/// <summary>The error name of the last <see cref="add_modifier_batch"/> call ("" for none).</summary>
+	public string get_last_error() => _lastError.Name();
 
 	/// <summary>Removes the listed modifiers (idempotent). Returns how many existed.</summary>
-	public int RemoveModifierBatch(long[] modifierIds)
+	public int remove_modifier_batch(long[] modifierIds)
 	{
 		if (_set == null)
 		{
@@ -120,12 +120,12 @@ public partial class AttributeBridge : RefCounted
 		return _set.RemoveModifiers(ids);
 	}
 
-	public int RemoveBySource(long sourceValue, int sourceKind) =>
+	public int remove_by_source(long sourceValue, int sourceKind) =>
 		_set?.RemoveBySource(new ModifierSource((SourceKind)sourceKind, unchecked((ulong)sourceValue))) ?? 0;
 
-	public int ExpireDue(long tick) => _set?.ExpireDue(tick) ?? 0;
+	public int expire_due(long tick) => _set?.ExpireDue(tick) ?? 0;
 
-	public int RemoveEntities(long[] entities)
+	public int remove_entities(long[] entities)
 	{
 		var removed = 0;
 		if (_set == null)
@@ -139,13 +139,13 @@ public partial class AttributeBridge : RefCounted
 		return removed;
 	}
 
-	public int Recompute() => _set?.Recompute() ?? 0;
+	public int recompute() => _set?.Recompute() ?? 0;
 
 	/// <summary>
 	/// Evaluated values of one attribute for <paramref name="entities"/>, in order; unknown entities give NaN.
-	/// One call, one revision (<see cref="GetRevision"/>).
+	/// One call, one revision (<see cref="get_revision"/>).
 	/// </summary>
-	public float[] EvaluateBatch(long[] entities, int attribute)
+	public float[] evaluate_batch(long[] entities, int attribute)
 	{
 		var output = new float[entities.Length];
 		if (_set == null)

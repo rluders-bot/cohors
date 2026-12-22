@@ -25,7 +25,7 @@ namespace RTSFramework.Simulation.Hosting;
 public partial class SimulationDriver : Node
 {
 	[Signal]
-	public delegate void SteppedEventHandler(long tick, int stepsRun, int droppedSteps);
+	public delegate void steppedEventHandler(long tick, int stepsRun, int droppedSteps);
 
 	private SimulationWorld? _world;
 	private SimulationConfig? _config;
@@ -134,7 +134,7 @@ public partial class SimulationDriver : Node
 		}
 		if (steps > 0 || Accumulator.LastDroppedSteps > 0)
 		{
-			EmitSignal(SignalName.Stepped, (long)World.Tick, steps, Accumulator.LastDroppedSteps);
+			EmitSignal(SignalName.stepped, (long)World.Tick, steps, Accumulator.LastDroppedSteps);
 		}
 	}
 

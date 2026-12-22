@@ -61,6 +61,15 @@ scripts live now is in the [migration notes](website/content/docs/reference/migr
   optional ground snap; the copies regenerate when the path changes, and **Bake** keeps them as plain
   nodes. See [Map authoring](website/content/docs/systems/map-authoring.mdx).
 
+### Changed
+
+- **Breaking (#299).** The older C# bridges now expose snake_case names to GDScript, like the rest of the
+  addon: `AbilityRuntimeBridge`, `AttributeBridge`, `AttackBridge`, `CoverBridge`, `DamageModelBridge`,
+  `LineOfFireBridge`, `ProjectileSimulationBridge` (including `Count` → `count`) and `FrameworkInteropProbe`
+  methods, and the `ProductionModel` (`queued`, `started`, `progress`, `completed`) and `SimulationDriver`
+  (`stepped`) signals. No aliases are kept; the full old → new list is in the
+  [migration notes](website/content/docs/reference/migration.mdx#breaking-changes-snake_case-bridge-names).
+
 ### Known gaps
 
 - The editor plugin registers no node types yet (`plugin_types.gd` is empty).

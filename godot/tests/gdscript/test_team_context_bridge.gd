@@ -22,12 +22,12 @@ func _strike(caster: int, kind: int, target: int, x: float, y: float, tick: int,
 func _make() -> TeamContextBridge:
 	runs.clear()
 	attributes = AttributeBridge.new()
-	assert_str(attributes.Configure([
+	assert_str(attributes.configure([
 		{"id": BUILD_SPEED, "key": "build_speed", "unit": "x", "default": 1.0, "min": 0.0, "max": 10.0},
 	])).is_empty()
-	assert_str(attributes.SetBaseBatch(PackedInt64Array([UNIT_A, UNIT_B]), BUILD_SPEED, PackedFloat32Array([2.0, 2.0]))).is_empty()
+	assert_str(attributes.set_base_batch(PackedInt64Array([UNIT_A, UNIT_B]), BUILD_SPEED, PackedFloat32Array([2.0, 2.0]))).is_empty()
 	abilities = AbilityRuntimeBridge.new()
-	assert_bool(abilities.RegisterAbility(
+	assert_bool(abilities.register_ability(
 		{"id": STRIKE, "target_kind": 3, "target_rule": 2, "range": 0.0, "cooldown_ticks": 5}, _strike)).is_true()
 	var teams := TeamContextBridge.new()
 	assert_str(teams.configure(attributes, abilities)).is_empty()
@@ -71,12 +71,12 @@ func test_activation_runs_once_in_the_ability_runtime_and_only_for_the_holder() 
 	assert_array(_errors(results)).contains_exactly(["", "", "CapabilityNotHeld"])
 	assert_str(results[1]["kind"]).is_equal("Activate")
 	assert_int(runs.size()).is_equal(0)
-	abilities.Tick(1)
+	abilities.tick(1)
 	assert_int(runs.size()).is_equal(1)
 	assert_int(runs[0]["owner"]).is_equal(teams.get_team_owner(RED))
 	assert_float(runs[0]["x"]).is_equal(4.0)
 	assert_float(runs[0]["y"]).is_equal(6.0)
-	var outcomes: Array = abilities.DrainResults()
+	var outcomes: Array = abilities.drain_results()
 	assert_int(outcomes.size()).is_equal(1)
 	assert_str(outcomes[0]["outcome"]).is_equal("Succeeded")
 	assert_int(teams.get_cooldown_remaining(RED, STRIKE)).is_equal(5)
@@ -84,8 +84,8 @@ func test_activation_runs_once_in_the_ability_runtime_and_only_for_the_holder() 
 	# The cooldown is the runtime's: a second activation is accepted by the team, refused by the runtime.
 	teams.stage_activate(RED, STRIKE, 3, 0, 4.0, 6.0)
 	assert_array(_errors(teams.commit(2))).contains_exactly([""])
-	abilities.Tick(2)
-	assert_str(abilities.DrainResults()[0]["outcome"]).is_equal("OnCooldown")
+	abilities.tick(2)
+	assert_str(abilities.drain_results()[0]["outcome"]).is_equal("OnCooldown")
 	assert_int(runs.size()).is_equal(1)
 
 
@@ -133,13 +133,13 @@ func test_refusals_are_reported_per_change_and_invalid_input_stages_nothing() ->
 	assert_str(results[3]["detail"]).contains("unknown_ability")
 	# Mismatched batch lengths and a reconfigured attribute bridge give NaN, not a stale value.
 	assert_bool(is_nan(teams.evaluate_entities(PackedInt64Array([UNIT_A]), PackedInt32Array(), BUILD_SPEED)[0])).is_true()
-	attributes.Configure([{"id": BUILD_SPEED, "key": "build_speed", "unit": "x", "default": 1.0, "min": 0.0, "max": 10.0}])
+	attributes.configure([{"id": BUILD_SPEED, "key": "build_speed", "unit": "x", "default": 1.0, "min": 0.0, "max": 10.0}])
 	assert_bool(is_nan(teams.evaluate_entities(PackedInt64Array([UNIT_A]), PackedInt32Array([RED]), BUILD_SPEED)[0])).is_true()
 
 
 func test_without_an_ability_runtime_activation_reports_no_executor() -> void:
 	var standalone := AttributeBridge.new()
-	standalone.Configure([{"id": BUILD_SPEED, "key": "build_speed", "unit": "x", "default": 1.0, "min": 0.0, "max": 10.0}])
+	standalone.configure([{"id": BUILD_SPEED, "key": "build_speed", "unit": "x", "default": 1.0, "min": 0.0, "max": 10.0}])
 	var teams := TeamContextBridge.new()
 	assert_str(TeamContextBridge.new().configure(AttributeBridge.new(), null)).is_equal("NotConfigured")
 	assert_str(teams.configure(standalone, null)).is_empty()
@@ -154,19 +154,19 @@ func test_reconfiguring_releases_the_previous_runtime_slots_and_staged_requests(
 	teams.stage_grant(RED, 10, [] as Array[Dictionary], PackedStringArray([STRIKE]))
 	teams.stage_activate(RED, STRIKE, 3, 0, 1.0, 1.0)
 	teams.commit(1)
-	abilities.Tick(1)
-	abilities.DrainResults()
+	abilities.tick(1)
+	abilities.drain_results()
 	# A request staged in the runtime, then a reconfigure before the runtime's tick.
 	teams.stage_activate(RED, STRIKE, 3, 0, 2.0, 2.0)
 	assert_array(_errors(teams.commit(2))).contains_exactly([""])
 	assert_str(teams.configure(attributes, abilities)).is_empty()
-	abilities.Tick(2)
+	abilities.tick(2)
 	assert_int(runs.size()).is_equal(1)
 	# The fresh context starts clean: the old slot (and its cooldown) is gone, so a new grant activates.
 	teams.stage_grant(RED, 10, [] as Array[Dictionary], PackedStringArray([STRIKE]))
 	teams.stage_activate(RED, STRIKE, 3, 0, 3.0, 3.0)
 	assert_array(_errors(teams.commit(3))).contains_exactly(["", ""])
-	abilities.Tick(3)
+	abilities.tick(3)
 	assert_int(runs.size()).is_equal(2)
 	assert_float(runs[1]["x"]).is_equal(3.0)
 	# A failed reconfigure changes nothing: the slot and its cooldown stay.

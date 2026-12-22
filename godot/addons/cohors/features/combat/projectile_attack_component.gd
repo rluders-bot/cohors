@@ -35,7 +35,7 @@ func launch(simulation: ProjectileSimulationBridge, target_id: int, target: Atta
 	if not EntityId.is_valid(id):
 		return false
 	if target != null:
-		_bridge.Start()
+		_bridge.start()
 	projectile_launched.emit(id)
 	return true
 

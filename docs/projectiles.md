@@ -40,13 +40,13 @@ projectile bindings, not next to unit IDs.
 Projectile hit resolution does not consult obstruction. A direct-fire weapon is validated before launch by
 the line-of-fire query (see [combat.md](combat.md#direct-fire-line-of-fire-m8-08)); that clear answer is a
 launch-time check, not an impact rule. `AttackSystem` runs it for attacks; `ProjectileAttackComponent.launch`
-and `AttackBridge.Check` do not, so the host must call `LineOfFire` and reject non-clear results before it
+and `AttackBridge.check` do not, so the host must call `LineOfFire` and reject non-clear results before it
 spawns a direct-fire projectile. Presentation never calls it and never applies damage.
 
 ## Presentation
 
-`ProjectileSimulationBridge` exposes the simulation to GDScript (`Spawn`, `Step`, `SetTargets`,
-`SetDamageSink`, `GetStates`, `DrainEvents`). `ProjectilePresenter`
+`ProjectileSimulationBridge` exposes the simulation to GDScript (`spawn`, `step`, `set_targets`,
+`set_damage_sink`, `get_states`, `drain_events`). `ProjectilePresenter`
 (`features/combat/presentation/projectile_presenter.gd`) reads states through `ProjectileSnapshot`, binds one
 visual per projectile with `PresentationBindings`, and re-emits `effect(outcome, position, event)`. The 2D
 (`ProjectileAdapter2D`) and 3D (`ProjectileAdapter3D`) adapters are the only difference; both take an optional

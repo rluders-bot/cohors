@@ -15,7 +15,7 @@ public class FrameworkInteropProbeTest
 	public void ComputeChecksumIsDeterministic(int seed, int expected)
 	{
 		var probe = AutoFree(new FrameworkInteropProbe())!;
-		AssertThat(probe.ComputeChecksum(seed)).IsEqual(expected);
-		AssertThat(probe.ComputeChecksum(seed)).IsEqual(probe.ComputeChecksum(seed));
+		AssertThat(probe.compute_checksum(seed)).IsEqual(expected);
+		AssertThat(probe.compute_checksum(seed)).IsEqual(probe.compute_checksum(seed));
 	}
 }

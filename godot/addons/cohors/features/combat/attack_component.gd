@@ -53,11 +53,11 @@ func _process(delta: float) -> void:
 
 ## Advances the attack cooldown by `delta` seconds.
 func tick(delta: float) -> void:
-	_bridge.Tick(delta)
+	_bridge.tick(delta)
 
 
 func get_cooldown_remaining() -> float:
-	return _bridge.GetCooldownRemaining()
+	return _bridge.get_cooldown_remaining()
 
 
 func target_in_range(target: Node) -> bool:
@@ -69,7 +69,7 @@ func surface_in_range(point: Vector3) -> bool:
 
 
 func in_range(target_ground: Vector2) -> bool:
-	return _bridge.InRange(_ground_of(owner), target_ground)
+	return _bridge.in_range(_ground_of(owner), target_ground)
 
 
 ## "" when `target` (an entity node) can be attacked now, otherwise the reason: no_target,
@@ -81,7 +81,7 @@ func check_target(target: Node) -> String:
 	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
 	if damageable == null or (containment != null and not containment.is_spatial(_entity_id_of(target))):
 		return "target_missing"
-	return _bridge.Check(_ground_of(owner), _height_of(owner), _team_of(owner),
+	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
 		_ground_of(target), _height_of(target), _team_of(target), damageable.is_alive(), true)
 
 
@@ -92,7 +92,7 @@ func check_attack_target(target: AttackTarget) -> String:
 	if target.get_target_unit() != null:
 		return check_target(target.get_target_unit())
 	var point := target.get_target_position()
-	return _bridge.Check(_ground_of(owner), _height_of(owner), _team_of(owner),
+	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
 		Vector2(point.x, point.z), point.y, -1, true, false)
 
 
@@ -103,13 +103,13 @@ func try_attack(target: Node) -> int:
 	if not reason.is_empty():
 		_fail(reason, target)
 		return 0
-	_bridge.Start()
+	_bridge.start()
 	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
-	return damageable.apply_damage(_bridge.GetDamage(), _entity_id_of(owner))
+	return damageable.apply_damage(_bridge.get_damage(), _entity_id_of(owner))
 
 
 func _configure() -> void:
-	_bridge.Configure(attack_range, damage, cooldown, max_height_difference)
+	_bridge.configure(attack_range, damage, cooldown, max_height_difference)
 
 
 func _fail(reason: String, target: Node) -> void:

@@ -91,13 +91,13 @@ func follow_simulation(driver: Node) -> void:
 		return
 	_driver = driver
 	_step_seconds = float(driver.get_step_seconds())
-	driver.connect(&"Stepped", _on_simulation_stepped)
+	driver.connect(&"stepped", _on_simulation_stepped)
 	set_physics_process(false)
 
 
 func unfollow_simulation() -> void:
-	if is_instance_valid(_driver) and _driver.is_connected(&"Stepped", _on_simulation_stepped):
-		_driver.disconnect(&"Stepped", _on_simulation_stepped)
+	if is_instance_valid(_driver) and _driver.is_connected(&"stepped", _on_simulation_stepped):
+		_driver.disconnect(&"stepped", _on_simulation_stepped)
 	_driver = null
 	set_physics_process(true)
 
@@ -147,10 +147,10 @@ func _configure() -> void:
 	_configured = true
 	_model = load(MODEL_SCRIPT).new()
 	_model.configure(producer, max_queue_size, cancel_refund_fraction)
-	_model.connect(&"Queued", _on_queued)
-	_model.connect(&"Started", _on_started)
-	_model.connect(&"Progress", _on_progress)
-	_model.connect(&"Completed", _on_completed)
+	_model.connect(&"queued", _on_queued)
+	_model.connect(&"started", _on_started)
+	_model.connect(&"progress", _on_progress)
+	_model.connect(&"completed", _on_completed)
 
 
 func _on_queued(handle: int, index: int) -> void:

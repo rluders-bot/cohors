@@ -487,27 +487,27 @@ public class AttributeSetTest
 		{
 			new() { ["id"] = 0, ["key"] = "damage", ["unit"] = "hp", ["default"] = 5f, ["min"] = 0f, ["max"] = 1f },
 		};
-		AssertThat(bridge.Configure(bad)).IsEqual("InvalidRange");
-		AssertThat(bridge.IsConfigured()).IsFalse();
+		AssertThat(bridge.configure(bad)).IsEqual("InvalidRange");
+		AssertThat(bridge.is_configured()).IsFalse();
 
 		var good = new Godot.Collections.Array<Godot.Collections.Dictionary>
 		{
 			new() { ["id"] = 4, ["key"] = "damage", ["unit"] = "hp", ["default"] = 10f, ["min"] = 0f, ["max"] = 500f },
 		};
-		AssertThat(bridge.Configure(good)).IsEqual("");
-		AssertThat(bridge.GetAttributeId("damage")).IsEqual(4);
+		AssertThat(bridge.configure(good)).IsEqual("");
+		AssertThat(bridge.get_attribute_id("damage")).IsEqual(4);
 		var entities = new[] { A.ToGodot(), B.ToGodot() };
-		AssertThat(bridge.SetBaseBatch(entities, 4, new[] { 1f, 2f })).IsEqual("");
-		var ids = bridge.AddModifierBatch(entities, 4, 0, 3f, 7, 0, 0, -1);
+		AssertThat(bridge.set_base_batch(entities, 4, new[] { 1f, 2f })).IsEqual("");
+		var ids = bridge.add_modifier_batch(entities, 4, 0, 3f, 7, 0, 0, -1);
 		AssertThat(ids.Length).IsEqual(2);
-		var values = bridge.EvaluateBatch(new[] { A.ToGodot(), B.ToGodot(), C.ToGodot() }, 4);
+		var values = bridge.evaluate_batch(new[] { A.ToGodot(), B.ToGodot(), C.ToGodot() }, 4);
 		AssertThat(values[0]).IsEqual(4f);
 		AssertThat(values[1]).IsEqual(5f);
 		AssertThat(float.IsNaN(values[2])).IsTrue();
-		AssertThat(bridge.RemoveModifierBatch(ids)).IsEqual(2);
-		AssertThat(bridge.RemoveModifierBatch(ids)).IsEqual(0);
-		AssertThat(bridge.EvaluateBatch(entities, 4)[0]).IsEqual(1f);
-		AssertThat(bridge.AddModifierBatch(entities, 4, 0, float.NaN, 7, 0, 0, -1).Length).IsEqual(0);
-		AssertThat(bridge.GetLastError()).IsEqual("NonFiniteValue");
+		AssertThat(bridge.remove_modifier_batch(ids)).IsEqual(2);
+		AssertThat(bridge.remove_modifier_batch(ids)).IsEqual(0);
+		AssertThat(bridge.evaluate_batch(entities, 4)[0]).IsEqual(1f);
+		AssertThat(bridge.add_modifier_batch(entities, 4, 0, float.NaN, 7, 0, 0, -1).Length).IsEqual(0);
+		AssertThat(bridge.get_last_error()).IsEqual("NonFiniteValue");
 	}
 }

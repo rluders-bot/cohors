@@ -40,12 +40,12 @@ var _label := Label.new()
 
 
 func _ready() -> void:
-	attributes.Configure([
+	attributes.configure([
 		{"id": BUILD_SPEED, "key": "build_speed", "unit": "x", "default": 1.0, "min": 0.0, "max": 5.0},
 	])
-	abilities.RegisterAbility(
+	abilities.register_ability(
 		{"id": BARRAGE, "target_kind": 3, "target_rule": 2, "range": 0.0, "cooldown_ticks": 90}, _on_barrage)
-	abilities.RegisterAbility({"id": RECON, "target_kind": 0, "cooldown_ticks": 60}, _on_recon)
+	abilities.register_ability({"id": RECON, "target_kind": 0, "cooldown_ticks": 60}, _on_recon)
 	teams.configure(attributes, abilities)
 	var index := 1
 	for team: int in UNITS:
@@ -56,7 +56,7 @@ func _ready() -> void:
 	var bases := PackedFloat32Array()
 	bases.resize(_entities.size())
 	bases.fill(1.0)
-	attributes.SetBaseBatch(_entities, BUILD_SPEED, bases)
+	attributes.set_base_batch(_entities, BUILD_SPEED, bases)
 	_grant_red()
 	teams.stage_grant(BLUE, DOCTRINE, [{"attribute": BUILD_SPEED, "op": 0, "value": 0.25}] as Array[Dictionary], PackedStringArray([RECON]))
 	_build_view()
@@ -83,8 +83,8 @@ func step() -> void:
 	for r: Dictionary in teams.commit(_tick):
 		if r["error"] != "":
 			_note("team %d %s refused: %s %s" % [r["team"], r["kind"], r["error"], r["detail"]])
-	abilities.Tick(_tick)
-	for r: Dictionary in abilities.DrainResults():
+	abilities.tick(_tick)
+	for r: Dictionary in abilities.drain_results():
 		if r["outcome"] != "Succeeded":
 			_note("%s: %s" % [r["ability"], r["outcome"]])
 	_refresh()

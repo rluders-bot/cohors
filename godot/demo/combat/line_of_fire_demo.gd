@@ -26,9 +26,9 @@ var _target_nodes: Array[Node] = []
 
 
 func _ready() -> void:
-	lof.Configure(10, 10, Vector2.ZERO, CELL)
-	lof.SetOccluder(WALL_CELL.x, WALL_CELL.y, 2.0)
-	lof.Commit()
+	lof.configure(10, 10, Vector2.ZERO, CELL)
+	lof.set_occluder(WALL_CELL.x, WALL_CELL.y, 2.0)
+	lof.commit()
 	_root = Node3D.new() if dimension == 3 else Node2D.new()
 	add_child(_root)
 	if dimension == 3:
@@ -60,7 +60,7 @@ func destroy_wall() -> void:
 		return
 	_wall_destroyed = true
 	_wall_pending = true
-	lof.ClearOccluder(WALL_CELL.x, WALL_CELL.y)
+	lof.clear_occluder(WALL_CELL.x, WALL_CELL.y)
 
 
 func _process(delta: float) -> void:
@@ -73,7 +73,7 @@ func _process(delta: float) -> void:
 func _tick() -> void:
 	if _wall_pending:
 		_wall_pending = false
-		lof.Commit()
+		lof.commit()
 		if is_instance_valid(_wall_node):
 			_wall_node.queue_free()
 	_refresh()
@@ -81,10 +81,10 @@ func _tick() -> void:
 
 func _refresh() -> void:
 	# One batch for every shooter/target pair, against the last committed revision.
-	_outcomes = lof.QueryBatch(PackedVector3Array([_shooter, _shooter]), _targets)
+	_outcomes = lof.query_batch(PackedVector3Array([_shooter, _shooter]), _targets)
 	var names := ["clear", "blocked"]
 	_label.text = "revision %d  behind wall: %s  open ground: %s  (both visible; space destroys the wall)" % [
-		lof.GetRevision(), names[mini(_outcomes[0], 1)], names[mini(_outcomes[1], 1)]]
+		lof.get_revision(), names[mini(_outcomes[0], 1)], names[mini(_outcomes[1], 1)]]
 
 
 func _make_marker(world: Vector3, color: Color, size: float) -> Node:

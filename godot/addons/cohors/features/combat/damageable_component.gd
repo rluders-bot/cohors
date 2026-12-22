@@ -22,18 +22,18 @@ var _model := DamageModelBridge.new()
 
 var current_health : int :
 	get:
-		return _model.GetCurrentHealth()
+		return _model.get_current_health()
 
 
 func _ready() -> void:
 	assert(BaseComponent.is_entity(owner), "DamageableComponent's owner must expose `entity_id` and `team` (a BaseEntity, or any 2D/3D node that meets the minimal entity contract).")
-	_model.Configure(max_health, is_repairable)  # After all properties are set
+	_model.configure(max_health, is_repairable)  # After all properties are set
 
 
 ## Applies damage and returns the health actually removed. `source` is the attacker's EntityId or
 ## EntityId.INVALID. Dead entities and amounts <= 0 return 0 and emit nothing.
 func apply_damage(amount: int, source: int = EntityId.INVALID) -> int:
-	var result: Dictionary = _model.ApplyDamage(amount)
+	var result: Dictionary = _model.apply_damage(amount)
 	var applied: int = result["applied"]
 	if applied <= 0:
 		return 0
@@ -49,12 +49,12 @@ func apply_damage(amount: int, source: int = EntityId.INVALID) -> int:
 
 ## Restores health up to max_health; returns the health restored.
 func repair(amount: int) -> int:
-	_model.SetRepairable(is_repairable)
-	return _model.Repair(amount)
+	_model.set_repairable(is_repairable)
+	return _model.repair(amount)
 
 
 func is_alive() -> bool:
-	return _model.IsAlive()
+	return _model.is_alive()
 
 
 func _publish(event_name: StringName, source: int, data: Dictionary) -> void:

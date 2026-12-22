@@ -7,7 +7,7 @@ using NumVector3 = System.Numerics.Vector3;
 
 /// <summary>
 /// GDScript-facing handle on one <see cref="ProjectileSimulation"/> (M6-03). The host pushes target
-/// positions as data (<see cref="SetTargets"/>), steps it, and reads states and events as packed arrays:
+/// positions as data (<see cref="set_targets"/>), steps it, and reads states and events as packed arrays:
 /// nothing here holds a Node, and the visual never calls into damage. Damage leaves through the
 /// <c>damage_sink</c> callable: <c>func(target: int, amount: int, source: int) -> int</c> returning the
 /// health removed (a <c>DamageableComponent</c> or a C# <c>DamageSystem</c> behind it).
@@ -47,16 +47,16 @@ public partial class ProjectileSimulationBridge : RefCounted
 		_sim = new ProjectileSimulation(_targets, _sink);
 	}
 
-	public int Count => _sim.Count;
+	public int count => _sim.Count;
 
-	public void SetDamageSink(Callable sink)
+	public void set_damage_sink(Callable sink)
 	{
 		_sink.Callable = sink;
 		_sink.IsSet = true;
 	}
 
 	/// <summary>Replaces the live target table. An ID missing from it counts as dead or gone.</summary>
-	public void SetTargets(long[] ids, Vector3[] positions)
+	public void set_targets(long[] ids, Vector3[] positions)
 	{
 		_targets.Positions.Clear();
 		int n = System.Math.Min(ids.Length, positions.Length);
@@ -68,7 +68,7 @@ public partial class ProjectileSimulationBridge : RefCounted
 	}
 
 	/// <summary>Spawns a projectile and returns its ID, or <c>EntityId.INVALID</c> for an invalid target.</summary>
-	public long Spawn(long source, long target, Vector3 start, int motion, float speed, float hitRadius,
+	public long spawn(long source, long target, Vector3 start, int motion, float speed, float hitRadius,
 		float lifetime, int damage, float arcHeight)
 	{
 		var targetId = EntityId.FromGodot(target);
@@ -80,15 +80,15 @@ public partial class ProjectileSimulationBridge : RefCounted
 		return _sim.Spawn(spec, new NumVector3(start.X, start.Y, start.Z), targetId, EntityId.FromGodot(source)).ToGodot();
 	}
 
-	public bool Cancel(long id) => _sim.Cancel(EntityId.FromGodot(id));
+	public bool cancel(long id) => _sim.Cancel(EntityId.FromGodot(id));
 
-	public void Step(double dt) => _sim.Step((float)dt);
+	public void step(double dt) => _sim.Step((float)dt);
 
 	/// <summary>
 	/// Live projectiles as parallel packed arrays: <c>ids</c>, <c>positions</c>, <c>previous</c>,
 	/// <c>facings</c>, in spawn order.
 	/// </summary>
-	public Dictionary GetStates()
+	public Dictionary get_states()
 	{
 		var states = _sim.States;
 		var ids = new long[states.Count];
@@ -110,7 +110,7 @@ public partial class ProjectileSimulationBridge : RefCounted
 	/// Returns and clears the end-of-flight effects: <c>outcome</c> ("hit", "timeout", "target_lost"),
 	/// <c>projectile</c>, <c>source</c>, <c>target</c>, <c>position</c>, <c>applied</c>.
 	/// </summary>
-	public Godot.Collections.Array<Dictionary> DrainEvents()
+	public Godot.Collections.Array<Dictionary> drain_events()
 	{
 		var result = new Godot.Collections.Array<Dictionary>();
 		foreach (var e in _sim.Events)

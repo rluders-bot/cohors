@@ -1,6 +1,6 @@
 ---
-title: Migration from the old paths
-description: Where the scripts that used to live under components/, managers/, and states/ are now.
+title: Migration notes
+description: Where the scripts that used to live under components/, managers/, and states/ are now, and the bridge members renamed to snake_case.
 ---
 
 Early prototypes of the addon (`addons/rts_framework/`) kept scripts in `components/`, `managers/`, and
@@ -29,3 +29,28 @@ reference them.
 - Selection and commands now carry entity IDs, not node references; see
   [Select and order](../tutorials/select-and-order).
 - The full list of public types is in the [API reference](./api).
+
+## Breaking changes: snake_case bridge names
+
+The older C# bridges exposed PascalCase names to GDScript, so one script mixed `attack.Check(...)` with
+`control_points.get_progress(...)`. They now use snake_case like every other GDScript-facing
+member (#299). There are no aliases: rename the calls, `connect` strings, and property reads below. C# code
+calls the same snake_case members. Exported inspector properties (`SimulationDriver.TickRate`,
+`BuildingDefinition.RequiredWork`, …) keep their names, so saved scenes and `.tres` files load unchanged.
+
+| Type | Kind | Old → new |
+|---|---|---|
+| `AbilityRuntimeBridge` | methods | `SetCostCallables` → `set_cost_callables`, `SetTargetStates` → `set_target_states`, `RegisterAbility` → `register_ability`, `Grant` → `grant`, `GrantDuplicate` → `grant_duplicate`, `RevokeSlot` → `revoke_slot`, `RemoveOwner` → `remove_owner`, `Submit` → `submit`, `CancelRequest` → `cancel_request`, `Cancel` → `cancel`, `Interrupt` → `interrupt`, `Tick` → `tick`, `GetCooldownRemaining` → `get_cooldown_remaining`, `GetCharges` → `get_charges`, `DrainResults` → `drain_results` |
+| `AttributeBridge` | methods | `Configure` → `configure`, `IsConfigured` → `is_configured`, `GetRevision` → `get_revision`, `GetAttributeId` → `get_attribute_id`, `SetBaseBatch` → `set_base_batch`, `AddModifierBatch` → `add_modifier_batch`, `GetLastError` → `get_last_error`, `RemoveModifierBatch` → `remove_modifier_batch`, `RemoveBySource` → `remove_by_source`, `ExpireDue` → `expire_due`, `RemoveEntities` → `remove_entities`, `Recompute` → `recompute`, `EvaluateBatch` → `evaluate_batch` |
+| `AttackBridge` | methods | `Configure` → `configure`, `GetRange` → `get_range`, `GetDamage` → `get_damage`, `GetCooldownRemaining` → `get_cooldown_remaining`, `Tick` → `tick`, `InRange` → `in_range`, `Check` → `check`, `Start` → `start` |
+| `CoverBridge` | methods | `Configure` → `configure`, `SetElevation` → `set_elevation`, `SetOccluder` → `set_occluder`, `ClearOccluder` → `clear_occluder`, `SetTerrainTag` → `set_terrain_tag`, `Commit` → `commit`, `GetRevision` → `get_revision`, `Query` → `query`, `GetTerrainFacts` → `get_terrain_facts` |
+| `DamageModelBridge` | methods | `Configure` → `configure`, `SetRepairable` → `set_repairable`, `GetMaxHealth` → `get_max_health`, `GetCurrentHealth` → `get_current_health`, `IsAlive` → `is_alive`, `ApplyDamage` → `apply_damage`, `Repair` → `repair` |
+| `LineOfFireBridge` | methods | `Configure` → `configure`, `SetOccluder` → `set_occluder`, `ClearOccluder` → `clear_occluder`, `Commit` → `commit`, `GetRevision` → `get_revision`, `QueryBatch` → `query_batch` |
+| `ProjectileSimulationBridge` | methods | `SetDamageSink` → `set_damage_sink`, `SetTargets` → `set_targets`, `Spawn` → `spawn`, `Cancel` → `cancel`, `Step` → `step`, `GetStates` → `get_states`, `DrainEvents` → `drain_events` |
+| `ProjectileSimulationBridge` | property | `Count` → `count` |
+| `FrameworkInteropProbe` | method | `ComputeChecksum` → `compute_checksum` |
+| `ProductionModel` | signals | `Queued` → `queued`, `Started` → `started`, `Progress` → `progress`, `Completed` → `completed` |
+| `SimulationDriver` | signal | `Stepped` → `stepped` |
+
+For example, `damage.ApplyDamage(10)` becomes `damage.apply_damage(10)`, and
+`model.connect(&"Queued", _on_queued)` becomes `model.connect(&"queued", _on_queued)`.

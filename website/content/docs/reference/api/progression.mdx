@@ -22,7 +22,7 @@ Source: `addons/cohors/dotnet/Requirements/RequirementModule.cs`.
 
 #### `TeamContextBridge`
 
-The GDScript handle on one `TeamContext`. It reuses the attribute registry of an `AttributeBridge`, so team modifiers and entity values share attribute IDs, and optionally the runtime of an `AbilityRuntimeBridge`, so a strategic activation is a request in that runtime. Changes are staged and applied by `commit`; call it once per tick, before the ability runtime's `Tick`.
+The GDScript handle on one `TeamContext`. It reuses the attribute registry of an `AttributeBridge`, so team modifiers and entity values share attribute IDs, and optionally the runtime of an `AbilityRuntimeBridge`, so a strategic activation is a request in that runtime. Changes are staged and applied by `commit`; call it once per tick, before the ability runtime's `tick`.
 Source: `addons/cohors/dotnet/Teams/TeamContextBridge.cs`.
 
 - **Methods:** `configure(attributes, abilities) -> String` (`""` or `NotConfigured`), `is_configured()`, `stage_grant(team, key, modifiers, capabilities) -> bool`, `stage_revoke(team, key) -> bool`, `stage_remap(from, to) -> bool`, `stage_eliminate(team) -> bool`, `stage_activate(team, capability, target_kind, target_entity, x, y) -> bool`, `commit(tick) -> Array[Dictionary]`, `get_revision()`, `get_team_revision(team)`, `is_eliminated(team)`, `has_capability(team, capability)`, `get_capabilities(team)`, `evaluate_teams(teams, attribute) -> PackedFloat32Array`, `evaluate_entities(entities, teams, attribute) -> PackedFloat32Array`, `get_team_owner(team)`, `get_cooldown_remaining(team, capability)`, `get_modifier_count()`, `get_teams_with_grants()`

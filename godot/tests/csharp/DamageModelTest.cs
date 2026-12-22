@@ -122,11 +122,11 @@ public class DamageModelTest
 		var system = new DamageSystem();
 		system.Register(Victim, 10);
 		var bridge = new DamageModelBridge();
-		bridge.Configure(10, true);
+		bridge.configure(10, true);
 		foreach (var amount in new[] { 3, 0, -2, 20, 5 })
 		{
 			var a = system.Apply(Victim, amount);
-			var b = bridge.ApplyDamage(amount);
+			var b = bridge.apply_damage(amount);
 			AssertThat((int)b["applied"]).IsEqual(a.Applied);
 			AssertThat((int)b["overkill"]).IsEqual(a.Overkill);
 			AssertThat((int)b["remaining"]).IsEqual(a.Remaining);
