@@ -49,6 +49,14 @@ cells, or areas off the navmesh), not physics colliders: a collider that is not 
 does not stop units. Stuck prevention and facing smoothing are
 settings on the `MovementProfile`. See the `demo/movement/` scenes.
 
+<Status state="done" milestone="M11-01" /> The `MovementSystem` routes paths and the walkability clamp
+through a `DomainNavigation` (see [Movement domains](/docs/systems/navigation#movement-domains)). Give a
+unit a `navigation_profile` with a `domain` (`water`, `air`, ...) and its paths and clamp come from that
+domain's backend only; set `MovementSystem.domain_navigation` to bind one backend per domain. Units of
+different domains are separate steering groups, so an aircraft does not push the tank under it. Without
+a `domain_navigation` the system serves the ground domain with its `navigation_backend`, unchanged. See
+the `demo/domains/` scenes (ground, water and air with a shore and a landing pad).
+
 The stages run in a fixed order: the target stage (seek toward a waypoint, arrive at the final point),
 then separation, then avoidance. The pipeline sums them in that order and caps the result at the max
 speed. A batch call takes packed arrays for many agents and returns one desired velocity for each

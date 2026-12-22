@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="DemoCatalog" load_steps=16 format=3]
+[gd_resource type="Resource" script_class="DemoCatalog" load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://demo/common/launcher/demo_catalog.gd" id="1_catalog"]
 [ext_resource type="Script" path="res://demo/common/launcher/demo_entry.gd" id="2_entry"]
@@ -30,6 +30,13 @@ title = "Movement"
 description = "Units follow grid paths with the C# steering stages through one MovementSystem, no NavigationAgent (M3-02). Left click: move every unit there."
 scene_2d = "res://demo/movement/movement_2d.tscn"
 scene_3d = "res://demo/movement/movement_3d.tscn"
+
+[sub_resource type="Resource" id="Resource_domains"]
+script = ExtResource("2_entry")
+title = "Movement domains"
+description = "Ground, water and air units on their own grid backends, with a shore and a landing pad as the only domain connectors (M11-01). Left click: move every unit there; the line is a tank's cross-domain route."
+scene_2d = "res://demo/domains/movement_domains_2d.tscn"
+scene_3d = "res://demo/domains/movement_domains_3d.tscn"
 
 [sub_resource type="Resource" id="Resource_crowd"]
 script = ExtResource("2_entry")
@@ -110,4 +117,4 @@ scene_3d = "res://demo/squads/squads_3d.tscn"
 
 [resource]
 script = ExtResource("1_catalog")
-entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_squads"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting")])
+entries = Array[ExtResource("2_entry")]([SubResource("Resource_sandbox"), SubResource("Resource_navigation"), SubResource("Resource_formation"), SubResource("Resource_movement"), SubResource("Resource_domains"), SubResource("Resource_crowd"), SubResource("Resource_presentation"), SubResource("Resource_multimesh"), SubResource("Resource_simulation"), SubResource("Resource_base_builder"), SubResource("Resource_skirmish"), SubResource("Resource_squads"), SubResource("Resource_line_of_fire"), SubResource("Resource_vision"), SubResource("Resource_cover"), SubResource("Resource_harvesting")])

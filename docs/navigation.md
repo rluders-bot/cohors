@@ -112,7 +112,13 @@ Pure GDScript over the C-07 contract: no new backend type and no change to any b
 
 Tests: `tests/gdscript/test_movement_domains.gd` (ground/water/air with a shore and a landing pad):
 isolation, explicit transitions, one-way connectors, batching, determinism, revision invalidation.
-Not done here: a domain-aware `MovementSystem` (it still takes one backend) and a bundled demo scene.
+`MovementSystem` integration (#276): a unit's domain is `UnitMover.navigation_profile.domain` (exported
+as `navigation_profile` on `UnitEntity` / `UnitEntity2D`; ground without one). The system answers its
+orders through `MovementSystem.domain_navigation` (or a ground-only `DomainNavigation` over
+`navigation_backend`): one `find_routes` call per tick, which is one backend `find_paths` batch per domain,
+within each domain backend's `query_budget`. Units stay in their domain; following a cross-domain route
+(boarding at a shore, landing at a pad) is not done by the system. Walkability clamps and steering groups
+are per domain too. Tests: `tests/gdscript/test_movement_system_domains.gd`. Demo: `demo/domains/`.
 
 ## Grid world (C-08)
 

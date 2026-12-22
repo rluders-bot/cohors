@@ -22,6 +22,7 @@ stages are pure functions that you can test without a scene tree. One `MovementS
 | `addons/cohors/entities/unit_entity.gd`, `unit_entity_2d.gd` | the 3D and 2D units; both drive a `UnitMover` |
 | `tests/csharp/SteeringStagesTest.cs`, `tests/gdscript/test_movement_backend.gd` | stage tests and wrapper tests |
 | `tests/gdscript/test_unit_movement.gd` | unit regression tests: arrival, failure, walls, stuck recovery, 2D/3D parity |
+| `tests/gdscript/test_movement_system_domains.gd` | movement domains in the system: ground, water and air units, per-domain batches and clamps, the `demo/domains/` scenes (M11-01) |
 | `native/rts_core/tests/test_steering.cpp`, `tests/gdscript/test_native_steering.gd` | native kernel tests and the managed/native equivalence tests |
 
 The stages use no Godot types (no `Node`, `SceneTree`, physics, or `Vector2`). They take their own
@@ -128,22 +129,30 @@ flowchart LR
 
 Add one `MovementSystem` node to the world. Set its `navigation_backend` to a C-07 backend. When it
 also has a `navigation_profile`, the system prepares that backend at ready on the world's 2D or 3D
-navigation map. `UnitEntity` (3D) and `UnitEntity2D` (2D) find the system through its group, as they
+navigation map. For several movement domains (ground, water, air; M11-01), set `domain_navigation` to a
+`DomainNavigation` with one backend bound per domain instead; `navigation_backend` is then not read. A
+unit's domain is the `domain` of its `navigation_profile` (ground without one). Without
+`domain_navigation`, the system serves the ground domain with `navigation_backend` through a ground-only
+`DomainNavigation`, which answers exactly what the backend answers. `UnitEntity` (3D) and `UnitEntity2D` (2D) find the system through its group, as they
 find the `EntityRegistry`. Each unit registers a `UnitMover` that wraps its spatial adapter, so every
 step below works on the simulation plane, (x, y) in 2D and (x, z) in 3D. 2D and 3D units run the same
 code, and a test checks that their trajectories match.
 
 Once per physics tick (`step(delta)`; turn `auto_step` off to drive it yourself), the system:
 
-1. Answers pending orders with one `find_paths` call. It sends at most the backend profile's
+1. Answers pending orders with one `DomainNavigation.find_routes` call: one `find_paths` batch on the
+   backend of each unit's domain, never across domains. It sends at most each domain backend profile's
    `query_budget` queries per tick, and the rest wait. An empty path fails the order with
-   `unreachable`. A missing backend, or a backend of the other dimension, fails it with
+   `unreachable`. A missing backend, an unregistered or unbound domain, a backend of the other
+   dimension, or a `navigation_profile` the domain refuses (`validate_query`) fails it with
    `no_navigation`.
-2. Groups the units by `MovementProfile`. Each group makes one call to each of `neighbor_lists_2d`,
-   `compute_desired_velocities_2d`, and `integrate_2d` on a `MovementBackend` bound to that profile.
-   Units without a profile share `MovementProfile.shared_default()`, so they batch together. The system
-   reads an edited profile again on its next tick.
-3. Keeps every step on walkable ground with one `clamp_moves` call (C-07) on the navigation backend,
+2. Groups the units by `MovementProfile` and domain. Each group makes one call to each of
+   `neighbor_lists_2d`, `compute_desired_velocities_2d`, and `integrate_2d` on a `MovementBackend` bound
+   to that profile, so units of different domains never separate from each other. Units without a
+   profile share `MovementProfile.shared_default()`, so they batch together. The system reads an edited
+   profile again on its next tick.
+3. Keeps every step on walkable ground with one `clamp_moves` call (C-07) per group on the backend of
+   the group's domain (a boat is not held by the ground map),
    whatever moved the unit: its path, separation, a stuck side-step, or a passive push. A step into
    blocked ground slides along x or along y (z in 3D), or stops. The unit's velocity becomes the step
    it really made, so a unit held against a wall reads as stuck. A unit that is already on blocked
