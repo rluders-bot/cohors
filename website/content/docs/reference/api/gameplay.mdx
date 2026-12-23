@@ -15,7 +15,8 @@ The node facade over the C# attack rules: range, cooldown, and target checks. Wo
 
 Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons/cohors/features/combat/attack_component.gd`.
 
-- **Exports:** `attack_range`, `damage`, `damage_type` (a name in the target's damage type table; empty is untyped), `cooldown`, `max_height_difference`, `target_layers` (a `TargetLayers` mask of the layers the weapon may engage; all by default, a target on another layer fails with `target_layer`), `event_channel`
+- **Exports:** `attack_range`, `damage`, `damage_type` (a name in the target's damage type table; empty is untyped), `cooldown`, `max_height_difference`, `target_layers` (a `TargetLayers` mask of the layers the weapon may engage; all by default, a target on another layer fails with `target_layer`), `requires_line_of_fire` (direct fire: the path to the target must be clear in `line_of_fire_geometry`, else `line_of_fire_blocked`, or `line_of_fire_unavailable` when it cannot be checked, including no geometry bound), `line_of_fire_plane_height` (2D only: the height both ends of a shot lie on), `event_channel`
+- **Properties:** `line_of_fire_geometry` (a `LineOfFireBridge` or an `EnvironmentGeometryRuntime`), `containment`
 
 - **Signals:** `attack_failed`, `attack_performed` (after a successful `try_attack`: target node and health removed)
 
@@ -246,7 +247,7 @@ Source: `addons/cohors/dotnet/Combat/AreaDamageBridge.cs`. Contracts and events:
 The GDScript-facing handle on the attack rules for simulation or Node entities.
 Source: `addons/cohors/dotnet/Combat/AttackBridge.cs`.
 
-- **Methods:** `configure(range, damage, cooldownSeconds, maxHeightDifference, targetLayers)`, `get_range()`, `get_damage()`, `get_target_layers()`, `get_cooldown_remaining()`, `tick(deltaSeconds)`, `in_range(attackerGround, targetGround)`, `check(..., targetIsEntity, targetLayer)`, `start()`
+- **Methods:** `configure(range, damage, cooldownSeconds, maxHeightDifference, targetLayers, requiresLineOfFire)`, `get_range()`, `get_damage()`, `get_target_layers()`, `get_requires_line_of_fire()`, `get_cooldown_remaining()`, `tick(deltaSeconds)`, `in_range(attackerGround, targetGround)`, `check(..., targetIsEntity, targetLayer, geometry)` (`geometry`: a `LineOfFireBridge`, an `EnvironmentGeometryRuntime` or null, read only when the profile requires line of fire), `start()`
 
 #### `DamageModelBridge`
 

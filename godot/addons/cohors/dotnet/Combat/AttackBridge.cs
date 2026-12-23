@@ -1,6 +1,7 @@
 namespace RTSFramework.Combat;
 
 using Godot;
+using RTSFramework.Environment;
 using RTSFramework.Movement;
 
 /// <summary>
@@ -8,6 +9,8 @@ using RTSFramework.Movement;
 /// ground positions (3D: x,z; 2D: x,y), height and team, and gets back the failure reason ("" when the
 /// attack may go ahead). Damage itself goes through the target's DamageableComponent (M6-01), so this
 /// bridge holds only the profile and the cooldown, and no combat arithmetic lives in GDScript.
+/// A profile that requires line of fire is checked with <see cref="AttackRules.CheckLineOfFire"/>, the rule
+/// <see cref="AttackSystem"/> uses, against the geometry passed to <see cref="check"/>.
 /// </summary>
 [GlobalClass]
 public partial class AttackBridge : RefCounted
@@ -16,14 +19,19 @@ public partial class AttackBridge : RefCounted
 
 	/// <summary>
 	/// Sets the profile. <paramref name="targetLayers"/> is the <see cref="TargetLayerMask"/> as an int
-	/// (<c>TargetLayers.ALL</c>, or -1, accepts every layer).
+	/// (<c>TargetLayers.ALL</c>, or -1, accepts every layer). <paramref name="requiresLineOfFire"/> opts the
+	/// weapon into the direct-fire check (<see cref="AttackProfile.RequiresLineOfFire"/>).
 	/// </summary>
-	public void configure(float range, int damage, float cooldownSeconds, float maxHeightDifference, long targetLayers)
+	public void configure(float range, int damage, float cooldownSeconds, float maxHeightDifference, long targetLayers,
+		bool requiresLineOfFire)
 	{
 		_model = new AttackModel(new AttackProfile(range, damage, cooldownSeconds,
 			maxHeightDifference < 0f ? float.PositiveInfinity : maxHeightDifference,
+			RequiresLineOfFire: requiresLineOfFire,
 			TargetLayers: TargetLayer.MaskFromGodot(targetLayers)));
 	}
+
+	public bool get_requires_line_of_fire() => _model.Profile.RequiresLineOfFire;
 
 	public float get_range() => _model.Profile.Range;
 	public int get_damage() => _model.Profile.Damage;
@@ -44,15 +52,34 @@ public partial class AttackBridge : RefCounted
 	/// <summary>
 	/// "" when an attack may start now, otherwise the E-03 reason. Does not start the cooldown.
 	/// <paramref name="targetLayer"/> is the target's <see cref="TargetLayer"/> id (ignored for a point).
+	/// <paramref name="geometry"/> is the direct-fire geometry, read only when the profile requires line of
+	/// fire: a <see cref="LineOfFireBridge"/> or an <see cref="EnvironmentGeometryRuntime"/> (its committed
+	/// snapshot). The segment runs between the two ground positions at the two heights (2D callers pass one
+	/// plane height for both). Null, a runtime with no snapshot, or another type fails closed with
+	/// "line_of_fire_unavailable", as <see cref="AttackSystem"/> does without geometry.
 	/// </summary>
 	public string check(Vector2 attackerGround, float attackerHeight, int attackerTeam,
-		Vector2 targetGround, float targetHeight, int targetTeam, bool targetAlive, bool targetIsEntity, long targetLayer)
+		Vector2 targetGround, float targetHeight, int targetTeam, bool targetAlive, bool targetIsEntity, long targetLayer,
+		GodotObject? geometry)
 	{
 		var a = new AttackerState(new Vec2(attackerGround.X, attackerGround.Y), attackerHeight, attackerTeam);
 		var t = new TargetState(new Vec2(targetGround.X, targetGround.Y), targetHeight, targetTeam, targetAlive, targetIsEntity,
 			TargetLayer.FromGodot(targetLayer));
-		return AttackRules.Reason(AttackRules.Check(a, _model.Profile, t, _model.CooldownRemaining));
+		var failure = AttackRules.Check(a, _model.Profile, t, _model.CooldownRemaining);
+		if (failure == AttackFailure.None && _model.Profile.RequiresLineOfFire)
+		{
+			var query = new LineOfFireQuery(a.Ground, a.Height, t.Ground, t.Height);
+			failure = AttackRules.CheckLineOfFire(SnapshotOf(geometry), query, out _);
+		}
+		return AttackRules.Reason(failure);
 	}
+
+	private static EnvironmentGeometrySnapshot? SnapshotOf(GodotObject? geometry) => geometry switch
+	{
+		LineOfFireBridge bridge => bridge.Snapshot,
+		EnvironmentGeometryRuntime runtime => runtime.Snapshot,
+		_ => null,
+	};
 
 	/// <summary>Starts the cooldown after the caller applied the attack.</summary>
 	public void start() => _model.Start();

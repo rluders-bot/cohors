@@ -202,7 +202,16 @@ Fog of War, team and explored state are never inputs.
   pass and before damage and cooldown start, so a refused shot costs nothing. A blocked shot fails
   with `line_of_fire_blocked`; a shot that cannot be checked (no `AttackSystem.Geometry` snapshot, invalid
   or out-of-bounds coordinates, an occluder of unknown height, e.g. a navigation-blocked cell) fails closed with `line_of_fire_unavailable`.
-  `AttackSystem.LastLineOfFire` keeps the blocking cell of the last check.
+  `AttackSystem.LastLineOfFire` keeps the blocking cell of the last check. `AttackRules.CheckLineOfFire` is the
+  rule, shared with the node path.
+- **Node path (#351):** `AttackComponent.requires_line_of_fire` makes `check_target`/`try_attack` (and
+  `ProjectileAttackComponent.launch` with an `AttackTarget`) run the same rule through `AttackBridge.check`, last,
+  so a refused shot never starts the cooldown. The geometry is `AttackComponent.line_of_fire_geometry`: a
+  `LineOfFireBridge` or an `EnvironmentGeometryRuntime` (its committed snapshot). None bound (or another type, or a
+  runtime with no snapshot) fails closed with `line_of_fire_unavailable`, as `AttackSystem` does without
+  `Geometry`. 3D uses the owner's and the target's `y`. 2D has no height axis, so both ends lie on the weapon's
+  `line_of_fire_plane_height` (the `From2D` convention): an aircraft's weapon set above a ridge top fires over it,
+  but a ground weapon cannot fire over it at that aircraft. Tests: `tests/gdscript/test_domains_matrix.gd`.
 - **Query:** `LineOfFireQuery` (start/end ground position, start/end height, optional source/target IDs;
   the IDs are carried, not tested) plus `LineOfFirePolicy`. Result outcomes: `Clear`, `Blocked`,
   `InvalidInput`, `OutOfBounds`, `UnsupportedGeometry`, with the first blocking cell and the snapshot `Generation`. The snapshot carries no blocker identity,
@@ -226,9 +235,9 @@ Fog of War, team and explored state are never inputs.
 - **Batches:** `LineOfFire.QueryBatch(snapshot, queries, results, policy)` answers every query against one
   snapshot in input order with no allocation and no engine call; `LineOfFireBridge.query_batch` is the one-call
   GDScript form (`Vector3(x, height, z)` points, packed outcome ints).
-- **Validation, launch, impact:** this query is the pre-attack and launch-time check; `AttackSystem` runs it, but the projectile launch path
-  (`ProjectileAttackComponent.launch`, `AttackBridge.check`) does not, so the host must call it and reject
-  non-clear results before launching a direct-fire projectile. It is not an impact
+- **Validation, launch, impact:** this query is the pre-attack and launch-time check; `AttackSystem` runs it, and
+  so does `ProjectileAttackComponent.launch` with an `AttackTarget` when the weapon `requires_line_of_fire`. A
+  launch without an `AttackTarget` is not checked: the host calls the query itself. It is not an impact
   guarantee: `ProjectileSimulation` still resolves hits and damage by itself (unchanged, ground-plane distance),
   and a clear launch-time answer is not reused as a hit rule. Blockers or targets that move while a projectile
   flies need a future swept-collision step that re-queries per step. Ballistic arcs, penetration, cover and

@@ -13,7 +13,7 @@ signal projectile_launched(projectile_id: int)
 
 ## Spawns a projectile from the owner toward `target_id` (an EntityId) in `simulation`. The component
 ## only spawns; hit resolution and damage belong to the simulation (M6-03). When `target` is given, it is
-## validated (range, team, cooldown) through the shared attack rules first, and the cooldown starts.
+## validated (range, team, cooldown, line of fire when required) through the shared attack rules first, and the cooldown starts.
 ## A target handle must hold a unit: its ID replaces `target_id`, so the validated entity is the one that is
 ## hit. A point handle is refused (`target_missing`) because a point cannot be damaged. A blast projectile
 ## (`ProjectileData.blast_radius`, #341) spares the owner's team.

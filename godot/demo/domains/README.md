@@ -6,7 +6,7 @@ answer (#346). They are not a game. Open them from the launcher (`demo/launcher.
 | Scene | Shows |
 |---|---|
 | `movement_domains_2d.tscn` | a tank (ground), a boat (water) and an aircraft (air) on a 40×30 map with a ridge, a lake, a structure, a shore and a landing pad, moved by one `MovementSystem` routed through a `DomainNavigation` |
-| `movement_domains_3d.tscn` | the same with `UnitEntity` on the (x, z) plane; the aircraft flies at 8 m, above the ridge (3 m) and the structure (4 m). The label also shows direct line of fire between the units |
+| `movement_domains_3d.tscn` | the same with `UnitEntity` on the (x, z) plane; the aircraft flies at 8 m, above the ridge (3 m) and the structure (4 m) |
 
 Each domain has its own grid backend (C-07): ground is blocked over the lake, the ridge and the
 structure, water is blocked over land, air is open. Units pick their domain with
@@ -16,9 +16,13 @@ aircraft flies straight over everything. Units of different domains do not separ
 The shore (ground ↔ water) and the landing pad (ground ↔ air) are `DomainConnector`s: the only places a
 route may change domain.
 
-In 3D a `LineOfFireBridge` (M8-08) holds the ridge and structure tops. Direct fire between two units
-starts and ends 0.5 m above their positions, so the aircraft's altitude counts: the ridge blocks the
-tank and the boat from each other, not either of them from the aircraft overhead.
+A `LineOfFireBridge` (M8-08) holds the ridge and structure tops, and every unit carries a direct-fire
+`AttackComponent` (`requires_line_of_fire`, #351) bound to it. The label shows whether each weapon may
+fire ("ok") or why not (`line_of_fire_blocked`). In 3D the shot runs between the units' heights, so the
+aircraft's altitude counts: the ridge blocks the tank and the boat from each other, not either of them
+from the aircraft overhead. 2D has no height axis: each weapon fires on its own plane height
+(`line_of_fire_plane_height`), 0.5 for the tank and the boat and 8.5 for the aircraft, so the aircraft
+fires over the ridge while the tank cannot fire over it at the aircraft.
 
 **Controls:**
 - Left click moves every unit to the point, inside its own domain; the label lists which units

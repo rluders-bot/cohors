@@ -2,6 +2,7 @@ namespace RTSFramework.Combat;
 
 using System;
 using RTSFramework.Core;
+using RTSFramework.Environment;
 using RTSFramework.Movement;
 
 /// <summary>Why an attack was refused (C-16, M6-02). <see cref="AttackRules.Reason"/> gives the E-03 string.</summary>
@@ -155,6 +156,31 @@ public static class AttackRules
 			return AttackFailure.HeightOutOfRange;
 		}
 		return cooldownRemaining > 0f ? AttackFailure.OnCooldown : AttackFailure.None;
+	}
+
+	/// <summary>
+	/// The direct-fire rule (M8-08) of a weapon that <see cref="AttackProfile.RequiresLineOfFire"/>, shared by
+	/// <see cref="AttackSystem"/> and <see cref="AttackBridge"/>: the segment from the attacker to the target, at
+	/// their heights, against <paramref name="geometry"/>. Fails closed: no snapshot, or any outcome other than
+	/// clear or blocked (invalid input, out of bounds, unknown occluder top), is
+	/// <see cref="AttackFailure.LineOfFireUnavailable"/>. <paramref name="answer"/> is null when no query ran.
+	/// Visibility is never an input. Callers run it after <see cref="Check"/>, so a blocked attempt never starts the cooldown.
+	/// </summary>
+	public static AttackFailure CheckLineOfFire(EnvironmentGeometrySnapshot? geometry, in LineOfFireQuery query, out LineOfFireResult? answer)
+	{
+		answer = null;
+		if (geometry == null)
+		{
+			return AttackFailure.LineOfFireUnavailable;
+		}
+		var result = LineOfFire.Query(geometry, query, LineOfFirePolicy.Default);
+		answer = result;
+		return result.Outcome switch
+		{
+			LineOfFireOutcome.Clear => AttackFailure.None,
+			LineOfFireOutcome.Blocked => AttackFailure.LineOfFireBlocked,
+			_ => AttackFailure.LineOfFireUnavailable,
+		};
 	}
 
 	/// <summary>The E-03 <c>ORDER_FAILED</c> payload reason for a failure ("" for <see cref="AttackFailure.None"/>).</summary>

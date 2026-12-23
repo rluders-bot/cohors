@@ -159,3 +159,29 @@ func test_projectile_launch_uses_the_target_layer_check() -> void:
 	var simulation := ProjectileSimulationBridge.new()
 	assert_bool(ranged.launch(simulation, victim.entity_id, target)).is_false()
 	assert_array(reasons).is_equal(["target_layer"])
+
+
+## #351: a direct-fire projectile weapon is refused at launch by a wall between it and the target, and
+## passes the check once the wall is gone; the refused launch does not start the cooldown.
+func test_projectile_launch_checks_line_of_fire() -> void:
+	var ranged := ProjectileAttackComponent.new()
+	ranged.attack_range = 50.0
+	ranged.requires_line_of_fire = true
+	ranged.projectile = ProjectileData.new()
+	var reasons: Array[String] = []
+	ranged.attack_failed.connect(func(reason: String) -> void: reasons.append(reason))
+	_add(attacker, ranged)
+	var walls := LineOfFireBridge.new()
+	walls.configure(10, 10, Vector2.ZERO, 1.0)
+	walls.set_occluder(2, 2, 2.0)  # between (0, 0) and the victim at (3, 4) on the (x, z) plane
+	walls.commit()
+	ranged.line_of_fire_geometry = walls
+	var target := AttackTarget.new()
+	target.target = victim
+	var simulation := ProjectileSimulationBridge.new()
+	assert_bool(ranged.launch(simulation, victim.entity_id, target)).is_false()
+	assert_float(ranged.get_cooldown_remaining()).is_equal(0.0)
+	walls.clear_occluder(2, 2)
+	walls.commit()
+	assert_str(ranged.check_attack_target(target)).is_empty()
+	assert_array(reasons).is_equal(["line_of_fire_blocked"])

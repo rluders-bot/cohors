@@ -133,7 +133,7 @@ boat and one aircraft (8 m) on a 40 × 30 grid with a ridge (top 3 m), a lake an
 | Water navigation | the boat crosses the lake on water cells only | `test_domains_matrix.gd` (2D/3D) |
 | Shore boundary | a boat ordered onto land fails `unreachable` and stays on the lake (no clamp to the nearest water) | `test_domains_matrix.gd` (2D/3D) |
 | Air movement | the aircraft flies straight over ridge, lake and structure; an order outside the map fails | `test_domains_matrix.gd` (2D/3D) |
-| Direct LOS blocked / clear, Naval LOS | ridge and structure tops block direct fire near the ground, not to or from the aircraft at altitude | `test_domains_matrix.gd` (`LineOfFireBridge`), `tests/csharp/DomainCombatTest.cs` (`AttackSystem`) |
+| Direct LOS blocked / clear, Naval LOS | ridge and structure tops block direct fire near the ground, not to or from the aircraft at altitude | `test_domains_matrix.gd` (`LineOfFireBridge`; `AttackComponent` with `requires_line_of_fire`, 2D and 3D), `tests/csharp/DomainCombatTest.cs` (`AttackSystem`) |
 | Air-to-air, air-to-ground | `AttackSystem` hits at the entities' heights over ridge and structure, once | `DomainCombatTest.cs` |
 | Air target filter | only through the height rule: a weapon with `max_height_difference` 2 m cannot reach the aircraft | `test_domains_matrix.gd` (`AttackComponent`), `DomainCombatTest.cs` |
 | Vision height | `VisionGrid` with the height-aware policy and per-viewer eye heights: the aircraft sees the boat over the ridge, the tank does not; the ground right behind the ridge stays hidden | `test_domains_matrix.gd` |
@@ -149,9 +149,9 @@ Checkpoints, against the current source:
    `MovementSystem` never rewrites it and starts its queries from it. In the simulation path (#350) each
    `SimulationWorld` unit has a height: air units keep their altitude, ground and water units follow the grid
    elevation, and `SnapshotBuffer` (schema v2) carries it to the 3D presentation (see `simulation.md`).
-4. Attack range, target validation and line of fire in 3D: **partly**. `AttackSystem` tests line of fire
-   at the entities' heights. There is no target-layer (domain) mask: a ground weapon is kept off
-   aircraft only by `MaxHeightDifference`. The node path (`AttackComponent`) has no line-of-fire check.
+4. Attack range, target validation and line of fire in 3D: **partly**. `AttackSystem` and `AttackComponent`
+   (`requires_line_of_fire`, #351) test line of fire at the entities' heights with the same rule. There is
+   no target-layer (domain) mask: a ground weapon is kept off aircraft only by `MaxHeightDifference`.
 5. Height-aware vision for aircraft: **partly**. The `VisionGrid` backend takes one eye height per viewer,
    but `VisionManager` feeds every viewer the same `viewer_eye_height` and ignores the unit's altitude,
    and targets are sampled at ground level, so an aircraft behind a ridge is hidden from a viewer that
