@@ -285,6 +285,39 @@ modifier leaks. What an effect means (damage, slow, stun) stays in your handler.
 - `godot/demo/control_points/` is a sample objective mode on three points: squads capture, contest and
   neutralize them, and the demo (not the framework) scores each owned point per second.
 
+## Match rules
+
+`MatchRules` is the match state of a skirmish: teams in alliances, one defeat condition per team, and the end of
+the match when one alliance is left.
+
+- Register each team with an alliance (allies share a number and win together) and an `IDefeatCondition`. Two ship:
+  `KeyEntitiesDestroyed(tag)` (every entity with the tag, such as the headquarters, is destroyed) and
+  `AllEntitiesDestroyed` (elimination). Your own condition reads live and lost counts, in total and by tag.
+- Register the entities that count, with tags, and report each death. Deaths are applied at the tick boundary
+  (`Commit(tick)`); only the teams that lost an entity in that tick are checked, never every frame.
+- `TeamDefeated` fires per defeated team, in team order, and `MatchEnded(winners)` once. The winners are every team
+  of the last alliance, including allies defeated earlier. When the last alliances fall on the same tick it is a
+  draw: no winners. The result depends only on the calls, so replays repeat it.
+- The framework ships no menus or score screens.
+
+**From GDScript**, use `MatchRulesBridge`:
+
+```gdscript
+var match_rules := MatchRulesBridge.new()
+match_rules.add_team(0, 0, {"type": "elimination"})
+match_rules.add_team(1, 1, {"type": "key_entity", "tag": "hq"})
+match_rules.add_entity(hq_id, 1, PackedStringArray(["hq"]))
+# On ENTITY_DESTROYED:
+match_rules.report_destroyed(event.subject)
+# Once per simulation tick:
+match_rules.commit(tick)
+for event in match_rules.drain_events():  # team_defeated {team, tick}, match_ended {winners, alliance, draw, tick}
+	if event["type"] == "match_ended":
+		show_banner("VICTORY" if my_team in event["winners"] else "DEFEAT")
+```
+
+The Combat demo shows it: destroying the red headquarters shows "VICTORY", losing every blue unit "DEFEAT".
+
 ## Team modifiers
 
 A specialization, doctrine or commander is data on a `TeamId`, not a battlefield entity, and there is no player

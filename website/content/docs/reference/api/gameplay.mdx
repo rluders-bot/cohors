@@ -339,6 +339,13 @@ Source: `addons/cohors/dotnet/Combat/LineOfFireBridge.cs`.
 
 - **Methods:** `configure(width, height, origin, cellSize)`, `set_occluder(x, y, topHeight)`, `clear_occluder(x, y)`, `commit() -> int` (the snapshot generation), `get_revision()`, `query_batch(starts, ends) -> PackedInt32Array`
 
+#### `MatchRulesBridge`
+
+The GDScript handle on `MatchRules` (#345): teams in alliances, one defeat condition per team, the entities that count, and the match events. Report each death with `report_destroyed` and call `commit(tick)` once per simulation tick; a commit without deaths checks nothing. A condition is `{"type": "key_entity", "tag": "hq"}` or `{"type": "elimination"}`. `get_winning_alliance()` is -1 for a draw.
+Source: `addons/cohors/dotnet/Gameplay/MatchRulesBridge.cs`.
+
+- **Methods:** `reset()`, `add_team(team, alliance, condition: Dictionary) -> bool`, `add_entity(entity, team, tags: PackedStringArray) -> bool`, `report_destroyed(entity) -> bool`, `commit(tick) -> bool` (true when it ended the match), `is_ended()`, `is_draw()`, `is_defeated(team)`, `get_alliance(team)`, `get_winners()`, `get_winning_alliance()`, `get_alive(team)`, `get_alive_tagged(team, tag)`, `drain_events() -> Array[Dictionary]` (`team_defeated`, then `match_ended` with `winners`, `alliance`, `draw`)
+
 #### `SquadRegistryBridge`
 
 The GDScript face over one shared `SquadRegistry`: every squad created here lives in the same registry, so the one-squad-per-entity rule, atomic transfer, and batches hold across all of them. `create_squad` returns a `SquadBridge` bound to this registry.
@@ -556,6 +563,20 @@ Discrete control points (M11-02): objective points with capture progress, not a 
 | `AnchorOwnership` | class | The `IControlPointOwnership` over the GDScript `OwnershipService`: a point is owned by whoever owns its anchor entity, and a transfer is one `commit_request`. |  |
 | `SpatialPresenceAdapter` | class | Builds the presence snapshot from an `ISpatialIndex` in one batched query, so the host never scans the scene tree. | C-10 |
 | `PlanePointF` | record struct | A float point on the simulation plane (a control point's world position). |  |
+
+### Match rules (C#)
+
+Match state for a skirmish (#345): a team is defeated when its defeat condition holds, checked only at a commit in which the team lost an entity, and the match ends when one alliance is left (a draw when the last ones fall on the same tick). See [`MatchRulesBridge`](#matchrulesbridge) for the GDScript face and `docs/match-rules.md` in the repository.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `MatchRules` | class | Teams, alliances, registered entities with tags, staged deaths and the tick-boundary `Commit`; buffers the events. |  |
+| `IDefeatCondition` | interface | Decides from `IMatchForces` alone whether a team is defeated, so replays repeat. |  |
+| `IMatchForces` | interface | Live and lost registered entities of a team, in total and by tag. |  |
+| `KeyEntitiesDestroyed` | class | Defeated once every entity with the key tag (a headquarters) is destroyed. |  |
+| `AllEntitiesDestroyed` | class | Defeated once every registered entity is destroyed (elimination). |  |
+| `TeamDefeated` | record struct | A team lost the match at a tick. |  |
+| `MatchEnded` | record | The winning alliance and its teams in ascending order, or no winners for a draw. |  |
 
 ### Cover and line of fire (C#)
 

@@ -28,6 +28,11 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- Match rules (#345): `MatchRules` holds teams in alliances and one `IDefeatCondition` per team
+  (`KeyEntitiesDestroyed(tag)`, `AllEntitiesDestroyed`). Deaths reported with `ReportDestroyed` are applied at
+  `Commit(tick)`, which checks only the teams that lost an entity and emits `TeamDefeated` and, once,
+  `MatchEnded(winners)`; the last alliances falling on the same tick are a draw. `MatchRulesBridge` is the
+  GDScript face; the combat demo shows victory or defeat. See `docs/match-rules.md`.
 - Damage types and armor classes (#337): one damage resolver for every damage path. `DamageSystem.Apply(in
   DamageRequest)` (attacker, target, raw amount, `DamageTypeId`, `DamageSourceKind`) calls the optional
   `DamageSystem.Resolver` (`IDamageResolver`) once, before the damage model, for attacks, projectile hits,

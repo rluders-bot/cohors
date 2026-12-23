@@ -32,6 +32,10 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
 6. **Destroyed target.** The target's `DamageableComponent` emits `ENTITY_DESTROYED` (E-04) once; the demo
    hides it and the scenario ends (`scenario_completed`). A fallen blue unit leaves its squad through
    `SquadRegistryBridge.notify_destroyed`.
+7. **Match end (#345).** A `MatchRulesBridge` holds the match: blue (alliance 0) is defeated by elimination, red
+   (alliance 1) when its key entity, the target tagged `hq`, is destroyed. Every `ENTITY_DESTROYED` is reported
+   and one `commit` per step checks the teams that lost a unit. When the target falls a centered banner reads
+   **VICTORY**; if every blue unit fell first it would read **DEFEAT**. No menus.
 
 ## What to look at
 
@@ -67,7 +71,7 @@ Cover, suppression, morale, directional armour, shields, damage over time and AI
 ## Smoke test
 
 `tests/gdscript/test_combat_demo.gd` runs the scenario headless in 2D and 3D: squad orders, all three damage
-paths, the heavy target's damage multipliers, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target.
+paths, the heavy target's damage multipliers, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target, the victory banner, and a defeat when every blue unit is destroyed.
 `tests/gdscript/test_genre_demos.gd` checks that the scripts here touch no private framework member.
 
 The projectile demo (M6-03) lives in `demo/projectiles/`; the line-of-fire demo (M8-08) lives in `demo/line_of_fire/`.

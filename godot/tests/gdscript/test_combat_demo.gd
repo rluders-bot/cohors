@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 ## M6-08: the combat and squads demo plays its scripted scenario to the end, headless, in 2D and 3D:
 ## two squads form up and attack through SquadBridge orders, melee, projectile and ability damage all
-## land, the ability respects its cooldown, and the target is destroyed.
+## land, the ability respects its cooldown, and the target is destroyed. The match rules (#345) end the
+## match with a victory when the red headquarters falls and a defeat when every blue unit does.
 
 const SCENES := {2: "res://demo/combat/combat_2d.tscn", 3: "res://demo/combat/combat_3d.tscn"}
 const MAX_STEPS := 1800
@@ -33,6 +34,15 @@ func test_scenario_completes(dimension: int, _name: String, test_parameters := [
 	assert_int(completed[0]).is_equal(1)
 	assert_bool(demo.is_alive(demo.target_id)).is_false()
 	assert_int(demo.health_of(demo.target_id)).is_equal(0)
+	# #345: the headquarters fell, so red is defeated and blue wins in the same step.
+	assert_bool(demo.match_rules.is_ended()).is_true()
+	assert_bool(demo.match_rules.is_defeated(demo.RED)).is_true()
+	assert_bool(demo.match_rules.is_defeated(demo.BLUE)).is_false()
+	assert_array(Array(demo.match_rules.get_winners())).contains_exactly([demo.BLUE])
+	assert_str(demo.match_text).is_equal("VICTORY")
+	var ended: Array = demo.match_events.filter(func(e: Dictionary) -> bool: return e["type"] == "match_ended")
+	assert_int(ended.size()).is_equal(1)
+	assert_int(ended[0]["tick"]).is_equal(demo.ticks)
 	# Every damage path landed, through DamageableComponent, and E-04 says so.
 	for kind in ["melee", "projectile", "ability"]:
 		assert_int(demo.damage_by_kind[kind]).override_failure_message("no %s damage" % kind).is_greater(0)
@@ -56,6 +66,25 @@ func test_scenario_completes(dimension: int, _name: String, test_parameters := [
 	for squad: SquadBridge in [demo.alpha, demo.bravo]:
 		for id in squad.get_members():
 			assert_bool(demo.is_alive(id)).is_true()
+
+
+func test_losing_every_blue_unit_is_a_defeat(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	# #345: blue loses by elimination; red's guards and headquarters still stand.
+	var demo := _boot(dimension)
+	var blue: Array = demo.units.values().filter(func(u: Node) -> bool: return u.team == demo.BLUE)
+	for unit: Node in blue.slice(1):
+		unit.health.apply_damage(unit.health.max_health)
+	demo.step()
+	assert_bool(demo.match_rules.is_ended()).is_false()
+	assert_str(demo.match_text).is_empty()
+	assert_int(demo.match_rules.get_alive(demo.BLUE)).is_equal(1)
+	blue[0].health.apply_damage(blue[0].health.max_health)
+	demo.step()
+	assert_bool(demo.match_rules.is_defeated(demo.BLUE)).is_true()
+	assert_bool(demo.match_rules.is_defeated(demo.RED)).is_false()
+	assert_array(Array(demo.match_rules.get_winners())).contains_exactly([demo.RED])
+	assert_str(demo.match_text).is_equal("DEFEAT")
+	assert_int(demo.match_rules.get_alive_tagged(demo.RED, demo.HQ_TAG)).is_equal(1)
 
 
 func test_attack_order_needs_a_live_target(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
