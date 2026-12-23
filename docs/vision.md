@@ -238,7 +238,7 @@ Indicative only (one run; the shared VM adds noise).
 Tests: `tests/gdscript/test_vision_manager.gd`.
 
 
-## Minimap (M5-04)
+## Minimap (M5-04, #312)
 
 `Minimap` is presentation only and owns no visibility state. It draws the fog from the manager's fog
 texture (the same one the main view uses) and, in one canvas pass of its own `_draw`, one marker per
@@ -252,8 +252,18 @@ unit.
 - Color: the entity's `get_team_color()` if it has one, else `team_colors[team]`.
 - Selection: set `selection_manager`; selected IDs get a ring.
 - `resolution` (default 256x256) sets the size of the texture the fog is composed into.
-- `get_marker_count()`, `get_marker_ids()`, `get_marker_color(id)` and `is_marker_selected(id)` expose the
-  last refresh for tests. The sandbox is the only demo with a vision manager (3D); the logic is shared
+- Input: a left click or left drag centres `camera` on the map point under the cursor
+  (`CameraController.center_on` in 3D, which tweens through `move_to_position`, at `ground_height`;
+  `CameraController2D.center_on` in 2D). Every mouse button press (not the wheel) emits
+  `minimap_clicked(world_position, button)`, so a game can map right click to a move order. Points past
+  the edge clamp to the map. `minimap_to_world` is the inverse of `world_to_minimap`.
+- Camera footprint: with `camera` set, the minimap outlines what the main view shows, in
+  `footprint_color`. In 3D it is the four screen corners projected on the `ground_height` plane; when a
+  corner ray is parallel to the ground or points away from it (the view reaches the horizon), nothing is
+  drawn. In 2D it is the camera's visible rect. `camera` is optional: without it no footprint is drawn
+  and clicks only emit the signal.
+- `get_marker_count()`, `get_marker_ids()`, `get_marker_color(id)`, `is_marker_selected(id)` and
+  `get_camera_footprint()` expose the last refresh for tests. The sandbox is the only demo with a vision manager (3D); the logic is shared
   with 2D entities and tested for both.
 
 ## 2D/3D parity and the overlay (M5-05)

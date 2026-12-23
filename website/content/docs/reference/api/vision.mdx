@@ -21,9 +21,13 @@ A minimap: the fog plus one marker per entity the observing team can see, drawn 
 
 Extends `TextureRect`. Contracts and events: C-01, C-15, E-02. Source: `addons/cohors/features/vision/minimap.gd`.
 
-- **Exports:** `vision_manager`, `selection_manager`, `resolution`, `marker_size`, `selection_color`, `team_colors`
+- **Exports:** `vision_manager`, `selection_manager`, `resolution`, `marker_size`, `selection_color`, `team_colors`, `camera` (a `CameraController` or `CameraController2D`; optional), `ground_height`, `footprint_color`, `footprint_width`
 
-- **Methods:** `refresh() -> void`, `world_to_minimap(plane_position) -> Vector2`, `get_marker_count() -> int`, `get_marker_ids() -> PackedInt64Array`, `get_marker_color(id) -> Color`, `is_marker_selected(id) -> bool`
+- **Signals:** `minimap_clicked(world_position, button)`: a mouse button (not the wheel) was pressed on the minimap; `world_position` is the map-plane point under the cursor.
+
+- **Methods:** `refresh() -> void`, `world_to_minimap(plane_position) -> Vector2`, `minimap_to_world(minimap_position) -> Vector2`, `local_to_world(local_position) -> Vector2`, `pan_to(world_position) -> void`, `camera_footprint() -> PackedVector2Array`, `get_camera_footprint() -> PackedVector2Array`, `get_marker_count() -> int`, `get_marker_ids() -> PackedInt64Array`, `get_marker_color(id) -> Color`, `is_marker_selected(id) -> bool`
+
+A left click or left drag centres `camera` on the point under the cursor; with a `camera` set, its footprint (the screen corners projected on the ground in 3D, the visible rect in 2D) is outlined.
 
 ### `VisionOverlay2D`
 

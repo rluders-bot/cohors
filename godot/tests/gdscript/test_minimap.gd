@@ -13,6 +13,16 @@ class FakeSelection extends SelectionManager:
 	func is_selected(id: int) -> bool:
 		return chosen.has(id)
 
+## A camera rig that records where it was asked to centre, and does not pan or edge-scroll by itself.
+class FakeRig extends CameraController:
+	var centered: Array[Vector3] = []
+	func _ready() -> void:
+		pass
+	func _process(_delta: float) -> void:
+		pass
+	func center_on(point: Vector3) -> void:
+		centered.append(point)
+
 class Unit2D extends Node2D:
 	var team: int = 0
 	var entity_id: int = EntityId.INVALID
@@ -134,3 +144,130 @@ func test_no_node_per_unit_and_resolution_is_configurable() -> void:
 	assert_int(minimap.get_marker_count()).is_equal(50)
 	minimap.resolution = Vector2i(128, 64)
 	assert_that((minimap.find_child("CombinedViewport") as SubViewport).size).is_equal(Vector2i(128, 64))
+
+
+func _minimap_box() -> void:
+	minimap.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	minimap.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	minimap.size = Vector2(100, 100)
+
+
+func _press(at: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = true
+	event.position = at
+	minimap._gui_input(event)
+
+
+func _drag(at: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	event.position = at
+	minimap._gui_input(event)
+
+
+## A rig at (20, 0, 20) with its camera 10 above, looking straight down.
+func _top_down_rig() -> FakeRig:
+	var rig := FakeRig.new()
+	var lens := Camera3D.new()
+	lens.position = Vector3(0, 10, 0)
+	lens.rotation_degrees = Vector3(-90, 0, 0)
+	rig.add_child(lens)
+	rig.camera = lens
+	rig.position = Vector3(20, 0, 20)
+	add_child(rig)
+	return auto_free(rig)
+
+
+func test_minimap_to_world_inverts_world_to_minimap() -> void:
+	for p in [Vector2(0, 0), Vector2(20, 10), Vector2(3.5, 37.25), Vector2(40, 40)]:
+		assert_vector(minimap.minimap_to_world(minimap.world_to_minimap(p))).is_equal_approx(p, Vector2(0.001, 0.001))
+	assert_vector(minimap.minimap_to_world(Vector2(1.5, -0.5))).is_equal(Vector2(40, 0))
+
+
+func test_left_click_centres_the_camera_and_emits() -> void:
+	_minimap_box()
+	var rig := _top_down_rig()
+	minimap.camera = rig
+	var clicks: Array = []
+	minimap.minimap_clicked.connect(func(world: Vector2, button: int) -> void: clicks.append([world, button]))
+	_press(Vector2(25, 50))
+	assert_array(rig.centered).is_equal([Vector3(10, 0, 20)])
+	assert_array(clicks).is_equal([[Vector2(10, 20), MOUSE_BUTTON_LEFT]])
+
+
+func test_right_click_only_emits() -> void:
+	_minimap_box()
+	var rig := _top_down_rig()
+	minimap.camera = rig
+	var clicks: Array = []
+	minimap.minimap_clicked.connect(func(world: Vector2, button: int) -> void: clicks.append([world, button]))
+	_press(Vector2(50, 50), MOUSE_BUTTON_RIGHT)
+	assert_array(rig.centered).is_empty()
+	assert_array(clicks).is_equal([[Vector2(20, 20), MOUSE_BUTTON_RIGHT]])
+
+
+func test_without_a_camera_a_click_only_emits() -> void:
+	_minimap_box()
+	var clicks: Array = []
+	minimap.minimap_clicked.connect(func(world: Vector2, button: int) -> void: clicks.append([world, button]))
+	_press(Vector2(50, 75))
+	assert_array(clicks).is_equal([[Vector2(20, 30), MOUSE_BUTTON_LEFT]])
+	minimap.refresh()
+	assert_int(minimap.get_camera_footprint().size()).is_equal(0)
+
+
+func test_drag_past_the_edge_clamps_to_the_map() -> void:
+	_minimap_box()
+	var rig := _top_down_rig()
+	minimap.camera = rig
+	_drag(Vector2(150, -20))
+	_drag(Vector2(-5, 250))
+	assert_array(rig.centered).is_equal([Vector3(40, 0, 0), Vector3(0, 0, 40)])
+
+
+func test_3d_footprint_is_four_ground_corners_around_a_top_down_camera() -> void:
+	minimap.camera = _top_down_rig()
+	minimap.refresh()
+	var footprint := minimap.get_camera_footprint()
+	assert_int(footprint.size()).is_equal(4)
+	var centre := (footprint[0] + footprint[1] + footprint[2] + footprint[3]) / 4.0
+	assert_vector(centre).is_equal_approx(Vector2(0.5, 0.5), Vector2(0.01, 0.01))
+	assert_float(footprint[0].x).is_less(footprint[1].x)
+	assert_float(footprint[0].y).is_less(footprint[3].y)
+
+
+func test_3d_footprint_is_empty_when_the_view_reaches_the_horizon() -> void:
+	var rig := _top_down_rig()
+	rig.camera.rotation_degrees = Vector3(0, 0, 0) # looking level: top corners never hit the ground
+	minimap.camera = rig
+	minimap.refresh()
+	assert_int(minimap.get_camera_footprint().size()).is_equal(0)
+
+
+func test_2d_footprint_is_the_visible_rect() -> void:
+	var camera_2d := CameraController2D.new()
+	camera_2d.edge_scroll_enabled = false
+	camera_2d.position = Vector2(20, 20)
+	camera_2d.zoom = Vector2(100, 100)
+	add_child(camera_2d)
+	auto_free(camera_2d)
+	minimap.camera = camera_2d
+	minimap.refresh()
+	var footprint := minimap.get_camera_footprint()
+	var half := camera_2d.get_viewport_rect().size / 100.0 * 0.5 / 40.0
+	assert_int(footprint.size()).is_equal(4)
+	assert_vector(footprint[0]).is_equal_approx(Vector2(0.5, 0.5) - half, Vector2(0.001, 0.001))
+	assert_vector(footprint[2]).is_equal_approx(Vector2(0.5, 0.5) + half, Vector2(0.001, 0.001))
+
+
+func test_click_centres_a_2d_camera() -> void:
+	_minimap_box()
+	var camera_2d := CameraController2D.new()
+	camera_2d.edge_scroll_enabled = false
+	add_child(camera_2d)
+	auto_free(camera_2d)
+	minimap.camera = camera_2d
+	_press(Vector2(75, 25))
+	assert_vector(camera_2d.position).is_equal(Vector2(30, 10))
