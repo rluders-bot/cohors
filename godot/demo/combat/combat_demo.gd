@@ -14,6 +14,8 @@ extends Node
 ## - ProjectileSimulationBridge + ProjectilePresenter (M6-03): ranged hits; damage arrives through one
 ##   sink callable, the visuals only follow.
 ## - AbilityLibraryBridge / AbilityBridge (C-19): the "bolt" ability, its range and its cooldown.
+## - MatchRulesBridge (#345): the match state. Blue is defeated when every blue unit is destroyed, red
+##   when its headquarters (the target, tagged "hq") is; the banner shows victory or defeat from blue's side.
 ## - CombatFx2D / CombatFx3D (#314): pooled muzzle flashes, tracers, impacts, destruction bursts and
 ##   damage smoke, played from the combat channel and the attack calls; presentation only.
 ## The script itself only moves units toward their order and picks the next scripted phase.
@@ -38,6 +40,8 @@ const KINETIC := &"kinetic"
 const ENERGY := &"energy"
 const LIGHT := &"light"
 const HEAVY := &"heavy"
+## The tag of red's key entity (#345).
+const HQ_TAG := "hq"
 
 enum Phase { FORMING, ATTACKING, DONE }
 
@@ -80,6 +84,12 @@ var log_combat: Array[StringName] = []
 var log_orders: Array[StringName] = []
 ## Squad orders as "<squad id> <kind> <recipients>", from SquadBridge.order_issued.
 var squad_orders: Array[String] = []
+## Match state (#345): every destroyed unit is reported, and one commit per step checks the defeat conditions.
+var match_rules := MatchRulesBridge.new()
+## The drained match events: team_defeated, then match_ended.
+var match_events: Array[Dictionary] = []
+## Empty while the match runs, then "VICTORY", "DEFEAT" or "DRAW" from blue's side.
+var match_text := ""
 
 var _overlay: CombatOverlay
 # The projectile root; the 2D one maps world units to pixels, so the effects sit under it too.
@@ -88,6 +98,7 @@ var _arrow := ProjectileData.new()
 var _next := 1
 var _acc := 0.0
 var _label := Label.new()
+var _banner := Label.new()
 
 
 func _ready() -> void:
@@ -104,6 +115,7 @@ func _ready() -> void:
 	_setup_projectiles()
 	_setup_bolt()
 	_setup_fx()
+	_setup_match()
 	alpha = squads.create_squad(1)
 	bravo = squads.create_squad(2)
 	for squad: SquadBridge in [alpha, bravo]:
@@ -122,7 +134,8 @@ func _ready() -> void:
 		batch.append({"op": "add", "squad": bravo.get_squad(), "member": id})
 	var failures := squads.apply(batch)
 	assert(failures.is_empty(), "squad setup failed: %s" % [failures])
-	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), 2.0, HEAVY)
+	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), 2.0, HEAVY,
+			PackedStringArray([HQ_TAG]))
 	_spawn(RED, TARGET_POS + Vector2(-2, -2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
 	_spawn(RED, TARGET_POS + Vector2(-2, 2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
 	_overlay = CombatOverlay.new()
@@ -130,6 +143,7 @@ func _ready() -> void:
 	add_child(_overlay)
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
+	layer.add_child(_banner)
 	add_child(layer)
 	order_formation()
 	_refresh()
@@ -205,6 +219,7 @@ func step() -> void:
 	_try_bolt()
 	if phase == Phase.FORMING and is_formed():
 		order_attack(target_id)
+	_commit_match()
 	_overlay.refresh()
 	_refresh()
 
@@ -327,6 +342,8 @@ func _on_combat_event(event: GameEvent) -> void:
 	unit.visual.visible = false
 	# A fallen member leaves its squad; the next live member leads.
 	squads.notify_destroyed(event.subject)
+	# The match checks the defeat conditions at the next commit, at the end of the step.
+	match_rules.report_destroyed(event.subject)
 	if event.subject == target_id and phase != Phase.DONE:
 		phase = Phase.DONE
 		scenario_completed.emit()
@@ -390,6 +407,29 @@ func _setup_fx() -> void:
 		fx.on_attack(caster, target, true))
 
 
+# Blue (alliance 0) loses by elimination, red (alliance 1) when its headquarters falls. The banner is the only
+# match UI: a centered text, no menus.
+func _setup_match() -> void:
+	var added := match_rules.add_team(BLUE, 0, {"type": "elimination"}) \
+			and match_rules.add_team(RED, 1, {"type": "key_entity", "tag": HQ_TAG})
+	assert(added, "match teams rejected")
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_banner.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.add_theme_font_size_override("font_size", 48)
+
+
+# One commit per step, after every death of the step was reported.
+func _commit_match() -> void:
+	match_rules.commit(ticks)
+	for event: Dictionary in match_rules.drain_events():
+		match_events.append(event)
+		if event["type"] == "match_ended":
+			match_text = "DRAW" if event["draw"] else ("VICTORY" if BLUE in event["winners"] else "DEFEAT")
+	_banner.text = match_text
+
+
 func _setup_bolt() -> void:
 	var definition := AbilityDefinition.new()
 	definition.Id = "bolt"
@@ -408,7 +448,7 @@ func _setup_bolt() -> void:
 
 
 func _spawn(team: int, pos: Vector2, hp: int, reach: float, dmg: int, cooldown: float, color: Color,
-		size := 0.9, armor := LIGHT) -> int:
+		size := 0.9, armor := LIGHT, tags := PackedStringArray()) -> int:
 	var unit := CombatUnit.new()
 	var id := EntityId.pack(_next, 1)
 	_next += 1
@@ -419,6 +459,8 @@ func _spawn(team: int, pos: Vector2, hp: int, reach: float, dmg: int, cooldown: 
 	unit.visual = GenreDemoView.marker(dimension, unit, color, size)
 	GenreDemoView.place(dimension, unit.visual, pos)
 	units[id] = unit
+	var counted := match_rules.add_entity(id, team, tags)
+	assert(counted, "match entity rejected")
 	return id
 
 
