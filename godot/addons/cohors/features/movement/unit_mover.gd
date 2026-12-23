@@ -16,9 +16,9 @@ extends RefCounted
 ## Timers, per physics tick (MovementProfile, "Entity timers"):
 ## - Stuck prevention: while moving, the speeds of the last stuck_window_ticks ticks are summed, and so
 ##   are the speeds the target stage asked for (max_speed while seeking, max_speed * distance /
-##   arrival_radius while arriving). When the first sum is below stuck_speed_fraction of the second the
-##   unit side-steps for stuck_side_ticks ticks: perpendicular to the direction of the current
-##   waypoint, on the side farther from the previous path point (the (y, -x) side at the first point).
+##   arrival_radius while arriving; max_speed is the effective one, see below). When the first sum is
+##   below stuck_speed_fraction of the second the unit side-steps for stuck_side_ticks ticks:
+##   perpendicular to the direction of the current waypoint, on the side farther from the previous path point (the (y, -x) side at the first point).
 ##   A stuck unit that is already nearer the next path point than its current waypoint is skips that
 ##   waypoint instead (it lies inside an obstacle the path does not know about). A stuck unit inside
 ##   arrival_radius of the goal finishes instead (other units crowd the goal). A stuck unit with
@@ -30,6 +30,12 @@ extends RefCounted
 ##   faster than rest_speed; the window resets when something else moves the unit.
 ## - Passive movement: `passive_started` when the unit moves faster than rest_speed without an order
 ##   (pushed by separation), `passive_finished` when it slows below rest_speed or gets an order.
+##
+## Effective speed (#342): `max_speed` is the speed limit of the current tick. It is profile.max_speed
+## unless the MovementSystem has an attribute set bound (MovementSystem.bind_attributes()); then it is the
+## profile value through the unit's modifiers, read once per tick. A slow lowers it, a root sets it to 0
+## (the unit stands still and keeps its order: it is never stuck, and it resumes when the root goes), a
+## buff raises it.
 
 signal finished
 signal failed(reason: StringName)
@@ -63,6 +69,8 @@ var path := PackedVector2Array()
 var cursor := -1
 var velocity := Vector2.ZERO
 var facing := Vector2.ZERO
+## The effective max speed of the current tick, set by the MovementSystem before steering_target().
+var max_speed := 0.0
 ## Units inside the separation radius at the last step, set by the MovementSystem before end_tick().
 var neighbor_count := 0
 
@@ -86,10 +94,17 @@ func _init(adapter: RefCounted, movement_profile: MovementProfile = null, nav_pr
 	profile = movement_profile if movement_profile != null else MovementProfile.shared_default()
 	navigation_profile = nav_profile
 	facing = adapter.get_forward()
+	max_speed = profile.max_speed
 
 
 func get_dimension() -> int:
 	return spatial.get_dimension()
+
+
+## The host's EntityId (its `entity_id`), or EntityId.INVALID when it has none: the key of its attributes.
+func get_entity_id() -> int:
+	var id: Variant = spatial.get_host().get(&"entity_id")
+	return id if id is int else EntityId.INVALID
 
 
 ## The movement domain (M11-01) the unit moves in: its navigation profile's, or ground without one.
@@ -169,15 +184,16 @@ func steering_target(position: Vector2) -> Array:
 	while cursor < path.size() - 1 and path[cursor].distance_squared_to(position) <= tolerance * tolerance:
 		cursor += 1
 	if cursor < path.size() - 1:
-		_expected_speed = profile.max_speed
+		_expected_speed = max_speed
 		return [path[cursor], _SEEK]
 	var distance := path[cursor].distance_to(position)
 	if distance > profile.arrival_tolerance:
-		_expected_speed = profile.max_speed * (clampf(distance / profile.arrival_radius, 0.0, 1.0) if profile.arrival_radius > 0.0 else 1.0)
+		_expected_speed = max_speed * (clampf(distance / profile.arrival_radius, 0.0, 1.0) if profile.arrival_radius > 0.0 else 1.0)
 	return [path[cursor], _ARRIVE]
 
 
-## The stage output, or the side-step while stuck prevention is forcing one.
+## The stage output (already scaled to max_speed by the system), or the side-step at max_speed while stuck
+## prevention is forcing one.
 func adjust_desired(desired: Vector2, position: Vector2) -> Vector2:
 	if state != State.MOVING or _side_ticks_left <= 0:
 		return desired
@@ -188,11 +204,11 @@ func adjust_desired(desired: Vector2, position: Vector2) -> Vector2:
 	var side_a := Vector2(direction.y, -direction.x)
 	var side_b := -side_a
 	if cursor == 0:
-		return side_a * profile.max_speed
+		return side_a * max_speed
 	var previous := path[cursor - 1]
 	if (position + side_a).distance_to(previous) > (position + side_b).distance_to(previous):
-		return side_a * profile.max_speed
-	return side_b * profile.max_speed
+		return side_a * max_speed
+	return side_b * max_speed
 
 
 ## End of a tick: applies the integrated state through the adapter, then updates the timers and the

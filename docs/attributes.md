@@ -13,6 +13,7 @@ balance values, no upgrade or tech rules.
 | `AttributeSet` | `.../AttributeSet.cs` | Base values, modifiers, evaluation, revisions, removal, batches. Plain C#, tick-owned, not thread-safe. |
 | `AttributeBridge` | `.../AttributeBridge.cs` | GDScript handle: definitions as Dictionaries, packed-array batches. |
 | `AttackAttributes` | `addons/cohors/dotnet/Combat/AttackAttributes.cs` | The first consumer: `AttackSystem` reads damage, range and cooldown from attributes. |
+| `MovementAttributes` | `addons/cohors/dotnet/Movement/MovementAttributes.cs` | Movement: the `MovementSystem` reads max speed (and optionally acceleration) from attributes (#342). |
 
 ## Contract
 
@@ -76,8 +77,27 @@ entity, a priority and an optional `ExpiresAtTick`. Nothing expires on its own:
 `new AttackSystem(damage, targets, attributes, new AttackAttributes(damage, range, cooldown))`. The
 attacker's profile is the single authored source: `AttackAttributes.Seed` writes it into the set as base
 values, then modifiers layer on top. Damage rounds half away from zero and floors at 0; range and cooldown
-floor at 0. An attacker the set does not know keeps its static profile. Other modules (movement, production,
-economy, abilities) are not migrated.
+floor at 0. An attacker the set does not know keeps its static profile.
+
+## Movement consumer (#342)
+
+`MovementSystem.bind_attributes(bridge, "movement_speed", "movement_acceleration")` (the keys are the game's;
+the acceleration key is optional) makes slows, roots and buffs move units at another speed without the game
+touching movement. Each tick, one `MovementBackend.resolve_limits` batch per profile group reads every unit's
+limits through `MovementAttributes.Resolve`:
+
+- The unit's `MovementProfile` is the **base**: `max_speed` and `max_acceleration` go through the unit's
+  modifiers with `AttributeSet.EvaluateOver` (add, multiply, override, clamp). There is nothing to seed, and a
+  base value set on the entity for these attributes is not read. The definition's `Min..Max` must cover the
+  profile speeds (pixels per second in 2D).
+- Slow `Multiply 0.75`, buff `Multiply 1.25`, root `Multiply 0` or `Override 0`. A negative result floors at 0.
+  A rooted unit stands still and keeps its order (it is never treated as stuck), and is not pushed by
+  separation; removing the modifier restores the speed bit for bit.
+- A unit the set does not know, or a system without a binding, moves with its profile, unchanged.
+
+The key is the unit's `entity_id` (`UnitEntity`, `UnitEntity2D`), so units need an `EntityRegistry`. Status
+effects reach the set through `AttributeSetEffectSink`. See [movement.md](movement.md) ("Speed modifiers").
+Other modules (production, economy, abilities) are not migrated.
 
 ## Benchmark
 

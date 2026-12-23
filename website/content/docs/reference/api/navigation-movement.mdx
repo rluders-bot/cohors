@@ -61,7 +61,9 @@ Extends `Node`. Contracts and events: C-03, C-07, C-09, C-10. Source: `addons/co
 
 - **Exports:** `navigation_backend`, `navigation_profile`, `obstacles`, `auto_step`
 
-- **Methods:** `find_for(node) -> MovementSystem`, `register(mover) -> void`, `unregister(mover) -> void`, `get_mover_count() -> int`, `get_step_timings() -> Dictionary`, `step(delta) -> void`
+- **Methods:** `find_for(node) -> MovementSystem`, `register(mover) -> void`, `unregister(mover) -> void`, `get_mover_count() -> int`, `bind_attributes(attributes, max_speed_key, max_acceleration_key = "") -> String`, `get_attributes() -> AttributeBridge`, `get_step_timings() -> Dictionary`, `step(delta) -> void`
+
+`bind_attributes` (#342) makes the units' speed limits the profile values through their modifiers in the `AttributeBridge` (slows, roots, buffs); it returns `""`, `"NotConfigured"` or `"UnknownAttribute"`, and null unbinds.
 
 ### `NavigationBackendContract`
 
@@ -99,7 +101,9 @@ Extends `RefCounted`. Contracts and events: C-03, C-07, C-09. Source: `addons/co
 
 - **Signals:** `finished`, `failed`, `passive_started`, `passive_finished`
 
-- **Methods:** `get_dimension() -> int`, `request(goal) -> void`, `stop() -> void`, `is_moving() -> bool`, `get_query_origin() -> Variant`, `accept_path(result) -> void`, `fail(reason) -> void`, `begin_tick() -> Vector2`, `steering_target(position) -> Array`, `adjust_desired(desired, position) -> Vector2`, `end_tick(position, new_velocity) -> void`, `flush_events() -> void`, `has_events() -> bool`
+- **Properties:** `max_speed` (the effective max speed of the tick: the profile's, or through the unit's attributes, #342)
+
+- **Methods:** `get_dimension() -> int`, `get_entity_id() -> int`, `request(goal) -> void`, `stop() -> void`, `is_moving() -> bool`, `get_query_origin() -> Variant`, `accept_path(result) -> void`, `fail(reason) -> void`, `begin_tick() -> Vector2`, `steering_target(position) -> Array`, `adjust_desired(desired, position) -> Vector2`, `end_tick(position, new_velocity) -> void`, `flush_events() -> void`, `has_events() -> bool`
 
 ## C# types
 
@@ -123,7 +127,7 @@ Source: `addons/cohors/dotnet/Movement/MovementBackend.cs`. Contracts and events
 
 - **Methods:** `is_prepared()`, `get_steering_backend()`, `get_neighbor_index_backend()`, `prepare(profile)`, `compute_desired_velocities_2d(positions, velocities, targets,
 		modes, neighbor_offsets, neighbor_indices, obstacles)`, `compute_desired_velocities_3d(positions, velocities, targets,
-		modes, neighbor_offsets, neighbor_indices, obstacles)`, `integrate_2d(positions, velocities, desired, facings, delta)`, `integrate_3d(positions, velocities, desired, facings, delta)`, `neighbor_lists_2d(positions, radius)`
+		modes, neighbor_offsets, neighbor_indices, obstacles)`, `integrate_2d(positions, velocities, desired, facings, delta)`, `integrate_3d(positions, velocities, desired, facings, delta)`, `integrate_limited_2d(positions, velocities, desired, facings, limits, delta)`, `integrate_limited_3d(positions, velocities, desired, facings, limits, delta)`, `bind_attributes(attributes, max_speed_attribute, max_acceleration_attribute)`, `has_attributes()`, `resolve_limits(entities)`, `neighbor_lists_2d(positions, radius)`
 
 #### `NavigationBackend`
 
@@ -184,6 +188,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `GridPathfinderImplementation` | enum | Which grid search implementation GridNavigationBackend uses. |  |
 | `GridSearchAlgorithm` | enum | Which search `GridPathfinder` runs: A* or Dijkstra. |  |
 | `ICachedFlowField` | interface | What FlowFieldCache\{TField\} needs from a field: managed or native. |  |
+| `MovementAttributes` | record struct | Which attributes feed a unit's max speed and max acceleration: `Resolve` applies the entity's modifiers over the profile values (#342). | C-09 |
 | `MovementIntegrator` | class | The integration step: moves velocity toward the desired velocity within the acceleration limit, caps it at max speed, advances the position, and updates the facing. | C-09 |
 | `NativeFlowField` | class | A native flow field: a CohorsFlowField built by the C++ core, with the managed cache rules. |  |
 | `NativeGridPathfinder` | class | Bridges a NavigationWorld to the native CohorsGridPathfinder. |  |
