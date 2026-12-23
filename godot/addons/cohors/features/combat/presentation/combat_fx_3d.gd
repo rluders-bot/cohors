@@ -36,6 +36,7 @@ var _emitters: Array[Array] = []
 var _lights: Array[OmniLight3D] = []
 var _flash_left := PackedFloat32Array()
 var _material: StandardMaterial3D
+var _soft_disc: GradientTexture2D
 var _quad: QuadMesh
 var _tracer_mesh: BoxMesh
 
@@ -149,9 +150,12 @@ func _fx_move(kind: int, index: int, at: Vector3) -> void:
 
 
 func _make_resources() -> void:
+	# One soft round texture, alpha-blended and tinted by each emitter's colour ramp, for every particle.
+	_soft_disc = CombatFxCore.soft_disc()
 	_material = StandardMaterial3D.new()
 	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_material.albedo_texture = _soft_disc
 	_material.vertex_color_use_as_albedo = true
 	_material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	_quad = QuadMesh.new()

@@ -138,6 +138,11 @@ The shared logic is `CombatFxCore`.
   the presenter untransformed.
 - **Entities.** IDs resolve through `core.resolve` (defaults to `registry.resolve`) and place through
   `core.position_of` (defaults to the global position). Any `DamageableComponent` owner works.
+- **Look (#330).** Sparks, fire and smoke draw one soft round texture, `CombatFxCore.soft_disc()`: a 64 px
+  white disc with a radial alpha falloff, generated in memory (no asset) once per presenter when it builds its
+  pools and shared by all its emitters. 3D draws it on alpha-blended particle billboards, 2D as the
+  `CPUParticles2D` texture. The colour ramps tint it, and `CombatFxCore.ramp` forces the last colour's alpha to
+  0, so particles fade out instead of popping.
 
 Demo: `demo/combat/` (its `effects` export turns them off). Tests: `tests/gdscript/test_combat_fx.gd`.
 

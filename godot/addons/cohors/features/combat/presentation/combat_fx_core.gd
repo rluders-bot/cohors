@@ -24,6 +24,8 @@ enum Kind { MUZZLE, TRACER, IMPACT, DESTRUCTION, SMOKE }
 const BURST_KINDS: Array[int] = [Kind.MUZZLE, Kind.TRACER, Kind.IMPACT, Kind.DESTRUCTION]
 ## Seconds a burst slot stays busy (it is reused or re-checked for fog while busy).
 const DURATIONS: Array[float] = [0.12, 0.08, 0.4, 1.2]
+## Side in pixels of the soft particle texture (see soft_disc).
+const SOFT_DISC_SIZE := 64
 
 ## Slots per burst kind.
 var max_bursts := 48
@@ -299,15 +301,36 @@ func _attack_from(attacker: Node, target: Node, hitscan: bool) -> void:
 			play(Kind.TRACER, team, from, to)
 
 
-## An evenly spaced colour ramp for an emitter, built once per pool when the view makes its nodes.
+## An evenly spaced colour ramp for an emitter, built once per pool when the view makes its nodes. The
+## last colour's alpha is forced to 0, so particles fade out instead of popping at the end of their life.
 static func ramp(colors: Array) -> Gradient:
 	var offsets := PackedFloat32Array()
 	for i in colors.size():
 		offsets.append(float(i) / float(maxi(colors.size() - 1, 1)))
+	var faded := PackedColorArray(colors)
+	if not faded.is_empty():
+		faded[faded.size() - 1].a = 0.0
 	var gradient := Gradient.new()
 	gradient.offsets = offsets
-	gradient.colors = PackedColorArray(colors)
+	gradient.colors = faded
 	return gradient
+
+
+## The soft round particle texture: a white SOFT_DISC_SIZE square whose alpha falls off radially from 1 at
+## the centre to 0 at the rim, generated in memory (no asset). A view builds one when it makes its pools
+## and shares it across all its sparks, fire and smoke emitters; the colour ramps tint it.
+static func soft_disc() -> GradientTexture2D:
+	var falloff := Gradient.new()
+	falloff.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+	falloff.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.6), Color(1, 1, 1, 0)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = falloff
+	texture.width = SOFT_DISC_SIZE
+	texture.height = SOFT_DISC_SIZE
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	return texture
 
 
 func _take(kind: int) -> int:
