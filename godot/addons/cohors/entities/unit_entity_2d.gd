@@ -53,6 +53,12 @@ func _notification(what: int) -> void:
 			_movement_system = null
 
 
+## The target layer (#338) of this unit: its navigation profile's domain mapped by
+## TargetLayers.from_domain (ground without a profile). Override it for a game layer.
+func get_target_layer() -> int:
+	return TargetLayers.from_domain(navigation_profile.domain if navigation_profile != null else MovementDomain.GROUND)
+
+
 func _ready() -> void:
 	add_to_group("entities")
 	add_to_group("units")

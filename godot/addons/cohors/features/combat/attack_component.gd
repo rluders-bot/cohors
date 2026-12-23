@@ -8,7 +8,8 @@ class_name AttackComponent
 ##
 ## Range is measured on the ground plane: (x, z) for Node3D entities, (x, y) for Node2D entities, and
 ## a target exactly at `attack_range` is in range. The 3D height rule: height is ignored unless
-## `max_height_difference` is set (>= 0), then the vertical gap must not exceed it.
+## `max_height_difference` is set (>= 0), then the vertical gap must not exceed it. Target layers (#338):
+## an entity target's layer (TargetLayers.of) must be in `target_layers`, checked before range.
 
 ## Emitted after `try_attack` attacked `target` and removed `applied` health (presentation hooks, e.g.
 ## CombatFx3D.watch).
@@ -37,6 +38,12 @@ signal attack_failed(reason: String)
 @export var max_height_difference: float = -1.0:
 	set(value):
 		max_height_difference = value
+		_configure()
+## Target layers this weapon may engage (#338): a TargetLayers mask. Unchecking a layer makes targets on it
+## fail with "target_layer". The default accepts every layer; game layers (bits 8-31) are set from code.
+@export_flags("Ground:1", "Water:2", "Air:4", "Structure:8") var target_layers: int = TargetLayers.ALL:
+	set(value):
+		target_layers = value
 		_configure()
 ## Optional channel that receives ORDER_FAILED for refused attacks (E-03).
 @export var event_channel: EventChannel
@@ -78,8 +85,8 @@ func in_range(target_ground: Vector2) -> bool:
 
 
 ## "" when `target` (an entity node) can be attacked now, otherwise the reason: no_target,
-## target_missing (also for a target inside a container), target_dead, target_friendly, out_of_range,
-## height_out_of_range or on_cooldown.
+## target_missing (also for a target inside a container), target_dead, target_friendly, target_layer,
+## out_of_range, height_out_of_range or on_cooldown.
 func check_target(target: Node) -> String:
 	if target == null or not is_instance_valid(target):
 		return "no_target"
@@ -87,7 +94,8 @@ func check_target(target: Node) -> String:
 	if damageable == null or (containment != null and not containment.is_spatial(_entity_id_of(target))):
 		return "target_missing"
 	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
-		_ground_of(target), _height_of(target), _team_of(target), damageable.is_alive(), true)
+		_ground_of(target), _height_of(target), _team_of(target), damageable.is_alive(), true,
+		TargetLayers.of(target))
 
 
 ## Like check_target, for a shared AttackTarget (entity or point).
@@ -98,7 +106,7 @@ func check_attack_target(target: AttackTarget) -> String:
 		return check_target(target.get_target_unit())
 	var point := target.get_target_position()
 	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
-		Vector2(point.x, point.z), point.y, -1, true, false)
+		Vector2(point.x, point.z), point.y, -1, true, false, TargetLayers.GROUND)
 
 
 ## Attacks `target` once if it is valid, in range and off cooldown. Returns the damage applied, or 0
@@ -117,7 +125,7 @@ func try_attack(target: Node) -> int:
 
 
 func _configure() -> void:
-	_bridge.configure(attack_range, damage, cooldown, max_height_difference)
+	_bridge.configure(attack_range, damage, cooldown, max_height_difference, target_layers)
 
 
 func _fail(reason: String, target: Node) -> void:

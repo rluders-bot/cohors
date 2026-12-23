@@ -58,6 +58,8 @@ public enum AbilityOutcome : byte
 	Interrupted,
 	/// <summary>The target of a cast in progress went away or became invalid before the cast completed.</summary>
 	TargetInvalidated,
+	/// <summary>The target entity's <see cref="TargetLayer"/> is not in <see cref="AbilitySpec.TargetLayers"/> (#338).</summary>
+	TargetLayer,
 }
 
 /// <summary>
@@ -71,6 +73,8 @@ public sealed record AbilitySpec
 	public bool Passive { get; init; }
 	public AbilityTargetKind TargetKind { get; init; } = AbilityTargetKind.Entity;
 	public AbilityTargetRule TargetRule { get; init; } = AbilityTargetRule.Hostile;
+	/// <summary>The layers an entity target may be on (#338), checked after the team rule and before range. Default: all.</summary>
+	public TargetLayerMask TargetLayers { get; init; } = TargetLayerMask.All;
 	/// <summary>Ground-plane range, inclusive. Zero or less means unlimited (no owner position needed).</summary>
 	public float Range { get; init; }
 	/// <summary>Ticks between two uses, counted from the activation (or cast completion) tick. 0 allows reuse in the same tick.</summary>
@@ -96,6 +100,7 @@ public sealed record AbilitySpec
 		Id = definition.Id,
 		TargetKind = AbilityTargetKind.Entity,
 		TargetRule = definition.TargetRule,
+		TargetLayers = TargetLayer.MaskFromGodot(definition.TargetLayers),
 		Range = definition.Range,
 		CooldownTicks = SecondsToTicks(definition.CooldownSeconds, ticksPerSecond),
 		Payload = definition,
@@ -540,7 +545,7 @@ public sealed class AbilityRuntime
 			_ => false,
 		};
 
-	/// <summary>Same order as <see cref="Ability.TryUse"/>: exists, alive, team rule, range.</summary>
+	/// <summary>Same order as <see cref="Ability.TryUse"/>: exists, alive, team rule, target layer, range.</summary>
 	private AbilityOutcome CheckTarget(EntityId owner, AbilitySpec spec, in AbilityTarget target)
 	{
 		if (target.Kind != spec.TargetKind)
@@ -565,6 +570,10 @@ public sealed class AbilityRuntime
 					|| (spec.TargetRule == AbilityTargetRule.Friendly && !friendly))
 				{
 					return AbilityOutcome.InvalidTarget;
+				}
+				if (!state.Layer.IsIn(spec.TargetLayers))
+				{
+					return AbilityOutcome.TargetLayer;
 				}
 				return InRange(spec, caster.Ground, state.Ground) ? AbilityOutcome.Succeeded : AbilityOutcome.OutOfRange;
 			}
@@ -692,6 +701,7 @@ public sealed class AbilityRuntime
 		AbilityOutcome.TargetDead => "target_dead",
 		AbilityOutcome.InvalidTarget => "invalid_target",
 		AbilityOutcome.OutOfRange => "out_of_range",
+		AbilityOutcome.TargetLayer => "target_layer",
 		AbilityOutcome.CostRejected => "cost_rejected",
 		_ => "",
 	};
