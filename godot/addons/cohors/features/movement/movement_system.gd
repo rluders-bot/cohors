@@ -27,6 +27,11 @@ extends Node
 ## group then reads every unit's profile max_speed and max_acceleration through its modifiers
 ## (MovementAttributes in C#): slows, roots and buffs change how fast the unit moves without touching its
 ## order. Units the set does not know, and every unit without a binding, move with their profile.
+## The resolved limits of a group are kept (#357) and read again only when the attribute set's revision
+## changes (any modifier or base change, expiry, removal), a unit registers or unregisters, the group's
+## units change, the profile is edited, or bind_attributes() is called: an unchanged tick reads no entity
+## IDs and makes no resolve_limits call. Reconfiguring the bound AttributeBridge needs bind_attributes()
+## again (its attribute IDs are resolved there).
 ##
 ## get_step_timings() reports where the last step() spent its time, per phase (STEP_PHASES), for
 ## benchmarks and the crowd demo (M3-09).
@@ -69,6 +74,11 @@ var _warned_profiles: Dictionary = {}
 var _attributes: AttributeBridge
 var _max_speed_attribute := -1
 var _max_acceleration_attribute := -1
+## Resolved speed limits per group: MovementProfile -> domain -> {revision, registrations, movers, limits,
+## scales}. See _limits_for().
+var _limit_cache: Dictionary = {}
+## Bumped by register() and unregister(): an entity ID changes only across them.
+var _registrations := 0
 var _timings: Dictionary = {}
 
 
@@ -103,10 +113,12 @@ func _physics_process(delta: float) -> void:
 func register(mover: UnitMover) -> void:
 	if mover != null and not _movers.has(mover):
 		_movers.append(mover)
+		_registrations += 1
 
 
 func unregister(mover: UnitMover) -> void:
 	_movers.erase(mover)
+	_registrations += 1
 
 
 func get_mover_count() -> int:
@@ -134,6 +146,7 @@ func bind_attributes(attributes: AttributeBridge, max_speed_key: String, max_acc
 	_attributes = attributes
 	_max_speed_attribute = speed
 	_max_acceleration_attribute = acceleration
+	_limit_cache.clear()
 	for profile: MovementProfile in _backends:
 		var backend: Node = _backends[profile]
 		if is_instance_valid(backend):
@@ -183,7 +196,15 @@ func step(delta: float) -> void:
 						mover.fail(UnitMover.REASON_INVALID_PROFILE)
 				continue
 			var walkability: Object = navigation.get_backend(domain) if navigation != null else null
-			_step_group(backend, profile, groups[profile][domain], walkability, delta)
+			_step_group(backend, profile, domain, groups[profile][domain], walkability, delta)
+	# Forget the limits of groups that no longer exist (they hold their movers).
+	for profile: MovementProfile in _limit_cache.keys():
+		if not groups.has(profile):
+			_limit_cache.erase(profile)
+			continue
+		for domain: StringName in _limit_cache[profile].keys():
+			if not groups[profile].has(domain):
+				_limit_cache[profile].erase(domain)
 	# Signals last, so a listener that frees a unit or issues an order sees a consistent world.
 	started = Time.get_ticks_usec()
 	for mover in _movers.duplicate():
@@ -266,7 +287,7 @@ func get_navigation() -> DomainNavigation:
 	return _ground_navigation
 
 
-func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMover], walkability: Object, delta: float) -> void:
+func _step_group(backend: Node, profile: MovementProfile, domain: StringName, movers: Array[UnitMover], walkability: Object, delta: float) -> void:
 	var started := Time.get_ticks_usec()
 	var count := movers.size()
 	var positions := PackedVector2Array()
@@ -279,14 +300,13 @@ func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMove
 	targets.resize(count)
 	modes.resize(count)
 	facings.resize(count)
-	# Speed limits from attributes: one batch read per group, [max_speed, max_acceleration] per unit.
+	# Speed limits from attributes: [max_speed, max_acceleration] per unit, read again only on a change.
 	var limits := PackedFloat32Array()
+	var scales := PackedFloat64Array()
 	if _attributes != null:
-		var entities := PackedInt64Array()
-		entities.resize(count)
-		for index in count:
-			entities[index] = movers[index].get_entity_id()
-		limits = backend.resolve_limits(entities)
+		var entry := _limits_for(backend, profile, domain, movers)
+		limits = entry.limits
+		scales = entry.scales
 	var limited := limits.size() == 2 * count
 	if not limited:
 		limits = PackedFloat32Array()
@@ -313,11 +333,10 @@ func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMove
 	started = _lap("steering", started)
 	var offsets: PackedInt32Array = neighbors[0]
 	var has_rows := offsets.size() == count + 1
-	if limited:
-		# The stages ran at the profile speed and are linear in it: scale to each unit's own speed.
-		for index in count:
-			desired[index] *= limits[2 * index] / profile_speed
 	for index in count:
+		if limited:
+			# The stages ran at the profile speed and are linear in it: scale to each unit's own speed.
+			desired[index] *= scales[index]
 		movers[index].neighbor_count = offsets[index + 1] - offsets[index] if has_rows else 0
 		desired[index] = movers[index].adjust_desired(desired[index], positions[index])
 	started = _lap("gather", started)
@@ -332,6 +351,38 @@ func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMove
 	for index in count:
 		movers[index].end_tick(new_positions[index], new_velocities[index])
 	_lap("apply", started)
+
+
+## The group's resolved limits: {limits: [max_speed, max_acceleration] per unit (empty when the backend
+## gave none), scales: effective / profile max_speed per unit}. Kept per profile and domain and reused
+## while the attribute set's revision, the registrations, and the group's movers (same units, same order)
+## are unchanged; otherwise the entity IDs are packed and one resolve_limits call reads them again.
+func _limits_for(backend: Node, profile: MovementProfile, domain: StringName, movers: Array[UnitMover]) -> Dictionary:
+	var revision: int = _attributes.get_revision()
+	var by_domain: Dictionary = _limit_cache.get(profile, {})
+	var cached: Dictionary = by_domain.get(domain, {})
+	if (not cached.is_empty() and cached.revision == revision and cached.registrations == _registrations
+			and cached.movers == movers):
+		return cached
+	var count := movers.size()
+	var entities := PackedInt64Array()
+	entities.resize(count)
+	for index in count:
+		entities[index] = movers[index].get_entity_id()
+	var limits: PackedFloat32Array = backend.resolve_limits(entities)
+	var scales := PackedFloat64Array()
+	if limits.size() == 2 * count:
+		scales.resize(count)
+		var profile_speed := profile.max_speed
+		for index in count:
+			scales[index] = limits[2 * index] / profile_speed
+	else:
+		limits = PackedFloat32Array()
+	var entry := {"revision": revision, "registrations": _registrations, "movers": movers.duplicate(),
+		"limits": limits, "scales": scales}
+	by_domain[domain] = entry
+	_limit_cache[profile] = by_domain
+	return entry
 
 
 ## Adds the time since `since` to a phase and returns now.
@@ -408,6 +459,7 @@ func _on_profile_changed(profile: MovementProfile) -> void:
 	if backend != null and is_instance_valid(backend):
 		backend.prepare(profile)
 	_warned_profiles.erase(profile)
+	_limit_cache.erase(profile)
 
 
 func _navigation_map(dimension: int) -> RID:

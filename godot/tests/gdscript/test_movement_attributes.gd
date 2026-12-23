@@ -2,6 +2,8 @@ extends GdUnitTestSuite
 ## #342: the MovementSystem reads the MovementSpeed attribute (and an acceleration one) through an
 ## AttributeBridge bound with bind_attributes(): slows, roots and buffs change how fast a unit moves, a root
 ## keeps the order, removing the modifier restores the speed, and units without attributes are unchanged.
+## The resolved limits are kept between ticks (#357) and read again on every change that can alter them: a
+## modifier, a unit that re-registers with a new entity ID, a unit joining the group, a profile edit.
 ## A 20 x 12 grid (cell 1.0) with no walls, stepped by hand at 60 Hz, in 2D and 3D.
 
 const GRID_BACKEND := "res://addons/cohors/dotnet/Navigation/GridNavigationBackend.cs"
@@ -266,6 +268,75 @@ func test_a_backend_created_after_binding_reads_the_attributes() -> void:
 	_modify(unit, SPEED, MULTIPLY, 0.5)
 	unit.move(GOAL)
 	assert_float(_top_speed(unit, 120)).is_less_equal(_profile.max_speed * 0.5 * 1.0001)
+
+
+func test_a_modifier_added_on_a_later_tick_applies_on_the_next_one() -> void:
+	_make_world(SpatialDimension.DIM_2D)
+	assert_str(_system.bind_attributes(_attributes, "movement_speed")).is_empty()
+	var unit := _unit(SpatialDimension.DIM_2D, START)
+	unit.move(GOAL)
+	assert_float(_top_speed(unit, 30)).is_greater(3.9)
+	_modify(unit, SPEED, MULTIPLY, 0.5)
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal_approx(2.0, 0.0001)
+
+
+## A unit that leaves the tree and comes back gets a new entity ID, and the same group of one mover: the
+## slow on its old ID must not stick.
+func test_a_unit_that_re_registers_reads_its_new_entity_id() -> void:
+	_make_world(SpatialDimension.DIM_2D)
+	assert_str(_system.bind_attributes(_attributes, "movement_speed")).is_empty()
+	var unit := _unit(SpatialDimension.DIM_2D, START)
+	_modify(unit, SPEED, MULTIPLY, 0.5)
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal_approx(2.0, 0.0001)
+	var old_id: int = unit.entity_id
+	_world.remove_child(unit)
+	_world.add_child(unit)
+	assert_int(unit.entity_id).is_not_equal(old_id)
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal(_profile.max_speed)
+	unit.free()
+
+
+func test_a_unit_joining_the_group_reads_its_own_limits() -> void:
+	_make_world(SpatialDimension.DIM_2D)
+	assert_str(_system.bind_attributes(_attributes, "movement_speed")).is_empty()
+	var first := _unit(SpatialDimension.DIM_2D, START)
+	_system.step(DELTA)
+	var second := _unit(SpatialDimension.DIM_2D, START + Vector2(0.0, 3.0))
+	_modify(second, SPEED, MULTIPLY, 0.25)
+	_system.step(DELTA)
+	assert_float(first.mover.max_speed).is_equal(_profile.max_speed)
+	assert_float(second.mover.max_speed).is_equal_approx(1.0, 0.0001)
+
+
+func test_a_profile_edit_reads_the_limits_again() -> void:
+	_make_world(SpatialDimension.DIM_2D)
+	assert_str(_system.bind_attributes(_attributes, "movement_speed")).is_empty()
+	var unit := _unit(SpatialDimension.DIM_2D, START)
+	_modify(unit, SPEED, MULTIPLY, 0.5)
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal_approx(2.0, 0.0001)
+	_profile.max_speed = 2.0
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal_approx(1.0, 0.0001)
+
+
+func test_unbinding_returns_every_unit_to_its_profile() -> void:
+	_make_world(SpatialDimension.DIM_2D)
+	assert_str(_system.bind_attributes(_attributes, "movement_speed")).is_empty()
+	var unit := _unit(SpatialDimension.DIM_2D, START)
+	_modify(unit, SPEED, MULTIPLY, 0.5)
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal_approx(2.0, 0.0001)
+	assert_str(_system.bind_attributes(null, "")).is_empty()
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal(_profile.max_speed)
+	# Bound again: the slow is read again, not a stale profile speed.
+	assert_str(_system.bind_attributes(_attributes, "movement_speed")).is_empty()
+	_system.step(DELTA)
+	assert_float(unit.mover.max_speed).is_equal_approx(2.0, 0.0001)
 
 
 func test_movement_demo_slows_and_roots_its_units() -> void:
