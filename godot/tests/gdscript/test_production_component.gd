@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
 ## M6-05: ProductionComponent, the Node path of the production module (C-18, E-06). The queue rules
 ## are covered in C# (ProductionQueueTest); here the Node wrapper, its signals, and its events.
+## #344: the rally point (point, entity, cleared) and the exit cell the completion carries.
 
 const STEP := 1.0 / 30.0
 
@@ -11,6 +12,36 @@ var trail: Array[StringName] = []
 
 class Host extends Node:
 	var entity_id: int = EntityId.pack(5, 1)
+
+
+class Host2D extends Node2D:
+	var entity_id: int = EntityId.pack(6, 1)
+	var team := 0
+
+
+## A placement adapter over unit cells (centre inside the outline covers the cell); counts queries.
+class CellWorld extends RefCounted:
+	var blocked := {}
+	var queries := 0
+
+	func query(outline: PackedVector2Array) -> int:
+		queries += 1
+		var lo := outline[0]
+		var hi := outline[0]
+		for p in outline:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		for x in range(floori(lo.x), ceili(hi.x)):
+			for y in range(floori(lo.y), ceili(hi.y)):
+				if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), outline) and blocked.has(Vector2i(x, y)):
+					return 2
+		return 0
+
+	func block_cell(cell: Vector2i) -> void:
+		blocked[cell] = true
+
+	func is_free(point: Vector2) -> bool:
+		return not blocked.has(Vector2i(floori(point.x), floori(point.y)))
 
 
 func before_test() -> void:
@@ -32,7 +63,22 @@ func _make(max_size: int = 5, refund: float = 0.0, channel: EventChannel = null)
 	production.production_queued.connect(func(_s: PackedScene, _i: int) -> void: trail.append(&"queued"))
 	production.production_started.connect(func(_s: PackedScene) -> void: trail.append(&"started"))
 	production.production_progress.connect(func(_s: PackedScene, _p: float) -> void: trail.append(&"progress"))
-	production.production_completed.connect(func(_s: PackedScene) -> void: trail.append(&"completed"))
+	production.production_completed.connect(func(_s: PackedScene, _e: Vector2, _r: Dictionary) -> void: trail.append(&"completed"))
+	return production
+
+
+## A producer at `at` (2x2 footprint, unit cells) on a 2D host.
+func _make_2d(at: Vector2, world: Object = null) -> ProductionComponent:
+	var host: Host2D = auto_free(Host2D.new())
+	host.position = at
+	var production := ProductionComponent.new()
+	production.footprint_size = Vector2(2, 2)
+	production.exit_cell_size = 1.0
+	production.placement_world = world
+	host.add_child(production)
+	production.owner = host
+	add_child(host)
+	production.set_physics_process(false)
 	return production
 
 
@@ -52,7 +98,7 @@ func test_item_completes_after_its_own_duration_and_each_event_fires_once() -> v
 func test_completion_hands_over_the_scene_without_spawning_it() -> void:
 	var production := _make()
 	var done: Array[PackedScene] = []
-	production.production_completed.connect(func(s: PackedScene) -> void: done.append(s))
+	production.production_completed.connect(func(s: PackedScene, _e: Vector2, _r: Dictionary) -> void: done.append(s))
 	var children_before := production.get_child_count() + production.owner.get_child_count()
 	production.request(scene_a, 0.5)
 	production.advance(1.0)
@@ -63,7 +109,7 @@ func test_completion_hands_over_the_scene_without_spawning_it() -> void:
 func test_order_is_preserved_and_durations_differ_per_item() -> void:
 	var production := _make()
 	var done: Array[PackedScene] = []
-	production.production_completed.connect(func(s: PackedScene) -> void: done.append(s))
+	production.production_completed.connect(func(s: PackedScene, _e: Vector2, _r: Dictionary) -> void: done.append(s))
 	production.request(scene_a, 1.0)
 	production.request(scene_b, 0.5)
 	assert_object(production.get_scene(0)).is_same(scene_a)
@@ -182,3 +228,96 @@ func test_population_cancel_and_freeing_release_and_teams_are_apart() -> void:
 	# Freeing a producer gives back what its item in progress held.
 	b.free()
 	assert_int(population.used(1)).is_equal(0)
+
+
+func test_exit_is_the_nearest_free_cell_outside_the_footprint() -> void:
+	var world := CellWorld.new()
+	var production := _make_2d(Vector2(10, 10), world)
+	# No rally: the +Y side first, its cell nearest the middle (ties in ring order: lower x first).
+	assert_vector(production.find_exit_position()).is_equal(Vector2(9.5, 11.5))
+	# Block the whole +Y side of ring 1: the exit moves to the next nearest free cell, never a blocked one.
+	for x in range(8, 12):
+		world.block_cell(Vector2i(x, 11))
+	var exit := production.find_exit_position()
+	assert_bool(world.is_free(exit)).is_true()
+	assert_bool(Rect2(9, 9, 2, 2).has_point(exit)).override_failure_message("exit inside the footprint").is_false()
+	assert_vector(exit).is_equal(Vector2(8.5, 10.5))
+
+
+func test_exit_faces_the_rally_point_and_skips_to_the_next_ring() -> void:
+	var world := CellWorld.new()
+	var production := _make_2d(Vector2(10, 10), world)
+	production.set_rally_point(Vector2(30, 10))
+	assert_vector(production.find_exit_position()).is_equal(Vector2(11.5, 9.5))
+	# Fill ring 1 entirely: the exit is on ring 2, still on the rally side.
+	for x in range(8, 12):
+		for y in range(8, 12):
+			if x in [8, 11] or y in [8, 11]:
+				world.block_cell(Vector2i(x, y))
+	assert_vector(production.find_exit_position()).is_equal(Vector2(12.5, 9.5))
+
+
+func test_no_free_cell_gives_inf_and_no_world_counts_every_cell_free() -> void:
+	var world := CellWorld.new()
+	var production := _make_2d(Vector2(10, 10), world)
+	production.exit_search_rings = 2
+	for x in range(5, 16):
+		for y in range(5, 16):
+			world.block_cell(Vector2i(x, y))
+	assert_vector(production.find_exit_position()).is_equal(Vector2.INF)
+	var open := _make_2d(Vector2(0, 0))
+	assert_vector(open.find_exit_position()).is_equal(Vector2(-0.5, 1.5))
+
+
+func test_completion_carries_the_exit_and_the_rally() -> void:
+	var world := CellWorld.new()
+	world.block_cell(Vector2i(9, 11))
+	var channel := EventChannel.new()
+	channel.warn_without_listeners = false
+	var events: Array[GameEvent] = []
+	channel.subscribe(func(e: GameEvent) -> void: events.append(e))
+	var production := _make_2d(Vector2(10, 10), world)
+	production.channel = channel
+	production.set_rally_point(Vector2(10, 20))
+	var done: Array = []
+	production.production_completed.connect(func(s: PackedScene, e: Vector2, r: Dictionary) -> void: done.append([s, e, r]))
+	production.request(scene_a, 0.5)
+	production.advance(0.5)
+	assert_int(done.size()).is_equal(1)
+	assert_object(done[0][0]).is_same(scene_a)
+	assert_vector(done[0][1]).is_equal(Vector2(10.5, 11.5))
+	assert_bool(world.is_free(done[0][1])).is_true()
+	assert_dict(done[0][2]).is_equal({"kind": ProductionComponent.RALLY_POINT, "position": Vector2(10, 20), "target": EntityId.INVALID})
+	var completed: GameEvent = events.filter(func(e: GameEvent) -> bool: return e.name == GameEvents.PRODUCTION_COMPLETED)[0]
+	assert_vector(completed.payload["exit_position"]).is_equal(Vector2(10.5, 11.5))
+	assert_str(String(completed.payload["rally"]["kind"])).is_equal("point")
+	assert_str(completed.payload["kind"]).is_equal(scene_a.resource_path)
+
+
+func test_rally_point_entity_and_clear_through_commands() -> void:
+	var production := _make_2d(Vector2(0, 0))
+	var changes: Array[Dictionary] = []
+	production.rally_changed.connect(func(r: Dictionary) -> void: changes.append(r))
+	assert_bool(production.has_rally()).is_false()
+	assert_dict(production.rally_route()).is_empty()
+	# MOVE: a point. 3D targets land on (x, z).
+	assert_bool(production.apply_command("move", Vector3(4, 7, -2))).is_true()
+	assert_dict(production.get_rally()).is_equal({"kind": ProductionComponent.RALLY_POINT, "position": Vector2(4, -2), "target": EntityId.INVALID})
+	# FOLLOW on an entity: an entity rally at where it stands.
+	var mine: Host2D = auto_free(Host2D.new())
+	mine.position = Vector2(8, 3)
+	add_child(mine)
+	assert_bool(production.apply_command("follow", mine, {"target_id": mine.entity_id})).is_true()
+	assert_dict(production.get_rally()).is_equal({"kind": ProductionComponent.RALLY_ENTITY, "position": Vector2(8, 3), "target": mine.entity_id})
+	var route := production.rally_route()
+	assert_int(route["id"]).is_equal(production.owner.entity_id)
+	assert_vector(route["start"]).is_equal(Vector2.ZERO)
+	assert_array(Array(route["waypoints"])).is_equal([Vector2(8, 3)])
+	# Not a rally command; an entity command without an id.
+	assert_bool(production.apply_command("build", Vector2.ONE)).is_false()
+	assert_bool(production.apply_command("attack", mine, {})).is_false()
+	# STOP clears it.
+	assert_bool(production.apply_command("stop", null)).is_true()
+	assert_bool(production.has_rally()).is_false()
+	assert_array(changes.map(func(r: Dictionary) -> StringName: return r["kind"])).is_equal(
+		[ProductionComponent.RALLY_POINT, ProductionComponent.RALLY_ENTITY, ProductionComponent.RALLY_NONE])

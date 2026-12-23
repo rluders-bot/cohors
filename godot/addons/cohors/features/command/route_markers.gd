@@ -12,6 +12,10 @@ extends RefCounted
 ## are read, so selecting every unit costs `max_routes` get_orders calls per refresh, not one per unit.
 ## Between refreshes the units walk: update_starts() moves only the route starts to the units' current
 ## positions with one get_positions call, and the presenters call it every frame while routes are shown.
+##
+## Rally points (#344): set_rally(producer_id, route) holds a producer's rally route (what
+## ProductionComponent.rally_route() returns); while that producer is selected its route is drawn after
+## the unit routes, with the same waypoint marker. It needs no simulation and its start never moves.
 
 ## Emitted after every refresh, with the new routes in `routes`.
 signal changed
@@ -33,8 +37,10 @@ var _selected_set := {}
 var _selection_events: EventChannel
 var _order_events: EventChannel
 var _refresh_pending := false
-## The ids of `routes`, in the same order, for update_starts().
+## The ids of the simulated routes at the front of `routes`, in the same order, for update_starts().
 var _route_ids := PackedInt64Array()
+## Producer id -> rally route ({"id", "start", "waypoints"}).
+var _rallies := {}
 
 
 ## Subscribes to the selection (E-02) and order (E-03) channels; either may be null. Replaces an
@@ -79,7 +85,22 @@ func request_refresh() -> void:
 	_deferred_refresh.call_deferred()
 
 
-## Rebuilds `routes` now from the simulation and emits `changed`.
+## Holds `route` as the rally route of `producer_id` (ProductionComponent.rally_route()); an empty route
+## clears it. Refreshes later.
+func set_rally(producer_id: int, route: Dictionary) -> void:
+	if route.is_empty() or (route.get("waypoints", PackedVector2Array()) as PackedVector2Array).is_empty():
+		_rallies.erase(producer_id)
+	else:
+		_rallies[producer_id] = {"id": producer_id, "start": route.get("start", Vector2.ZERO),
+			"waypoints": PackedVector2Array(route["waypoints"])}
+	request_refresh()
+
+
+func clear_rally(producer_id: int) -> void:
+	set_rally(producer_id, {})
+
+
+## Rebuilds `routes` now from the simulation and the rally routes, and emits `changed`.
 func refresh() -> void:
 	_refresh_pending = false
 	routes.clear()
@@ -98,6 +119,10 @@ func refresh() -> void:
 				waypoints.append(order["target"])
 			routes.append({"id": ids[i], "start": positions[i], "waypoints": waypoints})
 			_route_ids.append(ids[i])
+	for id in _selected.slice(0, max_routes):
+		if _rallies.has(id):
+			var rally: Dictionary = _rallies[id]
+			routes.append({"id": id, "start": rally["start"], "waypoints": (rally["waypoints"] as PackedVector2Array).duplicate()})
 	changed.emit()
 
 
@@ -106,11 +131,11 @@ func refresh() -> void:
 ## simulation it does nothing and reads nothing. A unit that became stale keeps its last start until
 ## the next refresh drops it.
 func update_starts() -> bool:
-	if routes.is_empty() or simulation == null:
+	if _route_ids.is_empty() or simulation == null:
 		return false
 	var positions := simulation.get_positions(_route_ids)
 	var moved := false
-	for i in mini(routes.size(), positions.size()):
+	for i in mini(_route_ids.size(), positions.size()):
 		var position := positions[i]
 		if position == Vector2.INF or position == routes[i]["start"]:
 			continue

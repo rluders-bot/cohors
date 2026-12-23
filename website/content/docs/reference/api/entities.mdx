@@ -19,13 +19,13 @@ Extends `Node3D`. Contracts and events: C-01, C-22. Source: `addons/cohors/entit
 
 ### `BuildingEntity`
 
-A 3D building entity. It hosts a `ProductionComponent` and queues scenes on it.
+A 3D building entity. It hosts a `ProductionComponent` and queues scenes on it. As a `CommandManager` recipient, a command for the selected building sets its rally point: a right-click on the ground (MOVE) a point, on an entity (FOLLOW / ATTACK) an entity target; STOP clears it.
 
 Extends `BaseEntity`. Source: `addons/cohors/entities/building_entity.gd`.
 
 - **Exports:** `building_type`, `production_time`
 
-- **Methods:** `start_production(scene, duration) -> bool`
+- **Methods:** `start_production(scene, duration) -> bool`, `_on_command_issued(command, target, context) -> void`
 
 ### `CameraController`
 

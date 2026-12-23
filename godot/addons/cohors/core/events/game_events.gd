@@ -29,7 +29,8 @@ extends RefCounted
 ## E-06 production         PRODUCTION_QUEUED, PRODUCTION_STARTED,             subject (the producer) required;
 ##                          PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,        payload.kind: String; QUEUED adds
 ##                          PRODUCTION_BLOCKED (#343)                         index, PROGRESS adds progress
-##                                                                            (0..1), COMPLETED adds scene
+##                                                                            (0..1), COMPLETED adds scene,
+##                                                                            exit_position, rally (#344)
 ## E-07 vision (M5-03)      VISION_CHANGED, ENTITY_REVEALED, ENTITY_HIDDEN     one event per team and tick;
 ##                                                                            payload.tick, payload.team; no subject
 ## E-11 ownership (M9-03)  OWNERSHIP_CHANGED                                 subject (the entity) required; other =

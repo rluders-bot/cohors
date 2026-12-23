@@ -55,7 +55,7 @@ Use the constants; never write the names as raw strings.
 | E-02 | `ENTITY_SELECTED`, `ENTITY_DESELECTED` | valid `subject` |
 | E-02 | `SELECTION_CHANGED` | `payload.selected`: `Array` of `EntityId` (may be empty) |
 | E-03 | `ORDER_ISSUED`, `ORDER_COMPLETED`, `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_CANCELLED` | valid `subject` (the recipient); the last three carry `payload.order_id`, `sequence` (M8-02, see [orders.md](orders.md)); CANCELLED adds `payload.reason` |
-| E-06 | `PRODUCTION_QUEUED`, `PRODUCTION_STARTED`, `PRODUCTION_PROGRESS`, `PRODUCTION_COMPLETED`, `PRODUCTION_BLOCKED` | valid `subject` (the producer); `payload.kind`; QUEUED `index`, PROGRESS `progress` (0..1), COMPLETED `scene`; BLOCKED: the head item waits for population (#343, see [production.md](production.md)) |
+| E-06 | `PRODUCTION_QUEUED`, `PRODUCTION_STARTED`, `PRODUCTION_PROGRESS`, `PRODUCTION_COMPLETED`, `PRODUCTION_BLOCKED` | valid `subject` (the producer); `payload.kind`; QUEUED `index`, PROGRESS `progress` (0..1), COMPLETED `scene`, `exit_position` (Vector2, INF when no free cell), `rally` (`kind`, `position`, `target`) (#344); BLOCKED: the head item waits for population (#343, see [production.md](production.md)) |
 | E-05 | `POPULATION_CHANGED` | no subject; `payload.team`, `used`, `capacity`: `int` (from `PopulationModule.population_changed`, #343) |
 | E-03 | `ORDER_EXECUTION_FAILED` | valid `subject`; `payload.reason`: `String`, `order_id`, `sequence`: an accepted order that could not be carried out (M8-02) |
 | E-03 | `ORDER_FAILED` | `payload.reason`: `String`; `subject` is the first recipient when there is one |

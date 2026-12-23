@@ -65,8 +65,18 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `ProductionQueue`/`ProductionSystem` ledger arguments, `ProductionComponent.use_population(module, team)` and
   `request(..., population)`, `population_changed` and `GameEvents.POPULATION_CHANGED`. The base-builder demo
   shows the counter. See `docs/production.md`.
+- Production rally points and exit positions (#344): `ProductionComponent` holds a rally point (a ground
+  position or an entity target: `set_rally_point`, `set_rally_target`, `clear_rally`, `get_rally`,
+  `rally_changed`) and finds the first free cell around its `footprint_size` through `placement_world` (the
+  placement adapter). A selected `BuildingEntity` takes its rally from the `command` action (right-click)
+  through `CommandManager`; `RouteMarkers.set_rally` draws it with the waypoint marker. The base-builder demo
+  spawns on the exit cell and sends units to the rally. See `docs/production.md`.
 
 ### Changed
+
+- **Breaking:** `ProductionComponent.production_completed` is now `(scene, exit: Vector2, rally: Dictionary)`
+  and the `PRODUCTION_COMPLETED` payload adds `exit_position` and `rally` (#344). Add the two parameters to
+  connected handlers.
 
 - **Breaking:** `IProjectileDamageSink.Apply(target, amount, source)` is now `Apply(in DamageRequest)`.
   Implement the new signature, or pass a `DamageSystem` (it implements the sink).

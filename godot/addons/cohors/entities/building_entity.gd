@@ -22,3 +22,11 @@ func start_production(scene: PackedScene, duration: float = -1.0) -> bool:
 		push_warning("BuildingEntity: no ProductionComponent.")
 		return false
 	return production.request(scene, duration if duration >= 0.0 else production_time)
+
+## CommandManager recipient (C-06): a command for a selected building sets its production rally point
+## (#344): MOVE rallies to the point, FOLLOW / ATTACK to the entity, STOP clears it. A building without a
+## ProductionComponent ignores commands.
+func _on_command_issued(command: String, target: Variant, context: Dictionary) -> void:
+	var production := get_component(ProductionComponent) as ProductionComponent
+	if production != null:
+		production.apply_command(command, target, context)

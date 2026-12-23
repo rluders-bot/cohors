@@ -78,7 +78,10 @@ flowchart LR
   a full queue rejects with a warning; cancelling refunds nothing unless the policy sets a refund fraction.
   See `docs/production.md` in the repository for the contract.
 - The module reports completion; **your game decides what to spawn** — it never instantiates scenes by
-  itself.
+  itself. The completion tells it where: the first free cell around the building's footprint (asked of your
+  placement adapter) and the building's rally point, a ground position or an entity to follow or harvest. A
+  selected building takes its rally from a right-click through the `CommandManager`, and the route markers
+  draw it.
 - **Population capacity.** A `PopulationLedger` (`PopulationModule` in GDScript) counts, per team, the capacity
   its buildings provide (capped at a hard maximum) and the population its units use. Production checks it when an
   item would **start**, not when it is queued: an item that does not fit holds the queue as `PopulationBlocked`

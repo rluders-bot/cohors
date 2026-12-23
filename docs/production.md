@@ -67,17 +67,43 @@ A queue built with a ledger and a team (`new ProductionQueue(producer, policy, s
 - Node buildings: `ProductionComponent` advances from `_physics_process` by default, or from the simulation
   tick with `follow_simulation(driver)` (a fixed step per tick). It does not use `_process`.
 
+## Exit position and rally point (#344)
+
+`ProductionComponent` still spawns nothing, but `production_completed(scene, exit, rally)` tells the spawner
+where the unit goes, so a game does not reinvent it:
+
+- **Exit.** The first free cell around the building's footprint. `footprint_size` (axis-aligned, centred on the
+  owner), `exit_cell_size` and `exit_search_rings` describe the search; `placement_world` is the same adapter
+  object `ConstructionBridge.configure()` takes (only `query(outline) -> int` is used, 0 = free; see
+  [construction.md](construction.md)). Rings are tried from the inside out; in a ring the cell nearest the rally
+  position comes first (no rally: the +Y side's middle), ties in ring order, so the result is deterministic.
+  Every cell blocked: `exit` is `Vector2.INF` and the spawner decides. No world: every cell counts as free.
+  `find_exit_position()` gives the same answer at any time.
+- **Rally.** `get_rally()` is `{"kind", "position", "target"}`: `RALLY_NONE`, `RALLY_POINT` (a ground position)
+  or `RALLY_ENTITY` (an `EntityId`, with the position it had when set). `set_rally_point`, `set_rally_target`,
+  `clear_rally`; `rally_changed(rally)` fires on each change. The spawner moves the unit to a point, or
+  follows / harvests / garrisons an entity target: that choice is the game's.
+- **Input.** `CommandManager` already turns the `command` action (right-click) into MOVE (ground), FOLLOW (own
+  entity) or ATTACK (other team) for the selection. A selected `BuildingEntity` forwards it to
+  `ProductionComponent.apply_command()`: MOVE sets a point rally, FOLLOW/ATTACK an entity rally, STOP clears it.
+- **Marker.** `RouteMarkers.set_rally(producer_id, production.rally_route())` holds the rally route;
+  `RouteMarkers2D` / `RouteMarkers3D` draw it with the waypoint marker while the producer is selected.
+
+Positions are on the ground plane in the owner's space: `(x, y)` of a `Node2D`, `(x, z)` of a `Node3D`.
+
 ## Events (E-06)
 
 `GameEvents.PRODUCTION_QUEUED/STARTED/PROGRESS/COMPLETED`, subject = the producer's `EntityId`
 (see [events.md](events.md)). `ProductionComponent` emits them to its optional `channel` while the building
-has an `EntityId`.
+has an `EntityId`. `PRODUCTION_COMPLETED` carries `scene`, `exit_position` and `rally` (a copy of `get_rally()`).
 
 ## Not here
 
-Build placement, construction sites, worker assignment, tech trees, UI. Prerequisites are checked by the caller through the generic
+Build placement, construction sites, worker assignment, unit movement to the rally, tech trees, UI. Prerequisites are checked by the caller through the generic
 `IRequirementGate` (see [requirements.md](requirements.md)) before it enqueues. The economy and
 demo (M6-04, M6-07) consume this module through the events and `CancelResult.RefundAmount`.
 
 Tests: `tests/csharp/ProductionQueueTest.cs`, `tests/csharp/PopulationLedgerTest.cs`,
-`tests/gdscript/test_production_component.gd`, `tests/gdscript/test_genre_demos.gd` (the base-builder counter).
+`tests/gdscript/test_production_component.gd` (queue, population, exit cells, rally),
+`tests/gdscript/test_production_rally.gd` (right-click through `CommandManager`, the rally marker) and the
+base-builder cases in `tests/gdscript/test_genre_demos.gd` (population counter, exit cell, rally).

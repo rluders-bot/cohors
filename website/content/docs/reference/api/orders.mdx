@@ -57,13 +57,13 @@ Extends `RefCounted`. Source: `addons/cohors/features/selection/control_groups.g
 
 ### `RouteMarkers`
 
-The routes of the selected simulated units, for drawing: one entry per unit with orders (`id`, `start`, `waypoints`), read from `SimulationFacade.get_orders(id)`, the active order first. It refreshes on `SELECTION_CHANGED` and on the order events of a selected unit, once per frame at most, and reads at most `max_routes` units. Between refreshes, `update_starts()` moves only the route starts to the units' current positions.
+The routes of the selected simulated units, for drawing: one entry per unit with orders (`id`, `start`, `waypoints`), read from `SimulationFacade.get_orders(id)`, the active order first. It refreshes on `SELECTION_CHANGED` and on the order events of a selected unit, once per frame at most, and reads at most `max_routes` units. Between refreshes, `update_starts()` moves only the route starts to the units' current positions. A producer's rally route (`set_rally(producer_id, ProductionComponent.rally_route())`) is drawn after the unit routes while that producer is selected; it needs no simulation.
 
 Extends `RefCounted`. Contracts and events: C-12, E-02, E-03. Source: `addons/cohors/features/command/route_markers.gd`.
 
 - **Signals:** `changed()` after every refresh
 
-- **Methods:** `bind(selection_events, order_events) -> void`, `unbind() -> void`, `set_selection(ids) -> void`, `get_selection() -> Array[int]`, `request_refresh() -> void`, `refresh() -> void`, `update_starts() -> bool` (one `get_positions` call; true when a start moved, no call without routes), `marker_count() -> int`
+- **Methods:** `bind(selection_events, order_events) -> void`, `unbind() -> void`, `set_selection(ids) -> void`, `get_selection() -> Array[int]`, `request_refresh() -> void`, `refresh() -> void`, `update_starts() -> bool` (one `get_positions` call; true when a start moved, no call without routes), `set_rally(producer_id, route) -> void`, `clear_rally(producer_id) -> void`, `marker_count() -> int`
 
 ### `RouteMarkers2D`
 
