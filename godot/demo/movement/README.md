@@ -6,7 +6,7 @@ Technical feature scenes for unit movement (M3-02). They are not a game. Open th
 | Scene | Shows |
 |---|---|
 | `movement_2d.tscn` | four `UnitEntity2D` units on a 40×30 grid with two walls: grid paths, seek and arrive, separation, and facing smoothing through one `MovementSystem` |
-| `movement_3d.tscn` | the same with `UnitEntity` on the (x, z) plane; same script, same movement code |
+| `movement_3d.tscn` | the same with `UnitEntity` on the (x, z) plane; same script, same movement code. Each unit shows the infantry model from the demo model kit (`demo/common/assets/models/`), 1 m tall like the capsule it replaced |
 
 No unit has a `NavigationAgent2D` or `NavigationAgent3D`: paths come from the grid backend (C-07),
 and the `MovementSystem` steps every unit in one batch per tick (C-09). It is the only movement

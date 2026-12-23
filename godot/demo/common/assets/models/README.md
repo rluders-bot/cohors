@@ -26,6 +26,14 @@ The prototype's concept art, faction units and buildings are **not** included.
   block navigation with the navigation layer, not with the mesh.
 - `infantry.glb` is a static mesh: it has no rig or animations.
 
+## Use in the demos
+
+`demo/common/dressing/` holds the helpers: `DemoModels` (the paths, a unit visual scaled to a collider,
+and the crystal stage for a resource amount) and `DemoDressing3D` (scatters props from a seed around
+keep-clear rects and circles, with no collision unless asked). The 3D sandbox, movement, squads,
+harvesting, construction and combat demos use them. MultiMesh and benchmark scenes keep their
+primitives, and the 2D demos are unchanged.
+
 ## Contents
 
 Dimensions are width × depth × height, in metres.

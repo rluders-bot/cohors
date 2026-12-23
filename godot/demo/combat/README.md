@@ -3,7 +3,7 @@
 | Scene | What it shows |
 | --- | --- |
 | `combat_2d.tscn` | two blue squads form up, take one attack order each, and destroy a guarded red target with melee strikes, projectiles and an ability; `Node2D` visuals and a canvas debug overlay |
-| `combat_3d.tscn` | the same with `Node3D` visuals, range circles and target lines as 3D lines, and `Label3D` texts; same scripts, same modules |
+| `combat_3d.tscn` | the same with `Node3D` visuals, range circles and target lines as 3D lines, and `Label3D` texts; same scripts, same modules. Rocks, wrecks and a barrier line from the demo model kit (`demo/common/assets/models/`) dress the edges, outside the arena; they have no collision and the units move in straight lines, so they change nothing in the scenario |
 
 The launcher entry is "Combat and squads". The scene plays itself; there are no controls.
 
