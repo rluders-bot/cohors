@@ -380,7 +380,7 @@ The [Team modifiers demo](../demos) shows two teams with isolated doctrines in 2
 | Demo | Shows | Task |
 |---|---|---|
 | Economy | collectors drain a node, a building queues and completes items | M6-07 |
-| Combat | two squads in formation, melee and projectiles, damage, one ability, an arcing shell with splash | M6-08, #341 |
+| Combat | two squads in formation, melee and projectiles, damage, one ability, an arcing shell with splash, red units that acquire targets by stance | M6-08, #341, #339 |
 | Harvesting | three collectors as harvest tasks over several nodes and two drop-offs; cancel and reassign | M8-03 |
 | Team modifiers | two teams with a doctrine each: a passive modifier and a strategic ability, no commander entity | M10-04 |
 
@@ -418,6 +418,30 @@ that must not hit aircraft is `Ground | Water`, an anti-air gun `Air`.
   `target_layer`, undamaged. **Abilities** have their own mask: `AbilityDefinition.TargetLayers`, `AbilitySpec.TargetLayers`, or the
   `target_layers` key of an `AbilityRuntimeBridge` definition; a refused entity target ends as `target_layer`.
 - A point target (a ground position) has no layer and is never refused by the mask.
+
+## Target acquisition and stances
+
+A unit without an order picks its own target (#339). `TargetAcquisition` (C#; `TargetAcquisitionBridge` for
+GDScript) asks the spatial index for the entities within a radius, keeps live enemies on a layer the weapon may
+hit and that the unit's team **sees** (the vision state of its last compute: nothing is ever acquired through fog
+or walls), and ranks them with an `ITargetPriority` (nearest by default, equal distances by `EntityId`).
+
+- **Stances:** `aggressive` scans its acquisition radius and chases a target while it stays within the leash
+  plus weapon range of the unit's anchor; `defensive` scans its weapon range, returns fire when hit and chases
+  within a shorter leash; `hold` fires only at targets in weapon range and never moves; `passive` never acquires.
+  A dropped chase sends the unit back to its anchor (set it when an order ends).
+- **Retarget rule:** a unit keeps its target while it stays valid and within reach, even when a nearer enemy
+  arrives. Without a target it scans only on its scan ticks (every 10 ticks by default, spread over the units by
+  `EntityId`), so 2,000 idle units do not all scan every frame. A reported attacker (`notify_attacked`) is taken
+  at once.
+- **Node units:** set `AttackComponent.stance` (passive by default) and its `acquisition` to one
+  `TargetAcquisitionFeed`, and call `feed.step(entities, tick)` once per tick. The component attacks the target
+  it gets in range and emits `acquisition_move_requested` (chase the target, or walk back to the anchor) and
+  `acquisition_stopped` for your movement code. A unit hit through `try_attack` returns fire.
+- **Data units:** push the live entities to a `TargetAcquisitionBridge` with `set_targets` once per tick, call
+  `step(tick)` once, and follow each unit's action (attack, chase, return, idle). Visibility fails closed: call
+  `set_vision(grid)` or `reveal_all()` first.
+- The combat demo's red units have no orders: two guards hold, and a sentry stands aggressive and engages Bravo.
 
 ## Direct-fire line of fire
 

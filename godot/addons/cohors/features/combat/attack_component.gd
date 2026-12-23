@@ -14,12 +14,25 @@ class_name AttackComponent
 ## be clear in `line_of_fire_geometry` (AttackRules.CheckLineOfFire, the rule AttackSystem uses), checked
 ## last, so a blocked shot never starts the cooldown. 3D uses the owner's and the target's `y`; 2D has no
 ## height axis, so both ends lie on `line_of_fire_plane_height`. No geometry bound fails closed.
+## Target acquisition (#339): with a `stance` other than passive and an `acquisition` feed, an idle unit picks
+## its own targets. The feed's step decides (TargetAcquisitionBridge: visible enemies on a weapon layer, nearest
+## first, re-scanned every few ticks) and calls `follow_acquisition`: the component attacks a target in range,
+## and asks the host to move with `acquisition_move_requested` (chase within the leash, or return to the
+## anchor) and `acquisition_stopped`. A unit it hits with `try_attack` returns fire when that unit has a feed.
 
 ## Emitted after `try_attack` attacked `target` and removed `applied` health (presentation hooks, e.g.
 ## CombatFx3D.watch).
 signal attack_performed(target: Node, applied: int)
 ## Emitted when `try_attack` is refused. `reason` is an E-03 reason such as "out_of_range".
 signal attack_failed(reason: String)
+## Target acquisition (#339): the acquired target changed; null when the unit lost it.
+signal target_acquired(target: Node)
+## Target acquisition (#339): the unit should move to `ground` (the ground plane: (x, z) in 3D, (x, y) in 2D).
+## `target` is the enemy to chase (follow it, it moves), or null to walk back to the anchor. Emitted when the
+## action or the target changes, not every tick.
+signal acquisition_move_requested(ground: Vector2, target: Node)
+## Target acquisition (#339): the unit should stop moving (it reached range, or has nothing left to chase).
+signal acquisition_stopped()
 
 ## Maximum ground-plane distance, in world units, at which a target can be attacked.
 @export_range(0, 100, 0.1, "or_greater") var attack_range: float = 10.0:
@@ -61,6 +74,36 @@ signal attack_failed(reason: String)
 @export var line_of_fire_plane_height: float = 0.0
 ## Optional channel that receives ORDER_FAILED for refused attacks (E-03).
 @export var event_channel: EventChannel
+@export_group("Target acquisition")
+## How the unit picks targets without an order (#339). Passive (the default) never acquires; the others need
+## an `acquisition` feed. See UnitStances.
+@export var stance: UnitStances.Stance = UnitStances.Stance.PASSIVE:
+	set(value):
+		stance = value
+		_sync_acquisition()
+## Aggressive scan radius in world units; 0 uses `attack_range`. Other stances scan their weapon range.
+@export_range(0, 100, 0.1, "or_greater") var acquisition_radius: float = 0.0:
+	set(value):
+		acquisition_radius = value
+		_sync_acquisition()
+## Aggressive chase limit: a target farther than leash + `attack_range` from the anchor is dropped.
+@export_range(0, 100, 0.1, "or_greater") var leash: float = 0.0:
+	set(value):
+		leash = value
+		_sync_acquisition()
+## Defensive chase limit, usually shorter than `leash`.
+@export_range(0, 100, 0.1, "or_greater") var defensive_leash: float = 0.0:
+	set(value):
+		defensive_leash = value
+		_sync_acquisition()
+@export_group("")
+## The TargetAcquisitionFeed that decides for this unit (#339), optional. Set it from code.
+var acquisition: TargetAcquisitionFeed:
+	set(value):
+		if acquisition != null and acquisition != value:
+			acquisition.remove_component(self)
+		acquisition = value
+		_sync_acquisition()
 ## A ContainmentBridge, optional (M9-02): a target inside a container cannot be attacked ("target_missing").
 var containment: RefCounted
 ## The direct-fire geometry `requires_line_of_fire` reads: a LineOfFireBridge or an
@@ -68,11 +111,24 @@ var containment: RefCounted
 var line_of_fire_geometry: Object
 
 var _bridge := AttackBridge.new()
+# The last acquisition decision handed over by the feed, so signals fire on changes only.
+var _acquired: Node
+var _acquisition_action := UnitStances.Action.IDLE
 
 
 func _ready() -> void:
 	super()
 	_configure()
+
+
+func _enter_tree() -> void:
+	if is_node_ready():
+		_sync_acquisition()
+
+
+func _exit_tree() -> void:
+	if acquisition != null:
+		acquisition.remove_component(self)
 
 
 func _process(delta: float) -> void:
@@ -139,11 +195,64 @@ func try_attack(target: Node) -> int:
 	var applied := damageable.apply_damage(_bridge.get_damage(), _entity_id_of(owner), damage_type,
 		DamageableComponent.DamageSource.ATTACK)
 	attack_performed.emit(target, applied)
+	# Return fire (#339): the victim's feed takes this unit as its target when it has none.
+	var victim := BaseComponent.find_on(target, AttackComponent) as AttackComponent
+	if victim != null and victim.acquisition != null and is_instance_valid(target):
+		victim.acquisition.notify_attacked(_entity_id_of(target), _entity_id_of(owner))
 	return applied
+
+
+## The TargetAcquisitionBridge unit settings of this component (#339).
+func acquisition_settings() -> Dictionary:
+	return {"stance": stance, "range": attack_range, "target_layers": target_layers,
+		"acquisition_radius": acquisition_radius, "leash": leash, "defensive_leash": defensive_leash}
+
+
+## Called by the TargetAcquisitionFeed with this unit's decision for the tick (#339): attacks `target` when the
+## action is ATTACK and the attack rules accept it now (a cooldown or a blocked line of fire just waits), and
+## emits target_acquired, acquisition_move_requested and acquisition_stopped when the decision changes.
+func follow_acquisition(action: int, target: Node, ground: Vector2) -> void:
+	var target_changed := target != _acquired
+	if target_changed:
+		_acquired = target
+		target_acquired.emit(target)
+	var was_moving := _acquisition_action == UnitStances.Action.CHASE or _acquisition_action == UnitStances.Action.RETURN
+	var moving := action == UnitStances.Action.CHASE or action == UnitStances.Action.RETURN
+	if moving and (action != _acquisition_action or target_changed):
+		acquisition_move_requested.emit(ground, target if action == UnitStances.Action.CHASE else null)
+	elif was_moving and not moving:
+		acquisition_stopped.emit()
+	_acquisition_action = action
+	if action == UnitStances.Action.ATTACK and target != null and check_target(target).is_empty():
+		_attack_acquired(target)
+
+
+## How an acquired target is attacked once the rules accept it (#339): `try_attack`. Subclasses use their own
+## attack (MeleeAttackComponent.attack, ProjectileAttackComponent's launch).
+func _attack_acquired(target: Node) -> void:
+	try_attack(target)
+
+
+## The current acquired target (#339), or null.
+func get_acquired_target() -> Node:
+	return _acquired if _acquired != null and is_instance_valid(_acquired) else null
 
 
 func _configure() -> void:
 	_bridge.configure(attack_range, damage, cooldown, max_height_difference, target_layers, requires_line_of_fire)
+	_sync_acquisition()
+
+
+# Joins or leaves the feed: only a unit with a stance other than passive, in a running scene, is driven.
+func _sync_acquisition() -> void:
+	if acquisition == null or Engine.is_editor_hint() or not is_inside_tree():
+		return
+	if stance == UnitStances.Stance.PASSIVE:
+		acquisition.remove_component(self)
+		_acquired = null
+		_acquisition_action = UnitStances.Action.IDLE
+	else:
+		acquisition.add_component(self)
 
 
 func _fail(reason: String, target: Node) -> void:

@@ -13,6 +13,13 @@ var goal := Vector2.ZERO
 ## The attack order's target, or EntityId.INVALID.
 var target := EntityId.INVALID
 var mobile := true
+## UnitStances.Stance of a unit without orders, driven by the demo's TargetAcquisitionBridge (#339); -1 for
+## order-driven units.
+var stance := -1
+## The acquisition bridge's last decision for this unit: target, UnitStances.Action and where to move.
+var auto_target := EntityId.INVALID
+var auto_action := UnitStances.Action.IDLE
+var auto_move := Vector2.ZERO
 var attack := AttackBridge.new()
 ## Damage type of this unit's melee strikes (#337); projectiles carry their own in ProjectileData.
 var damage_type := &""

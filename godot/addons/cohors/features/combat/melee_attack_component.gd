@@ -13,3 +13,8 @@ func attack(target: Node) -> int:
 	if real_damage > 0:
 		applied_damage.emit(real_damage)
 	return real_damage
+
+
+# Target acquisition (#339) strikes through `attack`, so applied_damage fires too.
+func _attack_acquired(target: Node) -> void:
+	attack(target)

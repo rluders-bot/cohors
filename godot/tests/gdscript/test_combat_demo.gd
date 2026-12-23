@@ -145,3 +145,41 @@ func test_the_bolt_is_an_energy_ability(dimension: int, _name: String, test_para
 		demo.step()
 		steps += 1
 	assert_array(hits).contains([String(demo.ENERGY)])
+
+
+func test_idle_red_units_acquire_by_stance(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	# #339: red has no orders. The aggressive sentry acquires a blue unit, chases it within its leash and hits it;
+	# the guards hold their post. After the scenario the blue units walk back out of reach and the sentry returns.
+	var demo := _boot(dimension)
+	var sentry: Node = demo.units[demo.sentry_id]
+	var guards: Array = demo.units.values().filter(func(u: Node) -> bool:
+		return u.team == demo.RED and u.stance == UnitStances.Stance.HOLD)
+	assert_int(guards.size()).is_equal(2)
+	var guard_posts: Array = guards.map(func(u: Node) -> Vector2: return u.pos)
+	var sentry_hits := [0]
+	demo.combat_channel.subscribe(func(e: GameEvent) -> void:
+		if e.name == GameEvents.DAMAGE_APPLIED and e.other == demo.sentry_id:
+			sentry_hits[0] += 1)
+	var acquired := EntityId.INVALID
+	var farthest := 0.0
+	var steps := 0
+	while demo.phase != demo.Phase.DONE and steps < MAX_STEPS:
+		demo.step()
+		steps += 1
+		if sentry.auto_target != EntityId.INVALID and acquired == EntityId.INVALID:
+			acquired = sentry.auto_target
+		farthest = maxf(farthest, sentry.pos.distance_to(demo.SENTRY_POS))
+	assert_int(demo.phase).is_equal(demo.Phase.DONE)
+	assert_int(acquired).override_failure_message("the sentry never acquired a target").is_not_equal(EntityId.INVALID)
+	assert_int(demo.units[acquired].team).is_equal(demo.BLUE)
+	assert_int(sentry_hits[0]).override_failure_message("the sentry never hit").is_greater(0)
+	assert_float(farthest).is_greater(0.5)
+	assert_float(farthest).is_less_equal(demo.SENTRY_LEASH + 0.3)
+	assert_array(guards.map(func(u: Node) -> Vector2: return u.pos)).is_equal(guard_posts)
+	var overlay: Node = demo.get_children().filter(func(n: Node) -> bool: return "texts" in n)[0]
+	assert_str(overlay.texts[demo.sentry_id]).contains("aggressive")
+	for i in 600:
+		demo.step()
+	if sentry.is_alive():
+		assert_int(sentry.auto_target).is_equal(EntityId.INVALID)
+		assert_float(sentry.pos.distance_to(demo.SENTRY_POS)).is_less_equal(0.1)

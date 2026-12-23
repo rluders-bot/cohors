@@ -19,6 +19,10 @@ extends Node
 ## - AbilityLibraryBridge / AbilityBridge (C-19): the "bolt" ability, its range and its cooldown.
 ## - MatchRulesBridge (#345): the match state. Blue is defeated when every blue unit is destroyed, red
 ##   when its headquarters (the target, tagged "hq") is; the banner shows victory or defeat from blue's side.
+## - TargetAcquisitionBridge + UnitStances (#339): red has no orders. Its guards hold (they fire at the nearest
+##   visible blue unit in weapon range and never move) and a sentry stands aggressive: it acquires blue units
+##   within its acquisition radius, chases them within its leash and walks back to its post when they leave.
+##   One `step` per tick decides for every red unit; hits are reported with `notify_attacked` (return fire).
 ## - CombatFx2D / CombatFx3D (#314): pooled muzzle flashes, tracers, impacts, destruction bursts and
 ##   damage smoke, played from the combat channel and the attack calls; presentation only.
 ## The script itself only moves units toward their order and picks the next scripted phase.
@@ -39,6 +43,11 @@ const BOLT_COOLDOWN := 3.0
 const BOLT_EFFECT := "bolt_damage"
 ## Blast radius of the shell (#341): it reaches the guards beside the target.
 const SHELL_RADIUS := 4.5
+## Red's sentry (#339): its post, scan radius and leash. It stands outside the shell's blast and acquires
+## Bravo while Bravo fires at the target.
+const SENTRY_POS := Vector2(3, 6)
+const SENTRY_ACQUISITION := 6.0
+const SENTRY_LEASH := 4.0
 ## Damage types of the three paths and the armor classes of the units (#337).
 const BLADE := &"blade"
 const KINETIC := &"kinetic"
@@ -68,6 +77,10 @@ var layout := FormationLayout.new()
 var projectiles := ProjectileSimulationBridge.new()
 ## Where the shell's blast goes (#341); it reads the same live units as the projectiles.
 var area := AreaDamageBridge.new()
+## Picks the targets of red's units by stance (#339). The demo has no fog, so every team sees everything.
+var acquisition := TargetAcquisitionBridge.new()
+## Red's aggressive sentry (#339).
+var sentry_id := EntityId.INVALID
 var presenter: ProjectilePresenter
 ## CombatFx2D or CombatFx3D, or null when `effects` is off.
 var fx: Node
@@ -146,8 +159,13 @@ func _ready() -> void:
 	assert(failures.is_empty(), "squad setup failed: %s" % [failures])
 	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), 2.0, HEAVY,
 			PackedStringArray([HQ_TAG]))
-	_spawn(RED, TARGET_POS + Vector2(-2, -2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
-	_spawn(RED, TARGET_POS + Vector2(-2, 2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
+	acquisition.reveal_all()
+	for offset: Vector2 in [Vector2(-2, -2), Vector2(-2, 2)]:
+		var guard := _spawn(RED, TARGET_POS + offset, 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
+		_add_stance(guard, UnitStances.Stance.HOLD)
+	sentry_id = _spawn(RED, SENTRY_POS, 30, 2.0, 2, 1.0, Color(0.95, 0.35, 0.6))
+	(units[sentry_id] as CombatUnit).mobile = true
+	_add_stance(sentry_id, UnitStances.Stance.AGGRESSIVE, SENTRY_ACQUISITION, SENTRY_LEASH)
 	_overlay = CombatOverlay.new()
 	_overlay.demo = self
 	add_child(_overlay)
@@ -206,8 +224,8 @@ func is_formed() -> bool:
 	return true
 
 
-## One fixed step: cooldowns, movement, projectiles, attacks, the ability, then the scripted phase.
-## Units act in ID order so a run repeats.
+## One fixed step: cooldowns, movement, target acquisition, projectiles, attacks, the ability, then the
+## scripted phase. Units act in ID order so a run repeats.
 func step() -> void:
 	ticks += 1
 	var ids := units.keys()
@@ -220,6 +238,7 @@ func step() -> void:
 		if unit.is_alive():
 			_move(unit)
 	_publish_targets()
+	_acquire()
 	projectiles.step(STEP)
 	presenter.flush_effects()
 	for id in ids:
@@ -234,19 +253,10 @@ func step() -> void:
 	_refresh()
 
 
-## The live target of `unit`: its order's target for blue, the nearest blue unit for the red guards.
+## The live target of `unit`: its order's target for blue, the acquisition bridge's choice for red (#339).
 func target_of(unit: CombatUnit) -> CombatUnit:
-	if unit.team == BLUE:
-		return units[unit.target] if is_alive(unit.target) else null
-	var best: CombatUnit = null
-	var best_d := INF
-	for other: CombatUnit in units.values():
-		if other.team != unit.team and other.is_alive():
-			var d := unit.pos.distance_to(other.pos)
-			if d < best_d:
-				best = other
-				best_d = d
-	return best
+	var id := unit.target if unit.stance < 0 else unit.auto_target
+	return units[id] if is_alive(id) else null
 
 
 func _order_move(squad: SquadBridge, anchor: Vector2) -> int:
@@ -275,16 +285,20 @@ func _move(unit: CombatUnit) -> void:
 	if not unit.mobile:
 		return
 	var goal := unit.goal
-	var enemy := target_of(unit) if unit.team == BLUE else null
+	var enemy := target_of(unit) if unit.stance < 0 else null
 	if enemy != null:
 		goal = enemy.pos if unit.pos.distance_to(enemy.pos) > unit.attack.get_range() * 0.9 else unit.pos
+	elif unit.stance >= 0:
+		# A stance unit moves only when the bridge says chase or return.
+		var moving := unit.auto_action == UnitStances.Action.CHASE or unit.auto_action == UnitStances.Action.RETURN
+		goal = unit.auto_move if moving else unit.pos
 	unit.pos = unit.pos.move_toward(goal, SPEED * STEP)
 	GenreDemoView.place(dimension, unit.visual, unit.pos)
 
 
 func _try_attack(unit: CombatUnit) -> void:
 	var enemy := target_of(unit)
-	if enemy == null:
+	if enemy == null or (unit.stance >= 0 and unit.auto_action != UnitStances.Action.ATTACK):
 		return
 	var reason: String = unit.attack.check(unit.pos, 0.0, unit.team, enemy.pos, 0.0, enemy.team, enemy.is_alive(), true,
 		TargetLayers.GROUND, null)
@@ -333,6 +347,29 @@ func _publish_targets() -> void:
 			heights.append(0.5)
 	projectiles.set_targets(ids, positions, layers)
 	area.set_targets(ids, ground, teams, layers, heights)
+	acquisition.set_targets(ids, ground, teams, layers)
+
+
+## One acquisition step for every stance unit (#339): each keeps a valid target, scans on its scan ticks, and
+## gets an action (attack, chase, return or idle) that _move and _try_attack follow.
+func _acquire() -> void:
+	var decisions := acquisition.step(ticks)
+	var ids: PackedInt64Array = decisions["ids"]
+	for i in ids.size():
+		var unit: CombatUnit = units[ids[i]]
+		unit.auto_target = decisions["targets"][i]
+		unit.auto_action = decisions["actions"][i]
+		unit.auto_move = decisions["move_to"][i]
+
+
+# A stance unit (#339) has no orders; the bridge reads its position and team from the target table.
+func _add_stance(id: int, stance: int, acquisition_radius := 0.0, leash := 0.0) -> void:
+	var unit: CombatUnit = units[id]
+	unit.stance = stance
+	var added := acquisition.set_unit(id, {"stance": stance, "range": unit.attack.get_range(),
+		"target_layers": unit.attack.get_target_layers(), "acquisition_radius": acquisition_radius, "leash": leash,
+		"return_tolerance": 0.1})
+	assert(added, "stance unit rejected")
 
 
 ## The projectile simulation's damage sink: the only way a projectile changes health.
@@ -367,6 +404,9 @@ func _on_bolt_effect(effect_id: String, _ability: String, caster: int, target: i
 
 func _on_combat_event(event: GameEvent) -> void:
 	log_combat.append(event.name)
+	if event.name == GameEvents.DAMAGE_APPLIED and acquisition.has_unit(event.subject):
+		# Return fire (#339): a stance unit that is hit takes its attacker when it has no target.
+		acquisition.notify_attacked(event.subject, event.other)
 	if event.name != GameEvents.ENTITY_DESTROYED or not units.has(event.subject):
 		return
 	var unit: CombatUnit = units[event.subject]

@@ -154,7 +154,7 @@ attacker may hit a target and then apply damage through the damage model above. 
   or health. Every attacker or projectile holding the same instance resolves it through an
   `ITargetSource` on each check, so they all see the target move or die; `Retarget` switches all holders.
   A point target is range-checked only and cannot be damaged (projectile resolution is M6-03).
-- Target acquisition is not part of this module.
+- These rules validate a target the game already chose. Choosing one is [target acquisition](#target-acquisition-and-stances-339).
 
 ## Target layers (#338)
 
@@ -250,6 +250,74 @@ Cost: [performance/line-of-fire/report.md](performance/line-of-fire/report.md) (
 
 Demo: `demo/line_of_fire/line_of_fire_2d.tscn`, `line_of_fire_3d.tscn`. Tests: `tests/csharp/LineOfFireTest.cs`,
 `tests/gdscript/test_line_of_fire.gd`.
+
+## Target acquisition and stances (#339)
+
+`TargetAcquisition` (`addons/cohors/dotnet/Combat/TargetAcquisition.cs`) chooses a target for a unit without an
+order; `AttackSystem` / `AttackBridge` then validate and resolve the attack as usual. Pure managed code: no Godot
+types, no clocks, no randomness.
+
+- **Scan (`Acquire`):** candidates are the ids `ISpatialIndex.QueryRadius` returns within the radius of the
+  attacker (edge inclusive, the attacker excluded). A capped answer (more matches than `MaxResults`) is repeated
+  with the cap raised to the total and then restored, so a friendly crowd never hides an enemy; size the index's
+  `MaxResults` to your density to avoid the second query. A candidate counts when the `ITargetSource` reports a
+  live entity (`TargetState.Alive`, `IsEntity`) of another team, on a layer of the weapon's
+  `AttackProfile.TargetLayers`, that the attacker's team sees (`ITeamVisibility`). Distances use the source's
+  positions.
+- **Visibility:** `VisionBackendVisibility` reads `IVisionBackend.IsEntityVisible` (the state of its last
+  `Compute`, so one snapshot per tick); `TeamVisibility.All` is for games without fog. Nothing is acquired, or
+  kept, through fog or walls. `TargetAcquisitionBridge` starts with `TeamVisibility.None` (fails closed).
+- **Priority:** `ITargetPriority.Compare` is a total order over `TargetCandidate` (id, state, squared distance).
+  The default `NearestTargetPriority` is nearest first, equal distances by packed `EntityId` ascending, so the
+  pick never depends on the order the index or the table reports candidates in.
+- **Stances (`UnitStanceState.Stance`):** `Aggressive` scans `AcquisitionRadius` (0 = weapon range) and keeps a
+  target within `Leash` + weapon range of the anchor; `Defensive` scans its weapon range and keeps a target within
+  `DefensiveLeash` + weapon range of the anchor; `Hold` scans and keeps targets within weapon range of where it
+  stands and never moves; `Passive` never acquires and ignores attackers. Changing the stance drops the target.
+- **Anchor:** where the leash is measured from and where the unit returns to. The host sets it with `SetAnchor`
+  when an order ends; without one, the first update anchors at the unit's position. A unit that drops a target
+  away from its anchor (farther than `ReturnTolerance`, 0.5 by default) returns (`StanceAction.Return`) until it
+  is back; `Hold` never returns.
+- **Retarget rule (`Update`):** the current target is kept while it passes the filters and stays within reach,
+  even when a better one arrives. Without a target the unit scans only on its scan ticks,
+  `(tick + EntityId.Index) % ScanIntervalTicks == 0` (10 by default: three scans a second at 30 Hz), which
+  spreads the scans of many units over the interval. A reported attacker (`NotifyAttacked`) is taken at the next
+  update, without waiting for a scan tick, when the unit has no target and the attacker passes the same filters
+  and reach (return fire).
+- **Decision:** `StanceDecision(Target, Action, MoveTo)`: `Attack` when the target is within weapon range (the
+  same `dx² + dy² <= Range²` rule as the attack check), `Chase` toward the target otherwise, `Return` to the anchor,
+  or `Idle`. The host moves the unit and calls the attack path; acquisition never moves or damages anything.
+- **GDScript:** `TargetAcquisitionBridge` holds the target table (`set_targets`, the same arrays as
+  `AreaDamageBridge`), a spatial hash and the state of every unit (`set_unit(id, settings)`); `step(tick)` updates
+  every unit in packed `EntityId` order in one call and returns parallel arrays. `UnitStances` holds the stance and
+  action values. The combat demo drives red's guards (hold) and a sentry (aggressive) with it.
+- **Node entities:** `AttackComponent.stance` (`UnitStances.Stance`, `PASSIVE` by default, so existing content
+  never acquires) and `acquisition_radius`, `leash`, `defensive_leash`, plus `AttackComponent.acquisition`, a
+  `TargetAcquisitionFeed` (`features/combat/target_acquisition_feed.gd`). The host calls
+  `feed.step(entities, tick)` once per tick: it publishes every entity node with an `EntityId` and a live
+  `DamageableComponent`, registers the components under their owner's current id, runs one bridge step and
+  calls `follow_acquisition` on each component. The component emits `target_acquired` when its target changes,
+  attacks an `ATTACK` target the rules accept now (`try_attack`; `MeleeAttackComponent.attack`;
+  `ProjectileAttackComponent` launches into its `projectile_simulation`), and leaves movement to the host:
+  `acquisition_move_requested(ground, target)` for a chase (follow `target`) or a return (`target` null), emitted
+  when the action or target changes, and `acquisition_stopped`. A successful `try_attack` on a unit whose
+  component has a feed reports the hit (`notify_attacked`), so the victim returns fire. Attack-move (#340) builds
+  on this path.
+
+Tests: `tests/csharp/TargetAcquisitionTest.cs` (nearest and ties, filters, layers, fog and walls, pluggable priority,
+capped queries, retarget rule and scan ticks, the four stances, determinism),
+`tests/gdscript/test_target_acquisition_bridge.gd`, `tests/gdscript/test_attack_component_acquisition.gd` (two 3D node
+units: an idle aggressive unit engages an enemy that walks into range, chase, return, passive default, return
+fire), and the combat demo smoke test.
+
+**Scan budget (local benchmark, not CI).** `target_acquisition` ([benchmarks.md](benchmarks.md)): 2,000 aggressive
+units (1,000 per team) at one unit per 64 square units, a 30-unit acquisition radius (about 44 candidates per
+scan) and an index `MaxResults` of 128; every 25th tick every unit loses its target. On the 6-vCPU build VM (not
+the reference hardware), headless, 1,900+ ticks: keeping targets costs 0.80 ms per tick (p50) for all 2,000 units;
+with the default scan interval of 10 the re-scan ticks after a mass target loss cost 3.7 ms (p95, about 200 scans
+of ~18 µs); scanning every tick instead spikes to 29 ms (p99) when all 2,000 units re-scan at once. With the
+index's default `MaxResults` (32, below the candidate count) every scan queries twice and the re-scan ticks
+cost about 25-35 % more (4.7 ms p95, 40 ms p99).
 
 ## Entry points
 
