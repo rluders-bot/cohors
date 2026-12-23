@@ -31,13 +31,15 @@ public enum AttackFailure : byte
 /// gap an attack can bridge. The default is infinity, so height is ignored (2D, or flat 3D maps);
 /// set it for units that cannot hit targets on a cliff or in the air. <see cref="RequiresLineOfFire"/> opts a
 /// weapon into the direct-fire obstruction check (M8-08); melee and other weapons leave it off.
+/// <see cref="DamageType"/> (#337) is handed to the damage resolver with every hit; the default is untyped.
 /// </summary>
 public readonly record struct AttackProfile(
 	float Range,
 	int Damage,
 	float CooldownSeconds,
 	float MaxHeightDifference = float.PositiveInfinity,
-	bool RequiresLineOfFire = false);
+	bool RequiresLineOfFire = false,
+	DamageTypeId DamageType = default);
 
 /// <summary>An attacker's position on the ground plane (2D: x,y; 3D: x,z), its height (3D y; 0 in 2D) and team.</summary>
 public readonly record struct AttackerState(Vec2 Ground, float Height, int Team);

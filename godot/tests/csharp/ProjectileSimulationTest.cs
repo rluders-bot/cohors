@@ -23,8 +23,10 @@ public class ProjectileSimulationTest
 		public readonly List<(EntityId Target, int Amount, EntityId Source)> Calls = new();
 		public readonly Dictionary<EntityId, int> Health = new();
 
-		public int Apply(EntityId target, int amount, EntityId source)
+		public int Apply(in DamageRequest request)
 		{
+			var (target, amount, source) = (request.Target, request.Amount, request.Attacker);
+			AssertThat(request.Source).IsEqual(DamageSourceKind.Projectile);
 			Calls.Add((target, amount, source));
 			if (!Health.TryGetValue(target, out int hp)) return 0;
 			int applied = System.Math.Min(hp, amount);
@@ -159,11 +161,11 @@ public class ProjectileSimulationTest
 		public EntityId Cancel;
 		public EntityId? Also;
 
-		public int Apply(EntityId target, int amount, EntityId source)
+		public int Apply(in DamageRequest request)
 		{
 			Sim!.Cancel(Cancel);
 			if (Also is { } also) Sim.Cancel(also);
-			return amount;
+			return request.Amount;
 		}
 	}
 

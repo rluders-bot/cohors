@@ -103,7 +103,8 @@ func _ability(cooldown := 2.0, rule := 0) -> AbilityBridge:
 	definition.Amount = 3
 	var library := AbilityLibraryBridge.new()
 	library.register_effect("hit")
-	library.effect_requested.connect(func(effect: String, ab: String, caster: int, target: int, amount: int) -> void:
+	library.effect_requested.connect(func(effect: String, ab: String, caster: int, target: int, amount: int,
+			_damage_type: int) -> void:
 		log.append("hit %s %d %d" % [effect, target, amount]))
 	var ability := AbilityBridge.new()
 	assert_bool(ability.configure(definition, library)).is_true()

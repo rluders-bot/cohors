@@ -87,7 +87,7 @@ func _move_target() -> void:
 
 
 # The only place damage happens: the demo's stand-in for a DamageableComponent.
-func _apply_damage(_target_id: int, amount: int, _source: int) -> int:
+func _apply_damage(_target_id: int, amount: int, _source: int, _damage_type: StringName) -> int:
 	var applied := mini(amount, health)
 	health -= applied
 	if health == 0:

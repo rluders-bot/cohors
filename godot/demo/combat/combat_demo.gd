@@ -8,7 +8,9 @@ extends Node
 ##   squad, never a unit; the squad fans the order out as move_requested / attack_requested signals.
 ## - FormationLayout (C-11): the formation slots of a move order.
 ## - AttackBridge (C-16): range, team and cooldown of every attack.
-## - DamageableComponent (C-16, M6-01): every health change, E-04 on the combat channel.
+## - DamageableComponent (C-16, M6-01): every health change, E-04 on the combat channel. Hits are typed
+##   (#337): one DamageTypeMatrixResource scales them by damage type and armor class; the red target is
+##   heavily armored, so blades and arrows do less to it and the energy bolt more.
 ## - ProjectileSimulationBridge + ProjectilePresenter (M6-03): ranged hits; damage arrives through one
 ##   sink callable, the visuals only follow.
 ## - AbilityLibraryBridge / AbilityBridge (C-19): the "bolt" ability, its range and its cooldown.
@@ -30,6 +32,12 @@ const ALPHA_SIZE := 4
 const BRAVO_SIZE := 3
 const BOLT_COOLDOWN := 3.0
 const BOLT_EFFECT := "bolt_damage"
+## Damage types of the three paths and the armor classes of the units (#337).
+const BLADE := &"blade"
+const KINETIC := &"kinetic"
+const ENERGY := &"energy"
+const LIGHT := &"light"
+const HEAVY := &"heavy"
 
 enum Phase { FORMING, ATTACKING, DONE }
 
@@ -61,6 +69,8 @@ var units: Dictionary = {}
 var target_id := EntityId.INVALID
 var phase := Phase.FORMING
 var ticks := 0
+## The damage type table every unit's DamageableComponent resolves hits with.
+var damage_types := DamageTypeMatrixResource.new()
 ## Health removed per damage path: melee, projectile, ability.
 var damage_by_kind := {"melee": 0, "projectile": 0, "ability": 0}
 ## The tick of every accepted bolt, and the bridge's refusals by reason.
@@ -90,6 +100,7 @@ func _ready() -> void:
 	orders_channel.warn_without_listeners = false
 	combat_channel.subscribe(_on_combat_event)
 	orders_channel.subscribe(func(e: GameEvent) -> void: log_orders.append(e.name))
+	_setup_damage_types()
 	_setup_projectiles()
 	_setup_bolt()
 	_setup_fx()
@@ -102,15 +113,16 @@ func _ready() -> void:
 			squad_orders.append("%d %s %d" % [id, kind, recipients]))
 	var batch := []
 	for i in ALPHA_SIZE:
-		batch.append({"op": "add", "squad": alpha.get_squad(),
-				"member": _spawn(BLUE, Vector2(-11, -5.5 + i * 1.5), 40, 1.5, 5, 0.6, Color(0.3, 0.6, 0.9))})
+		var member := _spawn(BLUE, Vector2(-11, -5.5 + i * 1.5), 40, 1.5, 5, 0.6, Color(0.3, 0.6, 0.9))
+		(units[member] as CombatUnit).damage_type = BLADE
+		batch.append({"op": "add", "squad": alpha.get_squad(), "member": member})
 	for i in BRAVO_SIZE:
 		var id := _spawn(BLUE, Vector2(-11, 2 + i * 1.5), 30, 7.0, 4, 1.0, Color(0.35, 0.85, 0.75))
 		(units[id] as CombatUnit).projectile = _arrow
 		batch.append({"op": "add", "squad": bravo.get_squad(), "member": id})
 	var failures := squads.apply(batch)
 	assert(failures.is_empty(), "squad setup failed: %s" % [failures])
-	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), 2.0)
+	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), 2.0, HEAVY)
 	_spawn(RED, TARGET_POS + Vector2(-2, -2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
 	_spawn(RED, TARGET_POS + Vector2(-2, 2), 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
 	_overlay = CombatOverlay.new()
@@ -261,7 +273,8 @@ func _try_attack(unit: CombatUnit) -> void:
 		if fx != null:
 			fx.on_attack(unit.entity_id, enemy.entity_id, false)
 	else:
-		damage_by_kind["melee"] += enemy.health.apply_damage(unit.attack.get_damage(), unit.entity_id)
+		damage_by_kind["melee"] += enemy.health.apply_damage(unit.attack.get_damage(), unit.entity_id,
+				unit.damage_type, DamageableComponent.DamageSource.ATTACK)
 
 
 ## Bravo's current leader casts the bolt at the attack target whenever the bridge accepts it.
@@ -287,18 +300,22 @@ func _publish_targets() -> void:
 
 
 ## The projectile simulation's damage sink: the only way a projectile changes health.
-func _apply_projectile_damage(target: int, amount: int, source: int) -> int:
+func _apply_projectile_damage(target: int, amount: int, source: int, damage_type: StringName) -> int:
 	if not is_alive(target):
 		return 0
-	var applied := (units[target] as CombatUnit).health.apply_damage(amount, source)
+	var applied := (units[target] as CombatUnit).health.apply_damage(amount, source, damage_type,
+			DamageableComponent.DamageSource.PROJECTILE)
 	damage_by_kind["projectile"] += applied
 	return applied
 
 
-func _on_bolt_effect(effect_id: String, _ability: String, caster: int, target: int, amount: int) -> void:
+# The bolt's damage type comes from its AbilityDefinition, as an id of the damage type table.
+func _on_bolt_effect(effect_id: String, _ability: String, caster: int, target: int, amount: int,
+		damage_type: int) -> void:
 	if effect_id != BOLT_EFFECT or not is_alive(target):
 		return
-	damage_by_kind["ability"] += (units[target] as CombatUnit).health.apply_damage(amount, caster)
+	damage_by_kind["ability"] += (units[target] as CombatUnit).health.apply_damage(amount, caster,
+			damage_types.get_damage_type_name(damage_type), DamageableComponent.DamageSource.ABILITY)
 
 
 func _on_combat_event(event: GameEvent) -> void:
@@ -315,7 +332,19 @@ func _on_combat_event(event: GameEvent) -> void:
 
 
 
+# Rows are damage types, columns armor classes (light, heavy). Half-up rounding, at least 1 damage.
+func _setup_damage_types() -> void:
+	damage_types.DamageTypes = PackedStringArray([BLADE, KINETIC, ENERGY])
+	damage_types.ArmorClasses = PackedStringArray([LIGHT, HEAVY])
+	damage_types.Multipliers = PackedFloat32Array([
+		1.0, 0.5,   # blade: 5 -> 3 against heavy
+		1.0, 0.75,  # kinetic: 4 -> 3
+		1.0, 1.5,   # energy: 20 -> 30
+	])
+
+
 func _setup_projectiles() -> void:
+	_arrow.damage_type = KINETIC
 	_arrow.motion = ProjectileData.Motion.TRAVELLING
 	_arrow.speed = 12.0
 	_arrow.hit_radius = 0.5
@@ -367,6 +396,7 @@ func _setup_bolt() -> void:
 	definition.Range = 9.0
 	definition.EffectId = BOLT_EFFECT
 	definition.Amount = 20
+	definition.DamageType = damage_types.get_damage_type_id(ENERGY)
 	abilities.register_effect(BOLT_EFFECT)
 	abilities.effect_requested.connect(_on_bolt_effect)
 	var configured := bolt.configure(definition, abilities)
@@ -377,11 +407,11 @@ func _setup_bolt() -> void:
 
 
 func _spawn(team: int, pos: Vector2, hp: int, reach: float, dmg: int, cooldown: float, color: Color,
-		size := 0.9) -> int:
+		size := 0.9, armor := LIGHT) -> int:
 	var unit := CombatUnit.new()
 	var id := EntityId.pack(_next, 1)
 	_next += 1
-	unit.setup(id, team, pos, hp, combat_channel)
+	unit.setup(id, team, pos, hp, combat_channel, damage_types, armor)
 	unit.mobile = team == BLUE
 	unit.attack.configure(reach, dmg, cooldown, -1.0)
 	add_child(unit)
@@ -392,7 +422,7 @@ func _spawn(team: int, pos: Vector2, hp: int, reach: float, dmg: int, cooldown: 
 
 
 func _refresh() -> void:
-	_label.text = "%s | Alpha %d (melee) | Bravo %d (ranged) | target %d hp | bolt %s\ndamage: melee %d, projectile %d, ability %d" % [
+	_label.text = "%s | Alpha %d (melee) | Bravo %d (ranged) | target %d hp, heavy armor | bolt %s\ndamage: melee %d (blade x0.5), projectile %d (kinetic x0.75), ability %d (energy x1.5)" % [
 		["forming up", "attacking", "target destroyed"][phase], alpha.get_size(), bravo.get_size(),
 		health_of(target_id), "ready" if bolt.get_cooldown_remaining() <= 0.0 else "%.1f s" % bolt.get_cooldown_remaining(),
 		damage_by_kind["melee"], damage_by_kind["projectile"], damage_by_kind["ability"]]

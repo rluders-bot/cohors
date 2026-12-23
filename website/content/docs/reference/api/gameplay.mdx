@@ -15,7 +15,7 @@ The node facade over the C# attack rules: range, cooldown, and target checks. Wo
 
 Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons/cohors/features/combat/attack_component.gd`.
 
-- **Exports:** `attack_range`, `damage`, `cooldown`, `max_height_difference`, `event_channel`
+- **Exports:** `attack_range`, `damage`, `damage_type` (a name in the target's damage type table; empty is untyped), `cooldown`, `max_height_difference`, `event_channel`
 
 - **Signals:** `attack_failed`, `attack_performed` (after a successful `try_attack`: target node and health removed)
 
@@ -95,11 +95,13 @@ The node facade over the C# damage model: maximum and current health, damage, re
 
 Extends `BaseComponent`. Contracts and events: C-16, E-04. Source: `addons/cohors/features/combat/damageable_component.gd`.
 
-- **Exports:** `max_health`, `is_repairable`, `event_channel`
+- **Exports:** `max_health`, `is_repairable`, `event_channel`, `damage_types` (a `DamageTypeMatrixResource`; without it damage types are ignored), `armor_class` (a name in that table; empty means no armor)
 
 - **Signals:** `on_damage`, `on_destroyed`
 
-- **Methods:** `apply_damage(amount, source) -> int`, `repair(amount) -> int`, `is_alive() -> bool`
+- **Enums:** `DamageSource` (`ATTACK`, `PROJECTILE`, `ABILITY`, `AREA`)
+
+- **Methods:** `apply_damage(amount, source = EntityId.INVALID, damage_type = &"", kind = DamageSource.ATTACK) -> int` (resolves a typed hit once through `damage_types`), `repair(amount) -> int`, `is_alive() -> bool`
 
 ### `MeleeAttackComponent`
 
@@ -157,7 +159,7 @@ A Resource that defines a projectile: motion (instant, travelling, or arcing), s
 
 Extends `Resource`. Contracts and events: C-16. Source: `addons/cohors/features/combat/projectile_data.gd`.
 
-- **Exports:** `motion`, `speed`, `hit_radius`, `lifetime`, `damage`, `arc_height`
+- **Exports:** `motion`, `speed`, `hit_radius`, `lifetime`, `damage`, `damage_type` (handed to the damage sink with each hit), `arc_height`
 
 - **Methods:** `spawn(simulation, source, target, start) -> int`
 
@@ -190,7 +192,7 @@ These are Godot classes: create them with `load("res://addons/cohors/dotnet/<pat
 A Resource that holds an ability's data (target rule, range, cooldown, effect) authored in the editor, without logic. `EffectId` names an `IAbilityEffect` your game registers; the framework never interprets it.
 Source: `addons/cohors/dotnet/Gameplay/AbilityDefinition.cs`. Contracts and events: C-19.
 
-- **Exports:** `Id`, `CooldownSeconds`, `Range`, `TargetRule`, `EffectId`, `Amount`
+- **Exports:** `Id`, `CooldownSeconds`, `Range`, `TargetRule`, `EffectId`, `Amount`, `DamageType` (a damage type id, 0 = untyped; `DamageTypeMatrixResource.get_damage_type_id(name)` gives it)
 
 #### `AbilityBridge`
 
@@ -206,7 +208,7 @@ Source: `addons/cohors/dotnet/Gameplay/AbilityBridge.cs`. Contracts and events: 
 The effect registry for GDScript. `register_effect` reserves an `AbilityDefinition.EffectId`; a successful ability use emits `effect_requested`, and your handler does the work through the public contracts (damage, economy, commands). Signals are used instead of stored Callables because GDScript lambdas do not survive being kept on the C# side.
 Source: `addons/cohors/dotnet/Gameplay/AbilityLibraryBridge.cs`. Contracts and events: C-19.
 
-- **Signals:** `effect_requested(effect_id: String, ability: String, caster: int, target: int, amount: int)`
+- **Signals:** `effect_requested(effect_id: String, ability: String, caster: int, target: int, amount: int, damage_type: int)` (`damage_type` is `AbilityDefinition.DamageType`)
 
 - **Methods:** `register_effect(effect_id)`, `has_effect(effect_id) -> bool`
 
@@ -231,7 +233,14 @@ Source: `addons/cohors/dotnet/Combat/AttackBridge.cs`.
 The GDScript-facing handle on one damage model.
 Source: `addons/cohors/dotnet/Combat/DamageModelBridge.cs`.
 
-- **Methods:** `configure(maxHealth, isRepairable)`, `set_repairable(isRepairable)`, `get_max_health()`, `get_current_health()`, `is_alive()`, `apply_damage(amount) -> Dictionary`, `repair(amount) -> int`
+- **Methods:** `configure(maxHealth, isRepairable)`, `set_repairable(isRepairable)`, `set_damage_types(types, armorClass)`, `get_max_health()`, `get_current_health()`, `is_alive()`, `apply_damage(amount) -> Dictionary` (untyped), `apply_typed_damage(amount, source, target, damageType, sourceKind) -> Dictionary` (`raw`, `requested`, `applied`, `overkill`, `remaining`, `destroyed`), `repair(amount) -> int`
+
+#### `DamageTypeMatrixResource`
+
+A Resource that authors a damage type table by name: `DamageTypes`, `ArmorClasses`, row-major `Multipliers` (one row per damage type, one column per armor class; missing cells are 1), `Rounding` (`HalfUp`, `Down`, `Up`) and `MinimumDamage` (default 1). Give it to `DamageableComponent.damage_types`; C# code calls `ToMatrix()` for a `DamageTypeMatrix` and `DamageTypeOf`/`ArmorClassOf` for the ids.
+Source: `addons/cohors/dotnet/Combat/DamageTypeMatrixResource.cs`. Contracts and events: C-16.
+
+- **Methods:** `has_damage_type(name) -> bool`, `has_armor_class(name) -> bool`, `get_damage_type_id(name) -> int`, `get_damage_type_name(id) -> String`, `get_multiplier(damageType, armorClass) -> float`, `resolve(amount, damageType, armorClass) -> int`
 
 #### `EconomyModule`
 
@@ -265,7 +274,7 @@ Source: `addons/cohors/dotnet/Production/ProductionModel.cs`. Contracts and even
 The GDScript-facing handle on the projectile simulation: spawn projectiles and read their states.
 Source: `addons/cohors/dotnet/Combat/ProjectileSimulationBridge.cs`.
 
-- **Methods:** `set_damage_sink(sink: Callable)`, `set_targets(ids, positions)`, `spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int`, `cancel(id) -> bool`, `step(dt)`, `get_states() -> Dictionary`, `drain_events() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `set_damage_sink`.
+- **Methods:** `set_damage_sink(sink: Callable)` (`func(target, amount, source, damage_type: StringName) -> int`), `set_targets(ids, positions)`, `spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int` (untyped), `spawn_typed(..., arcHeight, damageType) -> int`, `cancel(id) -> bool`, `step(dt)`, `get_states() -> Dictionary`, `drain_events() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `set_damage_sink`.
 
 #### `BuildingDefinition`
 
@@ -364,11 +373,12 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `AbilityLibrary` | class | Maps AbilityDefinition.EffectId to the game's effect hook. |  |
 | `AbilityTargetRule` | enum | Who an ability may target, relative to the caster's team. |  |
 | `AbilityUsed` | record struct | An ability fired; carries the caster, target, and ability id. |  |
+| `ArmorClassId` | record struct | An opaque armor class; `DamageTypeMatrix` leaves damage against `None` (0) unchanged (a custom resolver decides for itself). | C-16 |
 | `AttackCompleted` | record struct | An attack finished and its damage went through the damage model (which emits E-04 itself). | E-04 |
 | `AttackFailed` | record struct | E-03 OrderFailed for an attack: Reason is AttackRules.Reason. | E-03 |
 | `AttackFailure` | enum | Why an attack was refused: no target, target missing or dead, friendly target, out of range, height out of range, or on cooldown. Each has an E-03 reason string. | C-16, E-03 |
 | `AttackModel` | class | The cooldown of one attacker. |  |
-| `AttackProfile` | record struct | Tunable numbers of one attacker. |  |
+| `AttackProfile` | record struct | Tunable numbers of one attacker, including the `DamageType` of its hits (untyped by default). |  |
 | `AttackRules` | class | The pure attack checks, shared by the simulation path (AttackSystem) and the Node path (AttackBridge). | C-16 |
 | `AttackStarted` | record struct | An attack passed validation and started. |  |
 | `AttackSystem` | class | The attack path for simulation entities: validate the shared AttackTarget, apply the profile's damage through DamageSystem (which emits E-04 `DamageApplied` and `EntityDestroyed`), start the cooldown, and buffer attack events in call order for the host to drain. | C-16, E-04 |
@@ -376,15 +386,23 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `AttackerState` | record struct | An attacker's position on the ground plane (2D: x,y; 3D: x,z), its height (3D y; 0 in 2D) and team. |  |
 | `CancelResult` | record struct | The outcome of cancelling a production item, with the refund amount the policy allows. |  |
 | `DamageApplied` | record struct | E-04 DamageApplied: emitted once per application that removed health. | E-04 |
-| `DamageBoltEffect` | class | The minimal example effect: removes AbilityDefinition.Amount health from the target through DamageSystem, so it emits the usual E-04 events. | C-16, E-04 |
+| `DamageBoltEffect` | class | The minimal example effect: removes AbilityDefinition.Amount health from the target through DamageSystem (an `Ability` request of `AbilityDefinition.DamageType`), so it emits the usual E-04 events. | C-16, E-04 |
 | `DamageModel` | class | The damage model: maximum health, current health, damage, overkill, death and repair in one place. | C-16 |
 | `DamageResult` | record struct | What one DamageModel.Apply call did. | C-16 |
-| `DamageSystem` | class | How damage reaches a simulation entity: simulation code calls Apply with the target EntityId; the system looks up that entity's DamageModel and appends E-04 events to a buffer the host drains after the tick (and forwards to the event channel). | E-04 |
+| `DamageRequest` | record struct | One request to remove health before resolution: attacker, target, raw amount, `DamageTypeId` and `DamageSourceKind`. | C-16 |
+| `DamageRounding` | enum | How `DamageTypeMatrix` rounds the scaled amount: `HalfUp`, `Down`, `Up`. | C-16 |
+| `DamageSourceKind` | enum | Which path a damage request came from: `Attack`, `Projectile`, `Ability`, `Area`. | C-16 |
+| `DamageSystem` | class | How damage reaches a simulation entity: `Apply(in DamageRequest)` runs the optional `Resolver` once, looks up the target's DamageModel and appends E-04 events to a buffer the host drains after the tick (and forwards to the event channel). Also the armor-class registry (`Register(..., armor)`, `SetArmorClass`, `ArmorClassOf`) and an `IProjectileDamageSink`. | C-16, E-04 |
+| `DamageTypeId` | record struct | An opaque damage type; `DamageTypeMatrix` passes `Untyped` (0) through unchanged (a custom resolver decides for itself). | C-16 |
+| `DamageTypeMatrix` | class | Damage types × armor classes → multiplier; applies it once, rounds once and floors a positive hit at `MinimumDamage`. | C-16 |
+| `DamageTypeMatrixResolver` | class | The shipped `IDamageResolver`: the target's armor class from an `IArmorClassSource` and a `DamageTypeMatrix`. | C-16 |
 | `EnqueueStatus` | enum | The outcome of queueing a production item: accepted, full, or invalid item. |  |
 | `EntityDestroyed` | record struct | E-04 EntityDestroyed: emitted once, by the application that took health to zero. | E-04 |
 | `IAbility` | interface | An ability bound to one caster slot: definition, cooldown, target rule and effect hook. | C-19 |
 | `IAbilityEffect` | interface | The extension point for game-specific abilities: implement it with public contracts only (damage, economy, commands) and register it by id with AbilityLibrary. |  |
-| `IProjectileDamageSink` | interface | Where a hit goes: the damage model. | C-16 |
+| `IArmorClassSource` | interface | Where a resolver reads a target's armor class (`DamageSystem` is one). | C-16 |
+| `IDamageResolver` | interface | The one seam between raw damage and the damage model: `Resolve(in DamageRequest) -> int`, called once per request by `DamageSystem`. | C-16 |
+| `IProjectileDamageSink` | interface | Where a hit goes: the damage model, as one `Projectile` `DamageRequest`. | C-16 |
 | `IProjectileTargetView` | interface | Reads where a projectile's target is. |  |
 | `ISquadOrderSink` | interface | Where a squad delivers one member's share of an order (the command layer, C-06, or a test double). | C-06 |
 | `ITargetSource` | interface | Where the attack rules read target position, team and liveness (the simulation, or a Node-side adapter). |  |

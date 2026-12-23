@@ -50,7 +50,8 @@ public sealed class AttackModel
 /// <see cref="AttackFailed"/>. Node entities use <see cref="AttackBridge"/> with the same rules.
 /// With an <see cref="AttributeSet"/> (M10-01), damage, range and cooldown are the attacker's evaluated
 /// attributes (<see cref="AttackAttributes"/>) instead of the static profile; entities the set does not
-/// know keep the profile.
+/// know keep the profile. The (rounded) damage is the raw amount of a <see cref="DamageSourceKind.Attack"/>
+/// request; <see cref="DamageSystem.Resolver"/> resolves it once.
 /// </summary>
 public sealed class AttackSystem
 {
@@ -118,7 +119,7 @@ public sealed class AttackSystem
 			return failure;
 		}
 		_started.Add(new AttackStarted(attackerId, target.Entity));
-		var result = _damage.Apply(target.Entity, profile.Damage, attackerId);
+		var result = _damage.Apply(new DamageRequest(attackerId, target.Entity, profile.Damage, profile.DamageType, DamageSourceKind.Attack));
 		model.Start(profile.CooldownSeconds);
 		_completed.Add(new AttackCompleted(attackerId, target.Entity, result.Applied, result.Destroyed));
 		return AttackFailure.None;

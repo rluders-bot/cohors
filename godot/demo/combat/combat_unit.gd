@@ -14,6 +14,8 @@ var goal := Vector2.ZERO
 var target := EntityId.INVALID
 var mobile := true
 var attack := AttackBridge.new()
+## Damage type of this unit's melee strikes (#337); projectiles carry their own in ProjectileData.
+var damage_type := &""
 ## Fired instead of a melee strike when set.
 var projectile: ProjectileData
 var health: DamageableComponent
@@ -21,7 +23,8 @@ var visual: Node
 
 
 ## Builds the entity before it enters the tree, so the component's owner is set when it becomes ready.
-func setup(id: int, unit_team: int, start: Vector2, max_health: int, channel: EventChannel) -> void:
+func setup(id: int, unit_team: int, start: Vector2, max_health: int, channel: EventChannel,
+		damage_types: DamageTypeMatrixResource = null, armor_class := &"") -> void:
 	entity_id = id
 	team = unit_team
 	pos = start
@@ -34,6 +37,8 @@ func setup(id: int, unit_team: int, start: Vector2, max_health: int, channel: Ev
 	health.max_health = max_health
 	health.is_repairable = false
 	health.event_channel = channel
+	health.damage_types = damage_types
+	health.armor_class = armor_class
 	components.add_child(health)
 	health.owner = self
 

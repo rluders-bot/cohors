@@ -20,9 +20,9 @@ public readonly record struct DamageResult(int Requested, int Applied, int Overk
 /// it, and a native port can mirror it.
 /// </summary>
 /// <remarks>
-/// Extension point: armor, resistances and damage types are not implemented (M6-01 out of scope). They
-/// would transform the requested amount before <see cref="Apply"/> subtracts it; the result shape and
-/// the death-once rule stay unchanged.
+/// Damage types and armor classes (#337) do not live here: an <see cref="IDamageResolver"/> turns the raw
+/// amount into the amount passed to <see cref="Apply"/> (see <see cref="DamageSystem.Resolver"/>), so the
+/// result shape and the death-once rule stay unchanged.
 /// </remarks>
 public sealed class DamageModel
 {

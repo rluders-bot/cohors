@@ -85,3 +85,30 @@ func test_overlay_shows_health_cooldowns_and_targets(dimension: int, _name: Stri
 	var caster_text: String = overlay.texts[demo.bravo.get_leader()]
 	assert_str(caster_text).contains("hp").contains("atk").contains("bolt")
 	assert_str(overlay.texts[demo.alpha.get_leader()]).contains("-> %s" % (demo.units[demo.target_id] as Node).name)
+
+
+func test_the_target_is_heavily_armored(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	# #337: one damage type table; blades and arrows do less to the heavy target, the energy bolt more.
+	var demo := _boot(dimension)
+	var target: Node = demo.units[demo.target_id]
+	assert_str(target.health.armor_class).is_equal(demo.HEAVY)
+	var source: int = demo.bravo.get_leader()
+	assert_int(target.health.apply_damage(5, source, demo.BLADE)).is_equal(3)
+	assert_int(target.health.apply_damage(4, source, demo.KINETIC, DamageableComponent.DamageSource.PROJECTILE)).is_equal(3)
+	assert_int(target.health.apply_damage(20, source, demo.ENERGY, DamageableComponent.DamageSource.ABILITY)).is_equal(30)
+	var guard: Node = demo.units[EntityId.pack(EntityId.index_of(demo.target_id) + 1, 1)]
+	assert_int(guard.health.apply_damage(5, source, demo.BLADE)).is_equal(5)
+
+
+func test_the_bolt_is_an_energy_ability(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	# The bolt's AbilityDefinition carries the damage type; the effect signal hands it to the demo.
+	var demo := _boot(dimension)
+	var hits := []
+	demo.abilities.effect_requested.connect(func(_e: String, _a: String, _c: int, _t: int, _amount: int, damage_type: int) -> void:
+		hits.append(demo.damage_types.get_damage_type_name(damage_type)))
+	demo.order_attack(demo.target_id)
+	var steps := 0
+	while hits.is_empty() and steps < MAX_STEPS:
+		demo.step()
+		steps += 1
+	assert_array(hits).contains([String(demo.ENERGY)])

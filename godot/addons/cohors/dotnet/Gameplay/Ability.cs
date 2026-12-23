@@ -141,11 +141,14 @@ public sealed class Ability : IAbility
 
 /// <summary>
 /// The minimal example effect: removes <see cref="AbilityDefinition.Amount"/> health from the target
-/// through <see cref="DamageSystem"/> (C-16), so it emits the usual E-04 events. It is generic (no unit
-/// names); a game registers it, or its own effect, under an effect id.
+/// through <see cref="DamageSystem"/> (C-16), so it emits the usual E-04 events. The request is an
+/// <see cref="DamageSourceKind.Ability"/> one of <see cref="AbilityDefinition.DamageType"/>, resolved once by
+/// <see cref="DamageSystem.Resolver"/>. It is
+/// generic (no unit names); a game registers it, or its own effect, under an effect id.
 /// </summary>
 public sealed class DamageBoltEffect : IAbilityEffect
 {
 	public void Apply(in AbilityContext context) =>
-		context.Damage.Apply(context.Target, context.Definition.Amount, context.Caster);
+		context.Damage.Apply(new DamageRequest(context.Caster, context.Target, context.Definition.Amount,
+			context.Definition.GetDamageType(), DamageSourceKind.Ability));
 }

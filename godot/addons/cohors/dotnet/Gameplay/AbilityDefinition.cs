@@ -1,6 +1,8 @@
 namespace RTSFramework.Gameplay;
 
+using System;
 using Godot;
+using RTSFramework.Combat;
 
 /// <summary>
 /// An ability's data (C-19, M6-06): authored in the editor, no logic. <see cref="EffectId"/> names the
@@ -16,4 +18,14 @@ public partial class AbilityDefinition : Resource
 	[Export] public string EffectId { get; set; } = "";
 	/// <summary>A magnitude the effect may use (damage, heal amount...).</summary>
 	[Export] public int Amount { get; set; } = 1;
+	/// <summary>
+	/// The <see cref="DamageTypeId"/> value of the effect's damage (#337); 0 is untyped. With a
+	/// <see cref="DamageTypeMatrixResource"/> it is the 1-based position of the name in
+	/// <c>DamageTypes</c> (<c>get_damage_type_id(name)</c>).
+	/// </summary>
+	[Export(PropertyHint.Range, "0,65535")] public int DamageType { get; set; }
+
+	/// <summary><see cref="DamageType"/> as a <see cref="DamageTypeId"/>; out-of-range values are untyped.</summary>
+	public DamageTypeId GetDamageType() =>
+		DamageType is > 0 and <= ushort.MaxValue ? new DamageTypeId((ushort)DamageType) : DamageTypeId.Untyped;
 }

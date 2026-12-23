@@ -17,12 +17,14 @@ public interface IProjectileTargetView
 }
 
 /// <summary>
-/// Where a hit goes: the damage model (C-16). Returns the health actually removed. The projectile never
-/// touches health itself; the host wires this to <c>DamageSystem.Apply</c> or to a Node entity's component.
+/// Where a hit goes: the damage model (C-16). Receives one <see cref="DamageSourceKind.Projectile"/>
+/// request (raw damage and type of the spec) and returns the health actually removed. The projectile never
+/// touches health itself; the host wires this to a <see cref="DamageSystem"/> (which implements it and
+/// resolves the request once) or to a Node entity's component.
 /// </summary>
 public interface IProjectileDamageSink
 {
-	int Apply(EntityId target, int amount, EntityId source);
+	int Apply(in DamageRequest request);
 }
 
 /// <summary>How a projectile ended.</summary>
@@ -190,7 +192,7 @@ public sealed class ProjectileSimulation
 			// Reached (or would pass) the target this step: snap onto it so a fast projectile cannot tunnel.
 			p.Position = new Vector3(target.X, target.Y, target.Z);
 			p.Facing = MathF.Atan2(dx, dz);
-			applied = _damage.Apply(p.Target, p.Spec.Damage, p.Source);
+			applied = _damage.Apply(new DamageRequest(p.Source, p.Target, p.Spec.Damage, p.Spec.DamageType, DamageSourceKind.Projectile));
 			outcome = ProjectileOutcome.Hit;
 			return true;
 		}
