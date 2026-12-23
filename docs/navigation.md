@@ -145,9 +145,10 @@ Checkpoints, against the current source:
 
 1. Distinct ground, water and air navigation: yes (`MovementDomain`, one backend per domain).
 2. Simultaneous per-domain queries: yes (`DomainNavigation`, one batch per domain).
-3. Altitude kept through simulation and snapshots: **partly**. A node unit's height is its own `y`; the
-   `MovementSystem` never rewrites it and starts its queries from it. The simulation path has no height:
-   `SnapshotBuffer` (schema v1) and `SimulationWorld` hold (x, y) only, so an aircraft cannot live there.
+3. Altitude kept through simulation and snapshots: **yes**. A node unit's height is its own `y`; the
+   `MovementSystem` never rewrites it and starts its queries from it. In the simulation path (#350) each
+   `SimulationWorld` unit has a height: air units keep their altitude, ground and water units follow the grid
+   elevation, and `SnapshotBuffer` (schema v2) carries it to the 3D presentation (see `simulation.md`).
 4. Attack range, target validation and line of fire in 3D: **partly**. `AttackSystem` tests line of fire
    at the entities' heights. There is no target-layer (domain) mask: a ground weapon is kept off
    aircraft only by `MaxHeightDifference`. The node path (`AttackComponent`) has no line-of-fire check.

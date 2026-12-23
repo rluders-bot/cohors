@@ -3,18 +3,25 @@ namespace RTSFramework.Simulation;
 using System;
 using RTSFramework.Core;
 
-/// <summary>One entity's presentation state (snapshot schema v1). Positions are simulation-plane (x, y).</summary>
-public readonly record struct SnapshotEntity(float X, float Y, float Facing, ushort Team, float Radius, byte VisualState);
+/// <summary>
+/// One entity's presentation state (snapshot schema v2). Positions are simulation-plane (x, y); <see cref="Height"/>
+/// is the elevation above the plane (3D y). 2D presentation ignores it.
+/// </summary>
+public readonly record struct SnapshotEntity(float X, float Y, float Facing, ushort Team, float Radius, byte VisualState,
+	float Height = 0f);
 
 /// <summary>The snapshot schema. Bump <see cref="Version"/> and append fields only; never reorder.</summary>
 public static class SnapshotSchema
 {
 	/// <summary>Schema version of the packed layout in docs/simulation-snapshot.md.</summary>
-	public const int Version = 1;
+	public const int Version = 2;
 
-	/// <summary>Per-slot arrays, in layout order: id u64, x f32, y f32, prev_x f32, prev_y f32, facing f32, team u16, radius f32, visual_state u8.</summary>
+	/// <summary>
+	/// Per-slot arrays, in layout order: id u64, x f32, y f32, prev_x f32, prev_y f32, facing f32, team u16,
+	/// radius f32, visual_state u8, height f32, prev_height f32 (v2).
+	/// </summary>
 	public static readonly string[] Fields =
-		{ "id", "x", "y", "prev_x", "prev_y", "facing", "team", "radius", "visual_state" };
+		{ "id", "x", "y", "prev_x", "prev_y", "facing", "team", "radius", "visual_state", "height", "prev_height" };
 }
 
 /// <summary>
@@ -40,7 +47,7 @@ public sealed class SnapshotBuffer
 	internal sealed class Buffer
 	{
 		public ulong[] Ids;
-		public float[] X, Y, PrevX, PrevY, Facing, Radius;
+		public float[] X, Y, PrevX, PrevY, Facing, Radius, Height, PrevHeight;
 		public ushort[] Team;
 		public byte[] Visual;
 
@@ -51,6 +58,7 @@ public sealed class SnapshotBuffer
 			PrevX = new float[capacity]; PrevY = new float[capacity];
 			Facing = new float[capacity]; Radius = new float[capacity];
 			Team = new ushort[capacity]; Visual = new byte[capacity];
+			Height = new float[capacity]; PrevHeight = new float[capacity];
 		}
 
 		public void Resize(int capacity)
@@ -60,6 +68,7 @@ public sealed class SnapshotBuffer
 			Array.Resize(ref PrevX, capacity); Array.Resize(ref PrevY, capacity);
 			Array.Resize(ref Facing, capacity); Array.Resize(ref Radius, capacity);
 			Array.Resize(ref Team, capacity); Array.Resize(ref Visual, capacity);
+			Array.Resize(ref Height, capacity); Array.Resize(ref PrevHeight, capacity);
 		}
 
 		public void CopyFrom(Buffer other, int count)
@@ -68,13 +77,16 @@ public sealed class SnapshotBuffer
 			Array.Copy(other.X, X, count); Array.Copy(other.Y, Y, count);
 			Array.Copy(other.Facing, Facing, count); Array.Copy(other.Radius, Radius, count);
 			Array.Copy(other.Team, Team, count); Array.Copy(other.Visual, Visual, count);
+			Array.Copy(other.Height, Height, count);
 			// prev := the committed position, so an entity that does not move interpolates in place.
 			Array.Copy(other.X, PrevX, count); Array.Copy(other.Y, PrevY, count);
+			Array.Copy(other.Height, PrevHeight, count);
 		}
 
 		public void Clear(int slot)
 		{
 			Ids[slot] = 0; X[slot] = Y[slot] = PrevX[slot] = PrevY[slot] = Facing[slot] = Radius[slot] = 0;
+			Height[slot] = PrevHeight[slot] = 0;
 			Team[slot] = 0; Visual[slot] = 0;
 		}
 	}
@@ -143,10 +155,11 @@ public sealed class SnapshotBuffer
 		next.X[slot] = entity.X; next.Y[slot] = entity.Y;
 		next.Facing[slot] = entity.Facing; next.Radius[slot] = entity.Radius;
 		next.Team[slot] = entity.Team; next.Visual[slot] = entity.VisualState;
+		next.Height[slot] = entity.Height;
 		// A spawn (or a reused slot) has no previous position: interpolate in place.
 		if (!previouslyLive || _buffers[_current].Ids[slot] != id.Packed)
 		{
-			next.PrevX[slot] = entity.X; next.PrevY[slot] = entity.Y;
+			next.PrevX[slot] = entity.X; next.PrevY[slot] = entity.Y; next.PrevHeight[slot] = entity.Height;
 		}
 		Touch(slot);
 		if (slot >= _highWater) _highWater = slot + 1;
@@ -183,7 +196,8 @@ public sealed class SnapshotBuffer
 			if (before == after)
 			{
 				if (cur.X[s] != next.X[s] || cur.Y[s] != next.Y[s] || cur.Facing[s] != next.Facing[s]
-					|| cur.Radius[s] != next.Radius[s] || cur.Team[s] != next.Team[s] || cur.Visual[s] != next.Visual[s])
+					|| cur.Radius[s] != next.Radius[s] || cur.Team[s] != next.Team[s] || cur.Visual[s] != next.Visual[s]
+					|| cur.Height[s] != next.Height[s])
 					Push(ref _changed, ref _changedCount, after);
 				continue;
 			}
@@ -263,6 +277,9 @@ public sealed class SnapshotBuffer
 		public ReadOnlySpan<ushort> Team => _b.Team.AsSpan(0, _slots);
 		public ReadOnlySpan<float> Radius => _b.Radius.AsSpan(0, _slots);
 		public ReadOnlySpan<byte> VisualState => _b.Visual.AsSpan(0, _slots);
+		/// <summary>Elevation above the simulation plane (3D y); 0 for entities on a flat ground plane.</summary>
+		public ReadOnlySpan<float> Height => _b.Height.AsSpan(0, _slots);
+		public ReadOnlySpan<float> PrevHeight => _b.PrevHeight.AsSpan(0, _slots);
 
 		/// <summary>True when the dirty lists were replaced by "resync everything".</summary>
 		public bool IsFull => _owner.IsFull;
@@ -274,14 +291,15 @@ public sealed class SnapshotBuffer
 		{
 			var s = (int)id.Index;
 			if (!id.IsValid || s >= _slots || _b.Ids[s] != id.Packed) { entity = default; return false; }
-			entity = new SnapshotEntity(_b.X[s], _b.Y[s], _b.Facing[s], _b.Team[s], _b.Radius[s], _b.Visual[s]);
+			entity = new SnapshotEntity(_b.X[s], _b.Y[s], _b.Facing[s], _b.Team[s], _b.Radius[s], _b.Visual[s], _b.Height[s]);
 			return true;
 		}
 
-		/// <summary>Interpolated position of a slot; alpha 0 = previous tick, 1 = this tick.</summary>
-		public (float X, float Y) Interpolate(int slot, float alpha) =>
+		/// <summary>Interpolated plane position and height of a slot; alpha 0 = previous tick, 1 = this tick.</summary>
+		public (float X, float Y, float Height) Interpolate(int slot, float alpha) =>
 			(_b.PrevX[slot] + (_b.X[slot] - _b.PrevX[slot]) * alpha,
-			 _b.PrevY[slot] + (_b.Y[slot] - _b.PrevY[slot]) * alpha);
+			 _b.PrevY[slot] + (_b.Y[slot] - _b.PrevY[slot]) * alpha,
+			 _b.PrevHeight[slot] + (_b.Height[slot] - _b.PrevHeight[slot]) * alpha);
 	}
 
 	/// <summary>Interpolation alpha for a renderer: time since the snapshot's tick over the tick length, clamped to [0, 1].</summary>

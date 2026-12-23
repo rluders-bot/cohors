@@ -81,8 +81,22 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `AreaDamageEffect` is the ability effect. GDScript: `AreaDamageBridge`, `ProjectileData.blast_*`,
   `ProjectileSimulationBridge.set_area_damage` / `spawn_blast`. The combat demo fires an arcing shell with
   splash. See `docs/combat.md`.
+- Height in the simulation (#350): each `SimulationWorld` unit has a height above the plane, set by its
+  `SimUnitProfile` (`SimDomain` ground, water or air, and an air `Altitude`) in
+  `CreateUnits(positions, profiles)`. Air units keep their altitude; ground and water units follow the
+  navigation grid's elevation. `TryGetHeight`, `SimulationSnapshot.Heights`, the state hash and
+  `SimulationReplay.Run(config, units, profiles, log, ticks)` include it. `SimulationFacade.create_units(positions,
+  domain, altitude)`, `SimulationSnapshot.get_heights()` (GDScript), and `SnapshotBufferPresentation` (a
+  `PresentationSnapshot` over `MultiMeshFeed.get_presentation_states()`) so Node adapters place 3D units at
+  their height. See `docs/simulation.md` and `docs/simulation-snapshot.md`.
 
 ### Changed
+
+- **Breaking:** snapshot schema v2 (#350): `SnapshotBuffer` appends `height` and `prev_height`;
+  `SnapshotEntity` gains a trailing `Height` (default 0), `SnapshotView.Interpolate` returns `(X, Y, Height)`,
+  and the 3D MultiMesh origin y is the interpolated height (it was 0). `MultiMeshFeed.set_units` takes a
+  seventh `heights` array (pass an empty one for height 0), and `SimulationDriver.create_units` takes `domain`
+  and `altitude`. No schema v1 reader is kept.
 
 - **Breaking:** `ProductionComponent.production_completed` is now `(scene, exit: Vector2, rally: Dictionary)`
   and the `PRODUCTION_COMPLETED` payload adds `exit_position` and `rally` (#344). Add the two parameters to

@@ -7,6 +7,7 @@ var _tick: int = 0
 var _ids := PackedInt64Array()
 var _positions := PackedVector2Array()
 var _velocities := PackedVector2Array()
+var _heights := PackedFloat32Array()
 
 
 static func from_data(data: Dictionary) -> SimulationSnapshot:
@@ -15,6 +16,7 @@ static func from_data(data: Dictionary) -> SimulationSnapshot:
 	snapshot._ids = data.get("ids", PackedInt64Array())
 	snapshot._positions = data.get("positions", PackedVector2Array())
 	snapshot._velocities = data.get("velocities", PackedVector2Array())
+	snapshot._heights = data.get("heights", PackedFloat32Array())
 	return snapshot
 
 
@@ -36,3 +38,9 @@ func get_positions() -> PackedVector2Array:
 
 func get_velocities() -> PackedVector2Array:
 	return _velocities
+
+
+## Elevation above the simulation plane per unit (3D y): the surface height for ground and water
+## units, the altitude for air units. 2D ignores it.
+func get_heights() -> PackedFloat32Array:
+	return _heights

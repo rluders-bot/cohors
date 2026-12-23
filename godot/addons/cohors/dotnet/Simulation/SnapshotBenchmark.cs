@@ -35,7 +35,7 @@ public static class SnapshotBenchmark
 			for (var i = 0; i < moving; i++)
 			{
 				var u = (i * 7 + (t + warmup) * 13) % units;
-				buffer.Set(ids[u], new SnapshotEntity(u + t * 0.1f, t * 0.05f, t * 0.01f, (ushort)(u & 1), 0.5f, 0));
+				buffer.Set(ids[u], new SnapshotEntity(u + t * 0.1f, t * 0.05f, t * 0.01f, (ushort)(u & 1), 0.5f, 0, t * 0.02f));
 			}
 			var beforeCommit = Stopwatch.GetTimestamp();
 			buffer.Commit();
@@ -46,8 +46,8 @@ public static class SnapshotBenchmark
 			total += Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
 		}
 		var allocated = GC.GetAllocatedBytesForCurrentThread() - allocStart;
-		// two buffers: 8 + 4*6 floats + 2 + 1 bytes per slot
-		var bufferBytes = 2L * buffer.Capacity * (8 + 4 * 6 + 2 + 1);
+		// two buffers: 8 + 4*8 floats + 2 + 1 bytes per slot
+		var bufferBytes = 2L * buffer.Capacity * (8 + 4 * 8 + 2 + 1);
 		return new SnapshotBenchmarkResult(units, ticks, total / ticks, begin / ticks, commit / ticks, allocated, bufferBytes);
 	}
 }

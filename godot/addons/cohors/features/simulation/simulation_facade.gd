@@ -23,9 +23,13 @@ func prepare(profile: Resource) -> bool:
 	return driver.prepare(profile)
 
 
-## Creates one unit per position; returns their packed EntityIds in the same order.
-func create_units(positions: PackedVector2Array) -> PackedInt64Array:
-	return driver.create_units(positions)
+## Creates one unit per position; returns their packed EntityIds in the same order. `domain` is a
+## movement domain id (NavigationProfile.domain): &"air" units fly at the constant `altitude` above the
+## plane, &"water" and ground units follow the surface (the grid elevation, 0 without one). See
+## SimulationSnapshot.get_heights().
+func create_units(positions: PackedVector2Array, domain: StringName = MovementDomain.GROUND,
+		altitude: float = 0.0) -> PackedInt64Array:
+	return driver.create_units(positions, domain, altitude)
 
 
 ## One move order per id; ids and targets must have the same size.
@@ -42,7 +46,7 @@ func step_once() -> void:
 	driver.step_once()
 
 
-## A SimulationSnapshot: get_tick, get_count, get_ids, get_positions, get_velocities. The driver
+## A SimulationSnapshot: get_tick, get_count, get_ids, get_positions, get_velocities, get_heights. The driver
 ## returns plain packed data and the handle is built here in GDScript (no managed RefCounted per call, #207).
 func get_snapshot() -> SimulationSnapshot:
 	return SimulationSnapshot.from_data(driver.get_snapshot())

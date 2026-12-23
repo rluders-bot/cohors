@@ -27,10 +27,26 @@ One `Step()` runs five stages in order, each timed (`LastTimings`, `TotalTimings
 3. **Steering**: path cursor and desired velocity per unit through `SteeringPipeline` (C-09).
 4. **Movement**: `MovementIntegrator` advances velocity and position. With navigation injected, each step is clamped to walkable ground
    with the `clamp_moves` rule (straight step, else slide along x, else along y, else stay), so
-   separation cannot push a unit into a blocked cell.
+   separation cannot push a unit into a blocked cell. Then the height (#350, below).
 5. **Post-step**: arrival clean-up, the snapshot arrays, the tick counter.
 
 Units are processed in creation order. Combat and vision stages plug in after steering later.
+
+## Height (#350)
+
+Positions are on the simulation plane; each unit also has a height, its elevation above the plane (3D y).
+`CreateUnits(positions, profiles)` gives each unit a `SimUnitProfile`: a `SimDomain` (ground 0, water 1,
+air 2, the target-layer ids) and, for air, an `Altitude`. `CreateUnits(positions)` makes ground units. A
+batch with a profile count other than zero or one per position, a non-finite altitude or an unknown domain
+is rejected whole.
+
+- **Ground and water** units take the elevation of the `SimulationConfig.Navigation` cell under them after
+  every movement step (0 without a grid or outside it). A water world's grid elevation is its water surface.
+- **Air** units keep their altitude for life: a constant band, whatever the ground below. The world still
+  has one navigation grid: an air world is given the air grid (or none), as `DomainNavigation` does per domain.
+
+`TryGetHeight(id)`, `GetSnapshot().Heights` and the state hash (`ComputeStateHash`) include it, so
+`SimulationReplay.Run(config, units, profiles, log, ticks)` reproduces heights tick by tick.
 
 ## Interim choices
 
@@ -41,9 +57,10 @@ next step; M4-03 replaces it with the double-buffered snapshot.
 ## GDScript
 
 `SimulationFacade` (`addons/cohors/features/simulation/simulation_facade.gd`) wraps a `SimulationDriver`:
-`create_units(PackedVector2Array) -> PackedInt64Array`, `submit_moves(ids, targets)`, `submit_stops(ids)`,
-`get_snapshot()` (a handle with `get_ids/get_positions/get_velocities/get_tick`, copied packed arrays).
-3D callers pass (x, z) as `Vector2`.
+`create_units(PackedVector2Array, domain = &"ground", altitude = 0.0) -> PackedInt64Array` (`&"air"` flies at
+`altitude`, `&"water"` and anything else follow the surface), `submit_moves(ids, targets)`, `submit_stops(ids)`,
+`get_snapshot()` (a handle with `get_ids/get_positions/get_velocities/get_heights/get_tick`, copied packed
+arrays). 3D callers pass (x, z) as `Vector2`.
 
 ## Selection and commands by ID (M4-06)
 

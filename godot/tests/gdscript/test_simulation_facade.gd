@@ -26,6 +26,20 @@ func test_create_order_step_and_read_positions() -> void:
 	assert_bool(snapshot.get_positions()[1].x > 1.0).is_true()
 
 
+## #350: air units keep their altitude through steps and snapshots; ground units stay on the plane.
+func test_air_units_keep_their_altitude_in_the_snapshot() -> void:
+	var ground := _sim.create_units(PackedVector2Array([Vector2(0, 0)]))
+	var air := _sim.create_units(PackedVector2Array([Vector2(0, 10)]), &"air", 25.0)
+	_sim.submit_moves(PackedInt64Array([ground[0], air[0]]), PackedVector2Array([Vector2(40, 0), Vector2(40, 10)]))
+	for i in 20:
+		_sim.step_once()
+	var snapshot := _sim.get_snapshot()
+	assert_bool(snapshot.get_positions()[1].x > 1.0).is_true()
+	assert_array(Array(snapshot.get_heights())).is_equal([0.0, 25.0])
+	assert_int(_sim.create_units(PackedVector2Array([Vector2.ZERO]), &"air", NAN).size()).is_equal(0)
+	assert_int(_sim.get_snapshot().get_count()).is_equal(2)
+
+
 func test_mismatched_batches_are_rejected() -> void:
 	var ids := _sim.create_units(PackedVector2Array([Vector2.ZERO]))
 	assert_bool(_sim.submit_moves(ids, PackedVector2Array())).is_false()
