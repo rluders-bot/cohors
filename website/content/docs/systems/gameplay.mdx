@@ -46,6 +46,9 @@ flowchart LR
 - **Hit resolution is simulation; the visible projectile is presentation.** A projectile node never
   applies damage.
 - Projectile kinds are data, not new classes.
+- **Combat effects are presentation too.** `CombatFx2D` / `CombatFx3D` play muzzle flashes, tracers,
+  impacts, destruction bursts and damage smoke from E-04 and attack signals, from preallocated pools, and hide
+  effects at cells the local team does not see. See [the API reference](../reference/api/gameplay#combatfx3d).
 
 ## Economy and production
 

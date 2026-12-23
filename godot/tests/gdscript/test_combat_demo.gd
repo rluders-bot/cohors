@@ -43,6 +43,9 @@ func test_scenario_completes(dimension: int, _name: String, test_parameters := [
 		blue_hurt = blue_hurt or (unit.team == demo.BLUE and unit.health.current_health < unit.health.max_health)
 	assert_bool(blue_hurt).override_failure_message("the guards never hurt a blue unit").is_true()
 	assert_array(demo.log_orders).contains([GameEvents.ORDER_ISSUED])
+	# The combat effects (#314) played every kind the scenario triggers.
+	for kind in [CombatFxCore.Kind.MUZZLE, CombatFxCore.Kind.TRACER, CombatFxCore.Kind.IMPACT, CombatFxCore.Kind.DESTRUCTION]:
+		assert_int(demo.fx.core.last_played(kind)).override_failure_message("no %s effect" % CombatFxCore.Kind.keys()[kind]).is_not_equal(-1)
 	# The ability was refused while cooling down, and accepted uses are at least a cooldown apart.
 	assert_int(demo.bolt_ticks.size()).is_greater(1)
 	assert_int(demo.bolt_refusals.get("on_cooldown", 0)).is_greater(0)
