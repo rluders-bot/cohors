@@ -47,7 +47,7 @@ flowchart LR
   calls your `IDamageResolver` once before the damage model subtracts health. `DamageTypeMatrix` (or the
   `DamageTypeMatrixResource` on a `DamageableComponent`) is the shipped table: a multiplier per damage type
   and armor class, rounded once (half-up by default). A positive typed hit removes at least `MinimumDamage`
-  (1 by default; 0 allows immunity); untyped damage, unlisted ids and amounts <= 0 pass through unchanged.
+  (1 by default; 0 allows immunity); untyped damage, unlisted ids and amounts `<= 0` pass through unchanged.
   Abilities carry their type in `AbilityDefinition.DamageType`. Without a resolver, damage is raw.
 - Range checks use simulation-plane distance, so they work in 2D and 3D.
 - **Hit resolution is simulation; the visible projectile is presentation.** A projectile node never
@@ -349,6 +349,24 @@ read. Implement `ICombatFactsPolicy<TModifier>` to map the facts to your own mod
 same contract through `CoverBridge`. 2D passes (x, y) with heights 0; 3D passes (x, z) with y as height.
 Edits to blockers are staged on the geometry publisher and visible after `Commit()`; each result carries the snapshot generation.
 See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md) for the full semantics.
+
+## Target layers
+
+A weapon only engages the kinds of target it is configured for (#338). Every target is on one layer, a stable id:
+`ground` (0), `water` (1), `air` (2) or `structure` (3); ids 8 to 31 are yours for game layers. A weapon has a mask
+of the layers it may hit: `AttackProfile.TargetLayers` in C#, `AttackComponent.target_layers` in the inspector.
+A target outside the mask fails with `target_layer`, before range, height, cooldown and line of fire, and nothing
+is spent. The default mask accepts every layer, so existing weapons keep hitting everything; an infantry rifle
+that must not hit aircraft is `Ground | Water`, an anti-air gun `Air`.
+
+- **The layer of an entity** comes from `TargetLayers.of(node)`: a unit maps its `NavigationProfile.domain`
+  (`ground`, `water`, `air` to the layer of the same name; no profile, or any other domain, is ground), and a
+  `BuildingEntity` is `structure`. Override `get_target_layer()` on your entity for a game layer. C# target sources
+  set `TargetState.Layer` (ground by default).
+- **Projectiles** launched with an `AttackTarget` through `ProjectileAttackComponent.launch` are checked by the same
+  rule. **Abilities** have their own mask: `AbilityDefinition.TargetLayers`, `AbilitySpec.TargetLayers`, or the
+  `target_layers` key of an `AbilityRuntimeBridge` definition; a refused entity target ends as `target_layer`.
+- A point target (a ground position) has no layer and is never refused by the mask.
 
 ## Direct-fire line of fire
 

@@ -13,7 +13,7 @@ using RTSFramework.Movement;
 /// per tick (<see cref="set_target_states"/>), results leave as one Array per tick (<see cref="drain_results"/>),
 /// and a handler Callable runs only when an activation is accepted.
 /// Definition keys: id, target_kind (0 none, 1 self, 2 entity, 3 ground point), target_rule (0 hostile,
-/// 1 friendly, 2 any), range, cooldown_ticks, cast_ticks, max_charges, charge_recharge_ticks, passive, cost, payload.
+/// 1 friendly, 2 any), target_layers (a <see cref="TargetLayerMask"/> int; all layers by default), range, cooldown_ticks, cast_ticks, max_charges, charge_recharge_ticks, passive, cost, payload.
 /// Handler: <c>func(owner: int, target_kind: int, target: int, x: float, y: float, tick: int, payload) -> Dictionary</c>
 /// returning <c>{ok: bool, reason: String, payload: Variant}</c>.
 /// </summary>
@@ -80,22 +80,28 @@ public partial class AbilityRuntimeBridge : RefCounted
 		_costs.Release = release;
 	}
 
-	/// <summary>Replaces the target table in one call: ids, and per id x, y, height, team, alive (5 floats).</summary>
+	/// <summary>
+	/// Replaces the target table in one call: ids, and per id x, y, height, team, alive, layer (6 floats; the
+	/// layer is a <see cref="TargetLayer"/> id, e.g. <c>TargetLayers.of(node)</c>).
+	/// </summary>
 	public bool set_target_states(long[] ids, float[] data)
 	{
-		if (data.Length != ids.Length * 5)
+		if (data.Length != ids.Length * TargetStateStride)
 		{
 			return false;
 		}
 		_targets.States.Clear();
 		for (var i = 0; i < ids.Length; i++)
 		{
-			var o = i * 5;
+			var o = i * TargetStateStride;
 			_targets.States[EntityId.FromGodot(ids[i])] =
-				new TargetState(new Vec2(data[o], data[o + 1]), data[o + 2], (int)data[o + 3], data[o + 4] != 0f);
+				new TargetState(new Vec2(data[o], data[o + 1]), data[o + 2], (int)data[o + 3], data[o + 4] != 0f,
+					Layer: TargetLayer.FromGodot((long)data[o + 5]));
 		}
 		return true;
 	}
+
+	private const int TargetStateStride = 6;
 
 	private static int Int(Dictionary d, string key, int fallback) => d.TryGetValue(key, out var v) ? v.AsInt32() : fallback;
 
@@ -107,6 +113,7 @@ public partial class AbilityRuntimeBridge : RefCounted
 			Passive = definition.TryGetValue("passive", out var passive) && passive.AsBool(),
 			TargetKind = (AbilityTargetKind)Int(definition, "target_kind", (int)AbilityTargetKind.Entity),
 			TargetRule = (AbilityTargetRule)Int(definition, "target_rule", (int)AbilityTargetRule.Hostile),
+			TargetLayers = definition.TryGetValue("target_layers", out var layers) ? TargetLayer.MaskFromGodot(layers.AsInt64()) : TargetLayerMask.All,
 			Range = definition.TryGetValue("range", out var range) ? range.AsSingle() : 0f,
 			CooldownTicks = Int(definition, "cooldown_ticks", 0),
 			CastTicks = Int(definition, "cast_ticks", 0),

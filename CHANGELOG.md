@@ -38,6 +38,13 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `ProjectileData.damage_type`, `DamageableComponent.damage_types` / `armor_class`,
   `AbilityDefinition.DamageType` (used by `DamageBoltEffect`). Without a resolver,
   damage is unchanged. See `docs/combat.md`.
+- Target-layer masks (#338): a weapon only engages the layers in `AttackProfile.TargetLayers`
+  (`TargetLayerMask`: ground, water, air, structure, game layers 8-31; all by default) and an entity target
+  outside it fails with `AttackFailure.TargetLayer` (`target_layer`), before range. `TargetState.Layer`
+  carries the target's `TargetLayer` (ground by default); Node entities report it through `TargetLayers.of`
+  (a unit's `NavigationProfile.domain`, `structure` for buildings). `AttackComponent.target_layers`,
+  `AbilityDefinition.TargetLayers`, `AbilitySpec.TargetLayers` and the `target_layers` ability definition key
+  apply the same check to projectile launches and abilities. See `docs/combat.md`.
 
 ### Changed
 
@@ -52,6 +59,11 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 - **Breaking:** `DamageSystem.Apply(target, amount[, source])` is replaced by `Apply(in DamageRequest)`.
 - **Breaking:** `AbilityLibraryBridge.effect_requested` gains a last `damage_type: int` argument
   (`AbilityDefinition.DamageType`); add it to connected handlers.
+- **Breaking:** `AttackBridge.configure` takes a fifth argument, the target-layer mask
+  (`TargetLayers.ALL` keeps the old behaviour), and `AttackBridge.check` a last one, the target's layer id
+  (`TargetLayers.of(target)`).
+- **Breaking:** `AbilityRuntimeBridge.set_target_states` takes six floats per target; the sixth is the
+  target-layer id (`TargetLayers.of(node)`, `TargetLayers.GROUND` for the old behaviour).
 
 ## [0.1.0] - 2026-12-23
 

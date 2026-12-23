@@ -24,6 +24,8 @@ public enum AbilityFailure : byte
 	/// <summary>The target's team does not satisfy the definition's <see cref="AbilityTargetRule"/>.</summary>
 	InvalidTarget,
 	OutOfRange,
+	/// <summary>The target's <see cref="TargetLayer"/> is not in the definition's target layers (#338). Checked before range.</summary>
+	TargetLayer,
 }
 
 /// <summary>What an effect receives when an ability fires.</summary>
@@ -60,7 +62,7 @@ public sealed class AbilityLibrary
 }
 
 /// <summary>
-/// Default <see cref="IAbility"/>. Check order: cooldown, target exists, alive, team rule, range.
+/// Default <see cref="IAbility"/>. Check order: cooldown, target exists, alive, team rule, target layer, range.
 /// A refused use never starts the cooldown; a successful one starts it and runs the effect once.
 /// </summary>
 public sealed class Ability : IAbility
@@ -123,6 +125,10 @@ public sealed class Ability : IAbility
 		{
 			return AbilityFailure.InvalidTarget;
 		}
+		if (!state.Layer.IsIn(TargetLayer.MaskFromGodot(Definition.TargetLayers)))
+		{
+			return AbilityFailure.TargetLayer;
+		}
 		var dx = state.Ground.X - caster.Ground.X;
 		var dy = state.Ground.Y - caster.Ground.Y;
 		return dx * dx + dy * dy > Definition.Range * Definition.Range ? AbilityFailure.OutOfRange : AbilityFailure.None;
@@ -135,6 +141,7 @@ public sealed class Ability : IAbility
 		AbilityFailure.TargetDead => "target_dead",
 		AbilityFailure.InvalidTarget => "invalid_target",
 		AbilityFailure.OutOfRange => "out_of_range",
+		AbilityFailure.TargetLayer => "target_layer",
 		_ => "",
 	};
 }

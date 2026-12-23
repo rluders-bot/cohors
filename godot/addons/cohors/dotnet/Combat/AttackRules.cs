@@ -23,6 +23,8 @@ public enum AttackFailure : byte
 	LineOfFireBlocked,
 	/// <summary>A direct-fire attack that could not be checked: no geometry snapshot, bad coordinates, out of bounds, or unknown geometry. Fails closed.</summary>
 	LineOfFireUnavailable,
+	/// <summary>The target's <see cref="TargetLayer"/> is not in the profile's <see cref="AttackProfile.TargetLayers"/> (#338). Checked before range.</summary>
+	TargetLayer,
 }
 
 /// <summary>
@@ -32,6 +34,8 @@ public enum AttackFailure : byte
 /// set it for units that cannot hit targets on a cliff or in the air. <see cref="RequiresLineOfFire"/> opts a
 /// weapon into the direct-fire obstruction check (M8-08); melee and other weapons leave it off.
 /// <see cref="DamageType"/> (#337) is handed to the damage resolver with every hit; the default is untyped.
+/// <see cref="TargetLayers"/> (#338) is the set of target layers the weapon may engage (for example
+/// <c>Ground | Water</c> for a rifle, <c>Air</c> for an anti-air gun); the default accepts all layers.
 /// </summary>
 public readonly record struct AttackProfile(
 	float Range,
@@ -39,18 +43,20 @@ public readonly record struct AttackProfile(
 	float CooldownSeconds,
 	float MaxHeightDifference = float.PositiveInfinity,
 	bool RequiresLineOfFire = false,
-	DamageTypeId DamageType = default);
+	DamageTypeId DamageType = default,
+	TargetLayerMask TargetLayers = TargetLayerMask.All);
 
 /// <summary>An attacker's position on the ground plane (2D: x,y; 3D: x,z), its height (3D y; 0 in 2D) and team.</summary>
 public readonly record struct AttackerState(Vec2 Ground, float Height, int Team);
 
 /// <summary>
 /// What a target looks like to the attack rules, read fresh on every check. A point target
-/// (<see cref="IsEntity"/> false) has no team and cannot die; it is range-checked only.
+/// (<see cref="IsEntity"/> false) has no team, cannot die and has no layer; it is range-checked only.
+/// <see cref="Layer"/> (#338) is the entity's target layer; the default is <see cref="TargetLayer.Ground"/>.
 /// </summary>
-public readonly record struct TargetState(Vec2 Ground, float Height, int Team, bool Alive, bool IsEntity = true);
+public readonly record struct TargetState(Vec2 Ground, float Height, int Team, bool Alive, bool IsEntity = true, TargetLayer Layer = default);
 
-/// <summary>Where the attack rules read target position, team and liveness (the simulation, or a Node-side adapter).</summary>
+/// <summary>Where the attack rules read target position, team, liveness and layer (the simulation, or a Node-side adapter).</summary>
 public interface ITargetSource
 {
 	bool TryGetTarget(EntityId id, out TargetState state);
@@ -115,7 +121,9 @@ public sealed class AttackTarget
 /// lengths, <c>dx² + dy² &lt;= Range²</c>, so a target exactly at <see cref="AttackProfile.Range"/> is in
 /// range. Entity radii are not added. Height rule: the ground distance alone decides range; only when
 /// <see cref="AttackProfile.MaxHeightDifference"/> is finite is <c>|Δheight|</c> also required to be
-/// within it. Check order: dead, friendly, range, height, cooldown, so a cooldown never hides a bad target.
+/// within it. Layer rule (#338): an entity target's <see cref="TargetState.Layer"/> must be in
+/// <see cref="AttackProfile.TargetLayers"/>; a point target has no layer. Check order: dead, friendly,
+/// layer, range, height, cooldown, so neither range nor a cooldown hides a target the weapon can never hit.
 /// </remarks>
 public static class AttackRules
 {
@@ -130,6 +138,10 @@ public static class AttackRules
 			if (target.Team == attacker.Team)
 			{
 				return AttackFailure.TargetFriendly;
+			}
+			if (!target.Layer.IsIn(profile.TargetLayers))
+			{
+				return AttackFailure.TargetLayer;
 			}
 		}
 		float dx = target.Ground.X - attacker.Ground.X;
@@ -157,6 +169,7 @@ public static class AttackRules
 		AttackFailure.OnCooldown => "on_cooldown",
 		AttackFailure.LineOfFireBlocked => "line_of_fire_blocked",
 		AttackFailure.LineOfFireUnavailable => "line_of_fire_unavailable",
+		AttackFailure.TargetLayer => "target_layer",
 		_ => "",
 	};
 }

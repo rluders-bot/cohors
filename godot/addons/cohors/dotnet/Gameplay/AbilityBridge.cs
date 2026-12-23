@@ -39,7 +39,8 @@ public partial class AbilityBridge : RefCounted
 			var height = d.TryGetValue("height", out var h) ? h.AsSingle() : 0f;
 			var team = d.TryGetValue("team", out var t) ? t.AsInt32() : -1;
 			var alive = !d.TryGetValue("alive", out var a) || a.AsBool();
-			_state = new TargetState(new Vec2(ground.X, ground.Y), height, team, alive);
+			var layer = d.TryGetValue("layer", out var l) ? TargetLayer.FromGodot(l.AsInt64()) : TargetLayer.Ground;
+			_state = new TargetState(new Vec2(ground.X, ground.Y), height, team, alive, Layer: layer);
 		}
 
 		public bool TryGetTarget(EntityId id, out TargetState state)
@@ -67,8 +68,10 @@ public partial class AbilityBridge : RefCounted
 
 	/// <summary>
 	/// Tries to use the ability. <paramref name="targetState"/> describes the target as a Dictionary
-	/// <c>{ground: Vector2, team: int, alive: bool, height: float (optional)}</c>; an empty one means it does not exist. Returns "" on success, otherwise the E-03 reason: <c>on_cooldown</c>,
-	/// <c>target_missing</c>, <c>target_dead</c>, <c>invalid_target</c>, <c>out_of_range</c> or <c>not_configured</c>.
+	/// <c>{ground: Vector2, team: int, alive: bool, height: float (optional), layer: int (optional, a
+	/// <see cref="TargetLayer"/> id; ground by default)}</c>; an empty one means it does not exist. Returns "" on
+	/// success, otherwise the E-03 reason: <c>on_cooldown</c>, <c>target_missing</c>, <c>target_dead</c>,
+	/// <c>invalid_target</c>, <c>target_layer</c>, <c>out_of_range</c> or <c>not_configured</c>.
 	/// </summary>
 	public string try_use(long caster, Vector2 casterGround, int casterTeam, long target, Godot.Collections.Dictionary targetState)
 	{

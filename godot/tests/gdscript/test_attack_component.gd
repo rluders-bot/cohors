@@ -104,3 +104,58 @@ func test_shared_attack_target_sees_target_move_and_die() -> void:
 	victim = null
 	assert_bool(projectile_a.has_target()).is_false()
 	assert_str(melee.check_attack_target(shared)).is_equal("no_target")
+
+
+func _air_profile() -> NavigationProfile:
+	var profile := NavigationProfile.new()
+	profile.domain = &"air"
+	return profile
+
+
+func test_target_layer_defaults_from_the_navigation_domain() -> void:
+	assert_int(TargetLayers.of(victim)).is_equal(TargetLayers.GROUND)
+	victim.navigation_profile = _air_profile()
+	assert_int(TargetLayers.of(victim)).is_equal(TargetLayers.AIR)
+	assert_int(TargetLayers.from_domain(&"water")).is_equal(TargetLayers.WATER)
+	assert_int(TargetLayers.from_domain(&"ground")).is_equal(TargetLayers.GROUND)
+	assert_int(TargetLayers.from_domain(&"tunnels")).is_equal(TargetLayers.GROUND)
+	var building: BuildingEntity = auto_free(BuildingEntity.new())
+	assert_int(TargetLayers.of(building)).is_equal(TargetLayers.STRUCTURE)
+	assert_int(TargetLayers.of(null)).is_equal(TargetLayers.GROUND)
+
+
+func test_default_mask_engages_every_layer() -> void:
+	assert_int(melee.target_layers).is_equal(TargetLayers.ALL)
+	victim.navigation_profile = _air_profile()
+	assert_str(melee.check_target(victim)).is_equal("")
+
+
+func test_ground_weapon_cannot_engage_air_target() -> void:
+	melee.target_layers = TargetLayers.MASK_GROUND | TargetLayers.MASK_WATER
+	victim.navigation_profile = _air_profile()
+	victim.position = Vector3(30, 0, 0)  # also out of range: the layer is reported first
+	assert_int(melee.attack(victim)).is_equal(0)
+	assert_array(failures).is_equal(["target_layer"])
+	assert_int(victim_health.current_health).is_equal(10)
+	assert_int(events.size()).is_equal(1)
+	assert_str(events[0].payload["reason"]).is_equal("target_layer")
+	assert_float(melee.get_cooldown_remaining()).is_equal(0.0)
+	melee.target_layers = TargetLayers.MASK_AIR
+	victim.position = Vector3(3, 0, 4)
+	assert_int(melee.attack(victim)).is_equal(4)
+
+
+func test_projectile_launch_uses_the_target_layer_check() -> void:
+	var ranged := ProjectileAttackComponent.new()
+	ranged.attack_range = 50.0
+	ranged.target_layers = TargetLayers.MASK_GROUND
+	ranged.projectile = ProjectileData.new()
+	var reasons: Array[String] = []
+	ranged.attack_failed.connect(func(reason: String) -> void: reasons.append(reason))
+	_add(attacker, ranged)
+	victim.navigation_profile = _air_profile()
+	var target := AttackTarget.new()
+	target.target = victim
+	var simulation := ProjectileSimulationBridge.new()
+	assert_bool(ranged.launch(simulation, victim.entity_id, target)).is_false()
+	assert_array(reasons).is_equal(["target_layer"])

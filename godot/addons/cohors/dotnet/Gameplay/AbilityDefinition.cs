@@ -24,6 +24,11 @@ public partial class AbilityDefinition : Resource
 	/// <c>DamageTypes</c> (<c>get_damage_type_id(name)</c>).
 	/// </summary>
 	[Export(PropertyHint.Range, "0,65535")] public int DamageType { get; set; }
+	/// <summary>
+	/// The <see cref="TargetLayerMask"/> of the entity targets the ability may select (#338), as an int: the
+	/// low 32 bits count (<see cref="TargetLayer.MaskFromGodot"/>). The default accepts every layer.
+	/// </summary>
+	[Export(PropertyHint.Flags, "Ground:1,Water:2,Air:4,Structure:8")] public long TargetLayers { get; set; } = (long)TargetLayerMask.All;
 
 	/// <summary><see cref="DamageType"/> as a <see cref="DamageTypeId"/>; out-of-range values are untyped.</summary>
 	public DamageTypeId GetDamageType() =>

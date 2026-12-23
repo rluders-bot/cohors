@@ -82,8 +82,11 @@ attacker may hit a target and then apply damage through the damage model above. 
 
 ## Rules
 
-- Check order: target dead, target friendly (same team, including the attacker itself), out of range,
-  height, cooldown. A cooldown never hides an invalid target.
+- Check order: target dead, target friendly (same team, including the attacker itself), target layer,
+  out of range, height, cooldown. A cooldown never hides an invalid target.
+- **Target layers (#338):** an entity target's `TargetState.Layer` must be in the weapon's
+  `AttackProfile.TargetLayers`, otherwise the attack fails with `target_layer` (before range, so a weapon
+  never chases a target it can never hit). See [Target layers](#target-layers-338).
 - **Range** is a ground-plane distance in world units (2D: x,y; 3D: x,z), compared as
   `dx² + dy² <= Range²`: a target exactly at `Range` is in range. Entity radii are not added.
 - **3D height rule:** height does not change range. `AttackProfile.MaxHeightDifference` is infinite by
@@ -91,7 +94,7 @@ attacker may hit a target and then apply damage through the damage model above. 
 - **Cooldown:** `AttackModel.Start()` after a landed attack, `Tick(delta)` with caller-supplied seconds.
   Refused attacks never start it.
 - Failure reasons (the E-03 `ORDER_FAILED` `payload.reason`): `no_target`, `target_missing`,
-  `target_dead`, `target_friendly`, `out_of_range`, `height_out_of_range`, `on_cooldown`,
+  `target_dead`, `target_friendly`, `target_layer`, `out_of_range`, `height_out_of_range`, `on_cooldown`,
   `line_of_fire_blocked`, `line_of_fire_unavailable` (direct-fire weapons only, see below).
   `on_cooldown` is reported to the attacker but not published as an order failure.
 - `AttackTarget` is a shared handle: it holds an `EntityId` (or a fixed point), never a copied position
@@ -99,6 +102,44 @@ attacker may hit a target and then apply damage through the damage model above. 
   `ITargetSource` on each check, so they all see the target move or die; `Retarget` switches all holders.
   A point target is range-checked only and cannot be damaged (projectile resolution is M6-03).
 - Target acquisition is not part of this module.
+
+## Target layers (#338)
+
+`TargetLayer` and `TargetLayerMask` (`addons/cohors/dotnet/Combat/TargetLayer.cs`; GDScript constants in
+`features/combat/target_layers.gd`, class `TargetLayers`) say what kind of target an entity is and which
+kinds a weapon may engage.
+
+- **Ids are stable** (saved data and masks use them; never renumber): `ground` 0, `water` 1, `air` 2,
+  `structure` 3. Ids 4-7 are reserved for the framework; ids 8 (`FirstGameLayer`) to 31 are game layers.
+  An id of 32 or more has no bit and is never accepted.
+- **A mask** has bit `1 << id` for every accepted layer. `AttackProfile.TargetLayers` defaults to `All`,
+  so content without a mask is unaffected. From GDScript the mask is an `int` (`AttackComponent.target_layers`,
+  an `@export_flags` with the four framework layers; `-1` or `TargetLayers.ALL` is every layer).
+- **Where the layer comes from:** `TargetState.Layer` (an `ITargetSource` fills it; the default is ground).
+  Node entities report theirs through `TargetLayers.of(node)`, which calls the entity's `get_target_layer()`
+  and falls back to ground:
+
+  | Entity | Layer |
+  |---|---|
+  | `UnitEntity` / `UnitEntity2D`, `NavigationProfile.domain == &"ground"` or no profile | `ground` |
+  | `NavigationProfile.domain == &"water"` | `water` |
+  | `NavigationProfile.domain == &"air"` | `air` |
+  | any other domain (a game domain) | `ground`, unless the game overrides `get_target_layer()` |
+  | `BuildingEntity` | `structure` |
+  | any other node (no `get_target_layer()`) | `ground` |
+
+- **Point targets** have no layer and are never refused by the mask.
+- **Every path uses the same check:** `AttackSystem.TryAttack` and `AttackBridge.check` through
+  `AttackRules.Check`; `ProjectileAttackComponent.launch` validates its `AttackTarget` through `check_attack_target`
+  before spawning, so a projectile never flies at a target its weapon cannot engage. Abilities have their own
+  mask (`AbilityDefinition.TargetLayers`, `AbilitySpec.TargetLayers`, the `target_layers` key of an
+  `AbilityRuntimeBridge` definition, all defaulting to every layer): `Ability.TryUse` fails with
+  `AbilityFailure.TargetLayer` and `AbilityRuntime` with `AbilityOutcome.TargetLayer` (`target_layer`), after the
+  team rule and before range. `AbilityBridge` reads the target's `layer` key, `AbilityRuntimeBridge.set_target_states`
+  takes the layer id as the sixth float per target.
+
+Tests: `tests/csharp/TargetLayerTest.cs`, `tests/gdscript/test_attack_component.gd`,
+`tests/gdscript/test_ability_runtime_bridge.gd`.
 
 ## Direct-fire line of fire (M8-08)
 
@@ -210,7 +251,8 @@ tests are in `tests/csharp/SquadRegistryTest.cs`.
 
 - `AbilityDefinition` (Resource) holds id, cooldown, range, target rule (`Hostile`, `Friendly`, `Any`),
   an `EffectId`, an `Amount`, and a `DamageType` (a `DamageTypeId` value, 0 = untyped; #337).
-- `Ability.TryUse` checks cooldown, target existence, liveness, team rule, then range (inclusive).
+- `Ability.TryUse` checks cooldown, target existence, liveness, team rule, target layer
+  (`AbilityDefinition.TargetLayers`, #338), then range (inclusive).
   A refusal returns an `AbilityFailure` (reason string for E-03 `OrderFailed`) and never starts the
   cooldown; a success starts it and runs the effect once.
 - **Extension point:** implement `IAbilityEffect.Apply(in AbilityContext)` using public contracts
@@ -231,7 +273,7 @@ stays as the caller-driven baseline and `AbilitySpec.FromDefinition` converts an
 - **Units:** cooldowns, cast delays and charges are integer ticks. Seconds convert once, rounded up
   (`AbilitySpec.SecondsToTicks`). A use at tick T with cooldown N is allowed again at tick T+N.
 - **Validation order** (first failure wins, nothing consumed): slot, passive, owner, availability hook, busy,
-  cooldown, charges, target kind, target exists/alive/team rule, range (inclusive; `Range <= 0` is unlimited), cost.
+  cooldown, charges, target kind, target exists/alive/team rule/target layer, range (inclusive; `Range <= 0` is unlimited), cost.
   Target kinds: `None`, `Self`, `Entity`, `GroundPoint` (areas: a point plus a payload radius).
 - **Atomicity:** the cost is reserved (`IAbilityCostPolicy`), the handler runs, then the cost is committed and
   cooldown/charge used. A handler rejection or exception releases the cost and starts no cooldown. If the effect ran but the
@@ -246,7 +288,7 @@ stays as the caller-driven baseline and `AbilitySpec.FromDefinition` converts an
   and modifiers when M10-01 lands); there is no separate stat pipeline.
 - **Availability:** `AbilityRuntime.Availability` lets game policy (for example M8-05 research) gate abilities.
 - **GDScript:** `AbilityRuntimeBridge` takes definitions as Dictionaries and handlers as Callables, a packed
-  target table per tick (`set_target_states`) and returns results as one array (`drain_results`). The handler runs
+  target table per tick (`set_target_states`: x, y, height, team, alive, target-layer id per target) and returns results as one array (`drain_results`). The handler runs
   only on accepted activations. Tests: `tests/gdscript/test_ability_runtime_bridge.gd`.
 - **Examples** (in `tests/csharp/AbilityRuntimeTest.cs`): an entity ability (bolt via `AbilityEffectHandler`) and a
   player-level ability (ground-point scan owned by a player id, spending through the cost seam, no position needed).

@@ -17,7 +17,7 @@ func _make() -> AbilityRuntimeBridge:
 	var bridge := AbilityRuntimeBridge.new()
 	bridge.set_target_states(
 		PackedInt64Array([OWNER, ENEMY]),
-		PackedFloat32Array([0, 0, 0, 0, 1, 3, 4, 0, 1, 1]))
+		PackedFloat32Array([0, 0, 0, 0, 1, TargetLayers.GROUND, 3, 4, 0, 1, 1, TargetLayers.AIR]))
 	bridge.register_ability(
 		{"id": "bolt", "target_kind": 2, "target_rule": 0, "range": 5.0, "cooldown_ticks": 3, "payload": "cfg"},
 		_handler)
@@ -52,3 +52,23 @@ func test_cooldown_counts_ticks_and_invalid_target_does_not_start_it() -> void:
 	assert_str(results[0]["outcome"]).is_equal("Succeeded")
 	assert_str(results[1]["outcome"]).is_equal("OnCooldown")
 	assert_int(runs.size()).is_equal(1)
+
+
+func test_target_layers_filter_entity_targets() -> void:
+	var bridge := _make()  # ENEMY is on the air layer
+	bridge.register_ability({"id": "net", "target_kind": 2, "range": 5.0, "target_layers": TargetLayers.MASK_GROUND}, _handler)
+	bridge.register_ability({"id": "flak", "target_kind": 2, "range": 5.0, "target_layers": TargetLayers.MASK_AIR}, _handler)
+	bridge.submit(OWNER, bridge.grant(OWNER, "net"), 2, ENEMY, 0.0, 0.0)
+	bridge.submit(OWNER, bridge.grant(OWNER, "flak"), 2, ENEMY, 0.0, 0.0)
+	bridge.tick(1)
+	var results: Array = bridge.drain_results()
+	assert_str(results[0]["outcome"]).is_equal("TargetLayer")
+	assert_str(results[0]["reason"]).is_equal("target_layer")
+	assert_str(results[1]["outcome"]).is_equal("Succeeded")
+	assert_int(runs.size()).is_equal(1)
+
+
+func test_target_states_need_six_floats_per_id() -> void:
+	var bridge := AbilityRuntimeBridge.new()
+	assert_bool(bridge.set_target_states(PackedInt64Array([OWNER]), PackedFloat32Array([0, 0, 0, 0, 1]))).is_false()
+	assert_bool(bridge.set_target_states(PackedInt64Array([OWNER]), PackedFloat32Array([0, 0, 0, 0, 1, 0]))).is_true()

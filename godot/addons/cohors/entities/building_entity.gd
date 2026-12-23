@@ -8,6 +8,12 @@ func _ready() -> void:
 	super()
 	add_to_group("buildings")
 
+
+## The target layer (#338) of a building: TargetLayers.STRUCTURE. Override it for a game layer.
+func get_target_layer() -> int:
+	return TargetLayers.STRUCTURE
+
+
 ## Queues `scene` on this building's ProductionComponent. Returns false when the building has none,
 ## or the queue is full. `duration` < 0 uses the component's default_production_time.
 func start_production(scene: PackedScene, duration: float = -1.0) -> bool:
