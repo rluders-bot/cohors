@@ -63,7 +63,7 @@ Extends `Node`. Contracts and events: C-03, C-07, C-09, C-10. Source: `addons/co
 
 - **Methods:** `find_for(node) -> MovementSystem`, `register(mover) -> void`, `unregister(mover) -> void`, `get_mover_count() -> int`, `bind_attributes(attributes, max_speed_key, max_acceleration_key = "") -> String`, `get_attributes() -> AttributeBridge`, `get_step_timings() -> Dictionary`, `step(delta) -> void`
 
-`bind_attributes` (#342) makes the units' speed limits the profile values through their modifiers in the `AttributeBridge` (slows, roots, buffs); it returns `""`, `"NotConfigured"` or `"UnknownAttribute"`, and null unbinds.
+`bind_attributes` (#342) makes the units' speed limits the profile values through their modifiers in the `AttributeBridge` (slows, roots, buffs); it returns `""`, `"NotConfigured"` or `"UnknownAttribute"`, and null unbinds. The resolved limits are kept between ticks and read again only when the set's revision changes, a unit registers or unregisters, a group's units change, the profile is edited, or `bind_attributes` is called again (call it again after reconfiguring the bridge) (#357).
 
 ### `NavigationBackendContract`
 
