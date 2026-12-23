@@ -29,6 +29,13 @@ collision, so they change no path.
 The camera stops at the ground's edges (camera limits = ground bounds), so edge scrolling is easy to
 test on a small map.
 
+Fog of war (3D): the fog texture's texel (0, 0) sits at the world origin, so the 3D sandbox's ground
+starts there. It is 148 × 148 m: the 100 × 100 m navigable play area (x and z 24..124) inside a 24 m
+band where the dressing and the fence stand. `VisionManager.map_mesh_node` is that ground, so the fog
+is 148 × 148 cells of 1 m and covers the scenery too. The soldiers see 10 m (`sight_range` on
+`infantry_soldier.tscn`, not `soldier.tscn`); ground they leave stays dimmed (`explored_alpha`).
+Checks: `tests/gdscript/test_sandbox_3d_fog.gd`.
+
 Run it from the editor (open `sandbox_2d.tscn`, press F6), or headless:
 
 ```sh

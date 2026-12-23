@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## crystals on the harvesting resource nodes, and stay within the prop budget.
 
 const DRESSED := {
-	"res://demo/sandbox/sandbox_3d.tscn": [Rect2(0, 0, 100, 100)],
+	"res://demo/sandbox/sandbox_3d.tscn": [Rect2(24, 24, 100, 100)],
 	"res://demo/combat/combat_3d.tscn": [Rect2(-13, -7.5, 24, 15)], # the barriers stand behind it, at x = 13
 	"res://demo/harvesting/harvesting_3d.tscn": [Rect2(-10.5, -9.5, 21, 17)],
 	"res://demo/construction/construction_3d.tscn": [Rect2(0, 0, 12, 8)],
