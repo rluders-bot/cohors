@@ -183,7 +183,7 @@ vision_manager = NodePath("../RTSController/VisionManager")
 debug_texture_view_size = 0.0
 
 [node name="CameraHolder" parent="." instance=ExtResource("6_3gdxu")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24, 0, 81)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31.81, 0, 90.07)
 map_bounds = Rect2(0, 0, 148, 148)
 
 [node name="SelectionBox" parent="." instance=ExtResource("6_x1kyj")]

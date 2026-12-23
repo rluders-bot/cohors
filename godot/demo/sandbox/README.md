@@ -34,6 +34,7 @@ starts there. It is 148 × 148 m: the 100 × 100 m navigable play area (x and z 
 band where the dressing and the fence stand. `VisionManager.map_mesh_node` is that ground, so the fog
 is 148 × 148 cells of 1 m and covers the scenery too. The soldiers see 10 m (`sight_range` on
 `infantry_soldier.tscn`, not `soldier.tscn`); ground they leave stays dimmed (`explored_alpha`).
+The camera opens with its view centre on the soldiers, inside their revealed ground.
 Checks: `tests/gdscript/test_sandbox_3d_fog.gd`.
 
 Run it from the editor (open `sandbox_2d.tscn`, press F6), or headless:

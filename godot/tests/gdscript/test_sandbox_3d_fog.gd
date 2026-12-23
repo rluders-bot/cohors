@@ -105,3 +105,25 @@ func test_explored_ground_stays_dimmed_after_the_soldiers_leave() -> void:
 		await get_tree().physics_frame
 	for soldier: UnitEntity in watched:
 		assert_int(_texel_value(vision, watched[soldier])).is_equal(vision.explored_alpha)
+
+
+func test_the_camera_opens_on_the_soldiers_in_revealed_ground() -> void:
+	var scene: Node = auto_free(load(SANDBOX_3D).instantiate())
+	add_child(scene)
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	var vision := _vision(scene)
+	var rig: CameraController = scene.get_node("CameraHolder")
+	var camera := rig.camera
+	# The view centre's ground hit: the camera's forward ray meets the ground plane (y = 0).
+	var forward := -camera.global_basis.z
+	var hit := camera.global_position + forward * (-camera.global_position.y / forward.y)
+	var centroid := Vector2.ZERO
+	var soldiers := _soldiers(scene)
+	for soldier in soldiers:
+		centroid += Vector2(soldier.global_position.x, soldier.global_position.z)
+	centroid /= soldiers.size()
+	var ground_hit := Vector2(hit.x, hit.z)
+	assert_float(ground_hit.distance_to(centroid)).override_failure_message(
+		"the view centre hits %s, the soldiers stand around %s" % [ground_hit, centroid]).is_less_equal(3.0)
+	assert_int(_texel_value(vision, ground_hit)).is_equal(255)
