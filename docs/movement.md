@@ -274,21 +274,15 @@ attributes.add_modifier_batch(PackedInt64Array([unit.entity_id]), 0, 1, 0.5, sou
 - Units the set does not know, and every unit without a binding, move exactly as before
   (`test_units_without_attributes_move_exactly_as_without_a_binding`).
 
-Cost, `crowd_2d` (1,000 units, managed steering), headless on the shared 6-vCPU build VM with
-`--warmup 120 --frames 300 --warmup-ms 5000 --measure-ms 10000`, p50 ms per tick, two runs each, base tree
-and this change built side by side. "Bound" is a local, uncommitted variant of the scenario that binds an
-attribute set and gives every unit a x1.0 `movement_speed` modifier, so every unit takes the full read path
-and the route is unchanged:
-
-| Variant | gather | integrate | tick |
-|---|---|---|---|
-| base | 2.45 / 2.37 | 0.26 / 0.26 | 11.5 / 11.0 |
-| this change, no binding | 2.43 / 2.67 | 0.26 / 0.27 | 11.2 / 12.4 |
-| this change, bound | 3.73 / 4.03 | 0.28 / 0.31 | 13.5 / 14.9 |
-
-Without a binding the cost is within the VM's run-to-run noise. Bound, the read costs about 1.3–1.7 ms per tick
-at 1,000 units, inside `gather`: the per-unit `entity_id` read in GDScript, one `resolve_limits` call and the
-scaling loop. `MovementAttributes.Resolve` itself allocates nothing (`ResolveDoesNotAllocate`).
+Cost: the crowd benchmark has a committed `bound` variant (`--variant bound`, #357): every unit is bound,
+with a ×1.0 `movement_speed` modifier, at 1,000 and 2,000 units. Packing every unit's `entity_id` in GDScript
+and making one `resolve_limits` call per group cost 1.7–3.2 ms of `gather` per tick at 1,000 units. So the
+system keeps each group's resolved limits and per-unit scale and reads them again only when the attribute set's
+`get_revision()` changes, a unit registers or unregisters, the group's units change, the profile is edited, or
+`bind_attributes()` is called (after reconfiguring the bridge, call it again). A bound crowd whose modifiers do
+not change now costs within the VM's noise of an unbound one; the numbers and the budget verdict are in
+[performance/crowd](performance/crowd/README.md#bound-variant-and-2000-units-357).
+`MovementAttributes.Resolve` itself allocates nothing (`ResolveDoesNotAllocate`).
 
 The movement demo (`demo/movement/`) binds a `movement_speed` attribute: S slows every unit, R roots the first.
 `test_movement_attributes.gd` and `MovementAttributesTest.cs` cover slows, roots, buffs, removal,
