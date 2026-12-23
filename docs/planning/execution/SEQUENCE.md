@@ -545,7 +545,7 @@ Benchmark workloads live in `benchmarks/`, not `demo/`.
 | `demo/sandbox/` | spatial adapter, camera, input seam; click/box selection, control groups, ID-based orders | M0-09, M0-11, M0-10; selection M1-10 |
 | `demo/navigation/` | grid, costs, chunks, flow arrows and A* paths in a debug overlay | M2-11 |
 | `demo/formation/` | line, grid, wedge and circle `FormationLayout` slots | M3-06 |
-| `demo/movement/` | units follow grid paths through one `MovementSystem` with the C# steering stages | M3-02 |
+| `demo/movement/` | units follow grid paths through one `MovementSystem` with the C# steering stages; a slow and a root through the `movement_speed` attribute | M3-02, #342 |
 | `demo/crowd/` | 1,000 units through a choke point, C# vs C++ steering | M3-09 |
 | `demo/presentation/` | a node-based visual bound to an `EntityId`, driven by a fake snapshot | M4-04 |
 | `demo/multimesh/` | 1,000 units rendered from snapshots through one MultiMesh | M4-05 |

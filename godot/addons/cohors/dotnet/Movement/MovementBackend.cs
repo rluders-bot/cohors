@@ -1,6 +1,7 @@
 #pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
 using System;
 using Godot;
+using RTSFramework.Attributes;
 using RTSFramework.Core;
 using RTSFramework.Spatial;
 
@@ -29,6 +30,13 @@ namespace RTSFramework.Movement;
 /// The profile's <c>steering_backend</c> (M3-05) selects where the desired velocities are computed:
 /// the C# <see cref="SteeringPipeline"/> (managed) or the C++ kernels (<see cref="NativeSteering"/>,
 /// the same stages and order in one boundary call per batch). Integration always runs in C#.
+///
+/// Speed limits from attributes (#342): <see cref="bind_attributes"/> binds an <see cref="AttributeBridge"/>
+/// and the MovementSpeed (and optionally acceleration) attribute IDs. <see cref="resolve_limits"/> then reads,
+/// per agent, the profile's max speed and max acceleration through the entity's modifiers
+/// (<see cref="MovementAttributes"/>), and <see cref="integrate_limited_2d"/> integrates with those limits
+/// instead of the profile's. The desired-velocity stages are linear in max speed, so the caller scales each
+/// desired velocity by <c>limit / profile max_speed</c> to get what a profile with the agent's speed gives.
 /// </summary>
 [GlobalClass]
 public partial class MovementBackend : Node
@@ -39,6 +47,8 @@ public partial class MovementBackend : Node
 	private long[] _neighborIds = Array.Empty<long>();
 	private float[] _neighborXs = Array.Empty<float>();
 	private float[] _neighborYs = Array.Empty<float>();
+	private AttributeBridge? _attributes;
+	private MovementAttributes _movementAttributes = MovementAttributes.None;
 
 	/// <summary>The MovementProfile bound by <see cref="prepare"/>, or null.</summary>
 	public Resource? Profile { get; private set; }
@@ -68,6 +78,63 @@ public partial class MovementBackend : Node
 		NativeSpatialIndex => "native",
 		_ => "managed",
 	};
+
+	/// <summary>
+	/// Binds the attribute set whose modifiers change this backend's speed limits (#342):
+	/// <paramref name="max_speed_attribute"/> and <paramref name="max_acceleration_attribute"/> are attribute
+	/// IDs of <paramref name="attributes"/>, -1 to keep that limit on the profile. Null unbinds. Returns "" or
+	/// the error name ("NotConfigured" for an unconfigured bridge, "UnknownAttribute" for an ID its registry
+	/// does not hold); on error the previous binding is kept. The binding survives <see cref="prepare"/>.
+	/// </summary>
+	public string bind_attributes(AttributeBridge? attributes, int max_speed_attribute, int max_acceleration_attribute)
+	{
+		if (attributes == null)
+		{
+			_attributes = null;
+			_movementAttributes = MovementAttributes.None;
+			return "";
+		}
+		var set = attributes.Set;
+		if (set == null)
+		{
+			return "NotConfigured";
+		}
+		var speed = new AttributeId(max_speed_attribute);
+		var acceleration = new AttributeId(max_acceleration_attribute);
+		if ((!speed.IsNone && !set.Registry.Contains(speed)) || (!acceleration.IsNone && !set.Registry.Contains(acceleration)))
+		{
+			return AttributeError.UnknownAttribute.ToString();
+		}
+		_attributes = attributes;
+		_movementAttributes = new MovementAttributes(speed, acceleration);
+		return "";
+	}
+
+	/// <summary>True while an attribute set is bound (<see cref="bind_attributes"/>).</summary>
+	public bool has_attributes() => _attributes != null;
+
+	/// <summary>
+	/// The speed limits of a batch: two floats per agent, <c>[max_speed, max_acceleration]</c>, in the order of
+	/// <paramref name="entities"/> (EntityId values). Each is the profile value through the agent's modifiers
+	/// (<see cref="MovementAttributes.Resolve"/>); an entity the bound set does not know, or no binding, gives
+	/// the profile values. One read per agent, no allocation beyond the returned array. Unprepared: empty.
+	/// </summary>
+	public float[] resolve_limits(long[] entities)
+	{
+		if (!IsReady())
+		{
+			return Array.Empty<float>();
+		}
+		var output = new float[entities.Length * 2];
+		var set = _attributes?.Set;
+		for (var i = 0; i < entities.Length; i++)
+		{
+			var config = set == null ? Config : _movementAttributes.Resolve(set, EntityId.FromGodot(entities[i]), Config);
+			output[2 * i] = config.MaxSpeed;
+			output[2 * i + 1] = config.MaxAcceleration;
+		}
+		return output;
+	}
 
 	/// <summary>
 	/// Binds a MovementProfile and reads its values; call again after editing the profile. False (and
@@ -191,20 +258,34 @@ public partial class MovementBackend : Node
 	/// The integration step for a 2D batch: returns <c>[positions, velocities, facings]</c> (three
 	/// PackedVector2Array; facings are unit vectors, kept from the input while an agent is stopped).
 	/// </summary>
-	public Godot.Collections.Array integrate_2d(Vector2[] positions, Vector2[] velocities, Vector2[] desired, Vector2[] facings, float delta)
+	public Godot.Collections.Array integrate_2d(Vector2[] positions, Vector2[] velocities, Vector2[] desired, Vector2[] facings, float delta) =>
+		integrate_limited_2d(positions, velocities, desired, facings, Array.Empty<float>(), delta);
+
+	/// <summary>
+	/// <see cref="integrate_2d"/> with per-agent limits: <paramref name="limits"/> holds
+	/// <c>[max_speed, max_acceleration]</c> per agent (the layout of <see cref="resolve_limits"/>), or is empty
+	/// for the profile's. A max speed of 0 holds the agent where it is.
+	/// </summary>
+	public Godot.Collections.Array integrate_limited_2d(Vector2[] positions, Vector2[] velocities, Vector2[] desired, Vector2[] facings,
+		float[] limits, float delta)
 	{
 		var n = positions.Length;
-		if (!CheckIntegrate(n, velocities.Length, desired.Length, facings.Length))
+		if (!CheckIntegrate(n, velocities.Length, desired.Length, facings.Length, limits.Length))
 		{
 			return new Godot.Collections.Array();
 		}
 		var outPositions = new Vector2[n];
 		var outVelocities = new Vector2[n];
 		var outFacings = new Vector2[n];
+		var config = Config;
 		for (var i = 0; i < n; i++)
 		{
+			if (limits.Length > 0)
+			{
+				config = Config with { MaxSpeed = limits[2 * i], MaxAcceleration = limits[2 * i + 1] };
+			}
 			var r = MovementIntegrator.Step(new Vec2(positions[i].X, positions[i].Y), new Vec2(velocities[i].X, velocities[i].Y),
-				new Vec2(facings[i].X, facings[i].Y), new Vec2(desired[i].X, desired[i].Y), Config, delta);
+				new Vec2(facings[i].X, facings[i].Y), new Vec2(desired[i].X, desired[i].Y), config, delta);
 			outPositions[i] = new Vector2(r.Position.X, r.Position.Y);
 			outVelocities[i] = new Vector2(r.Velocity.X, r.Velocity.Y);
 			outFacings[i] = new Vector2(r.Facing.X, r.Facing.Y);
@@ -216,20 +297,30 @@ public partial class MovementBackend : Node
 	/// The integration step for a 3D batch on the (x, z) plane: returns <c>[positions, velocities,
 	/// facings]</c> (three PackedVector3Array); positions keep their y, velocities and facings have y 0.
 	/// </summary>
-	public Godot.Collections.Array integrate_3d(Vector3[] positions, Vector3[] velocities, Vector3[] desired, Vector3[] facings, float delta)
+	public Godot.Collections.Array integrate_3d(Vector3[] positions, Vector3[] velocities, Vector3[] desired, Vector3[] facings, float delta) =>
+		integrate_limited_3d(positions, velocities, desired, facings, Array.Empty<float>(), delta);
+
+	/// <summary><see cref="integrate_3d"/> with per-agent limits, as <see cref="integrate_limited_2d"/>.</summary>
+	public Godot.Collections.Array integrate_limited_3d(Vector3[] positions, Vector3[] velocities, Vector3[] desired, Vector3[] facings,
+		float[] limits, float delta)
 	{
 		var n = positions.Length;
-		if (!CheckIntegrate(n, velocities.Length, desired.Length, facings.Length))
+		if (!CheckIntegrate(n, velocities.Length, desired.Length, facings.Length, limits.Length))
 		{
 			return new Godot.Collections.Array();
 		}
 		var outPositions = new Vector3[n];
 		var outVelocities = new Vector3[n];
 		var outFacings = new Vector3[n];
+		var config = Config;
 		for (var i = 0; i < n; i++)
 		{
+			if (limits.Length > 0)
+			{
+				config = Config with { MaxSpeed = limits[2 * i], MaxAcceleration = limits[2 * i + 1] };
+			}
 			var r = MovementIntegrator.Step(new Vec2(positions[i].X, positions[i].Z), new Vec2(velocities[i].X, velocities[i].Z),
-				new Vec2(facings[i].X, facings[i].Z), new Vec2(desired[i].X, desired[i].Z), Config, delta);
+				new Vec2(facings[i].X, facings[i].Z), new Vec2(desired[i].X, desired[i].Z), config, delta);
 			outPositions[i] = new Vector3(r.Position.X, positions[i].Y, r.Position.Y);
 			outVelocities[i] = new Vector3(r.Velocity.X, 0f, r.Velocity.Y);
 			outFacings[i] = new Vector3(r.Facing.X, 0f, r.Facing.Y);
@@ -382,11 +473,15 @@ public partial class MovementBackend : Node
 		return true;
 	}
 
-	private bool CheckIntegrate(int n, int velocities, int desired, int facings)
+	private bool CheckIntegrate(int n, int velocities, int desired, int facings, int limits)
 	{
 		if (!IsReady())
 		{
 			return false;
+		}
+		if (limits != 0 && limits != 2 * n)
+		{
+			return Fail($"limits must be empty or hold two floats per agent ({2 * n}, is {limits})");
 		}
 		return (velocities == n && desired == n && facings == n)
 			|| Fail($"positions, velocities, desired and facings must have the same size ({n}, {velocities}, {desired}, {facings})");

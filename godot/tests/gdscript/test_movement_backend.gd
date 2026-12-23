@@ -186,6 +186,58 @@ func test_integrate_moves_toward_the_desired_velocity() -> void:
 	assert_vector(positions_3d[0]).is_equal_approx(Vector3(0.2, 3, 0), Vector3(1e-5, 1e-5, 1e-5))
 
 
+## #342: per-agent limits from attributes. Without a binding, resolve_limits gives the profile values;
+## integrate_limited_2d caps each agent at its own limits, and empty limits equal integrate_2d.
+func test_limits_come_from_the_profile_or_the_bound_attributes() -> void:
+	var entities := PackedInt64Array([1 | (1 << 32), 2 | (1 << 32)])
+	assert_array(Array(_backend.resolve_limits(entities))).is_equal([4.0, 20.0, 4.0, 20.0])
+	var attributes := AttributeBridge.new()
+	assert_str(_backend.bind_attributes(attributes, 0, -1)).is_equal("NotConfigured")
+	assert_str(attributes.configure([{"id": 0, "key": "movement_speed", "unit": "m/s", "default": 1.0, "min": 0.0, "max": 100.0}])).is_empty()
+	assert_str(_backend.bind_attributes(attributes, 3, -1)).is_equal("UnknownAttribute")
+	assert_bool(_backend.has_attributes()).is_false()
+	assert_str(_backend.bind_attributes(attributes, 0, -1)).is_empty()
+	assert_int(attributes.add_modifier_batch(PackedInt64Array([entities[1]]), 0, 1, 0.25, 1, 0, 0, -1).size()).is_equal(1)
+	# The binding survives prepare(); only the second entity has a modifier.
+	assert_bool(_backend.prepare(_profile())).is_true()
+	assert_array(Array(_backend.resolve_limits(entities))).is_equal([4.0, 20.0, 1.0, 20.0])
+	assert_str(_backend.bind_attributes(null, -1, -1)).is_empty()
+	assert_array(Array(_backend.resolve_limits(entities))).is_equal([4.0, 20.0, 4.0, 20.0])
+
+	var positions := PackedVector2Array([Vector2.ZERO, Vector2.ZERO])
+	var velocities := PackedVector2Array([Vector2(3, 0), Vector2(3, 0)])
+	var desired := PackedVector2Array([Vector2(4, 0), Vector2(4, 0)])
+	var facings := PackedVector2Array([Vector2.RIGHT, Vector2.RIGHT])
+	var limited: Array = _backend.integrate_limited_2d(positions, velocities, desired, facings,
+		PackedFloat32Array([4.0, 20.0, 0.0, 20.0]), 0.1)
+	assert_vector((limited[1] as PackedVector2Array)[0]).is_equal_approx(Vector2(4, 0), Vector2(1e-5, 1e-5))
+	assert_vector((limited[1] as PackedVector2Array)[1]).is_equal(Vector2.ZERO)
+	assert_vector((limited[0] as PackedVector2Array)[1]).is_equal(Vector2.ZERO)
+	assert_array(_backend.integrate_limited_2d(positions, velocities, desired, facings, PackedFloat32Array(), 0.1)).is_equal(
+		_backend.integrate_2d(positions, velocities, desired, facings, 0.1))
+	assert_int(_backend.integrate_limited_2d(positions, velocities, desired, facings, PackedFloat32Array([1.0]), 0.1).size()).is_equal(0)
+	var result_3d: Array = _backend.integrate_limited_3d(PackedVector3Array([Vector3(0, 2, 0)]), PackedVector3Array([Vector3(3, 0, 0)]),
+		PackedVector3Array([Vector3(4, 0, 0)]), PackedVector3Array([Vector3.FORWARD]), PackedFloat32Array([0.0, 20.0]), 0.1)
+	assert_vector((result_3d[0] as PackedVector3Array)[0]).is_equal(Vector3(0, 2, 0))
+
+
+## #342: the stages are linear in max_speed, so scaling a batch computed at the profile speed equals a
+## profile with the agent's speed. The MovementSystem relies on this to give each unit its own speed.
+func test_desired_velocities_scale_linearly_with_max_speed() -> void:
+	var half: Node = load(BACKEND).new()
+	add_child(half)
+	var profile := _profile()
+	profile.max_speed = 2.0
+	assert_bool(half.prepare(profile)).is_true()
+	var b := _batch()
+	var full: PackedVector2Array = _backend.compute_desired_velocities_2d(b.positions, b.velocities, b.targets, b.modes, b.offsets, b.indices, b.obstacles)
+	var halved: PackedVector2Array = half.compute_desired_velocities_2d(b.positions, b.velocities, b.targets, b.modes, b.offsets, b.indices, b.obstacles)
+	assert_int(halved.size()).is_equal(full.size())
+	for i in full.size():
+		assert_vector(halved[i]).is_equal_approx(full[i] * 0.5, Vector2(1e-5, 1e-5))
+	half.free()
+
+
 func test_malformed_batches_give_empty_results() -> void:
 	var b := _batch()
 	var short_modes := PackedByteArray([SEEK])

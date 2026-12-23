@@ -7,7 +7,7 @@ extends Node
 ##      at most that backend profile's query_budget per tick (the rest wait);
 ##   2. groups the movers by MovementProfile and movement domain and, per group, advances the path
 ##      cursors, builds the neighbour lists, and makes one compute_desired_velocities_2d and one
-##      integrate_2d call on a MovementBackend bound to that profile (C# stages, M3-01). Units of
+##      integrate_limited_2d call on a MovementBackend bound to that profile (C# stages, M3-01). Units of
 ##      different domains never separate from each other (an aircraft over a tank);
 ##   3. keeps every step on walkable ground with one clamp_moves call per group on the backend of the
 ##      group's domain (C-07): whatever moved a unit (path, separation, a stuck side-step, a passive
@@ -21,6 +21,12 @@ extends Node
 ## when steering runs natively, M3-05) refilled every tick, one position batch and one neighbour batch.
 ## Neighbour order is distance, then batch index (registration order), which keeps the stage sums
 ## deterministic.
+##
+## Speed limits from attributes (#342): bind_attributes() binds an AttributeBridge (M10-01) and the keys of
+## the MovementSpeed attribute (and optionally an acceleration one). Each tick, one resolve_limits batch per
+## group then reads every unit's profile max_speed and max_acceleration through its modifiers
+## (MovementAttributes in C#): slows, roots and buffs change how fast the unit moves without touching its
+## order. Units the set does not know, and every unit without a binding, move with their profile.
 ##
 ## get_step_timings() reports where the last step() spent its time, per phase (STEP_PHASES), for
 ## benchmarks and the crowd demo (M3-09).
@@ -59,6 +65,10 @@ var _movers: Array[UnitMover] = []
 ## MovementProfile -> MovementBackend node bound to it.
 var _backends: Dictionary = {}
 var _warned_profiles: Dictionary = {}
+## The bound attribute set and attribute IDs (bind_attributes()); -1 keeps that limit on the profile.
+var _attributes: AttributeBridge
+var _max_speed_attribute := -1
+var _max_acceleration_attribute := -1
 var _timings: Dictionary = {}
 
 
@@ -101,6 +111,39 @@ func unregister(mover: UnitMover) -> void:
 
 func get_mover_count() -> int:
 	return _movers.size()
+
+
+## Binds the attribute set whose modifiers change the units' speed limits: `max_speed_key` (the game's
+## MovementSpeed attribute) and `max_acceleration_key` are keys of `attributes`; an empty key keeps that
+## limit on the profile. The profile value is the base and the unit's modifiers apply over it, so a x0.5
+## multiply halves the speed and a x0 multiply roots the unit. Null unbinds. Returns "" or the error name
+## ("NotConfigured", "UnknownAttribute"); on error the previous binding is kept. Keys are resolved here,
+## once, not per tick.
+func bind_attributes(attributes: AttributeBridge, max_speed_key: String, max_acceleration_key := "") -> String:
+	var speed := -1
+	var acceleration := -1
+	if attributes != null:
+		if not attributes.is_configured():
+			return "NotConfigured"
+		if not max_speed_key.is_empty():
+			speed = attributes.get_attribute_id(max_speed_key)
+		if not max_acceleration_key.is_empty():
+			acceleration = attributes.get_attribute_id(max_acceleration_key)
+		if (not max_speed_key.is_empty() and speed < 0) or (not max_acceleration_key.is_empty() and acceleration < 0):
+			return "UnknownAttribute"
+	_attributes = attributes
+	_max_speed_attribute = speed
+	_max_acceleration_attribute = acceleration
+	for profile: MovementProfile in _backends:
+		var backend: Node = _backends[profile]
+		if is_instance_valid(backend):
+			backend.bind_attributes(_attributes, _max_speed_attribute, _max_acceleration_attribute)
+	return ""
+
+
+## The bound attribute set, or null.
+func get_attributes() -> AttributeBridge:
+	return _attributes
 
 
 ## Microseconds the last step() spent in each of STEP_PHASES, summed over the profile groups.
@@ -236,8 +279,21 @@ func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMove
 	targets.resize(count)
 	modes.resize(count)
 	facings.resize(count)
+	# Speed limits from attributes: one batch read per group, [max_speed, max_acceleration] per unit.
+	var limits := PackedFloat32Array()
+	if _attributes != null:
+		var entities := PackedInt64Array()
+		entities.resize(count)
+		for index in count:
+			entities[index] = movers[index].get_entity_id()
+		limits = backend.resolve_limits(entities)
+	var limited := limits.size() == 2 * count
+	if not limited:
+		limits = PackedFloat32Array()
+	var profile_speed := profile.max_speed
 	for index in count:
 		var mover := movers[index]
+		mover.max_speed = limits[2 * index] if limited else profile_speed
 		var position := mover.begin_tick()
 		var steering := mover.steering_target(position)
 		positions[index] = position
@@ -257,11 +313,15 @@ func _step_group(backend: Node, profile: MovementProfile, movers: Array[UnitMove
 	started = _lap("steering", started)
 	var offsets: PackedInt32Array = neighbors[0]
 	var has_rows := offsets.size() == count + 1
+	if limited:
+		# The stages ran at the profile speed and are linear in it: scale to each unit's own speed.
+		for index in count:
+			desired[index] *= limits[2 * index] / profile_speed
 	for index in count:
 		movers[index].neighbor_count = offsets[index + 1] - offsets[index] if has_rows else 0
 		desired[index] = movers[index].adjust_desired(desired[index], positions[index])
 	started = _lap("gather", started)
-	var result: Array = backend.integrate_2d(positions, velocities, desired, facings, delta)
+	var result: Array = backend.integrate_limited_2d(positions, velocities, desired, facings, limits, delta)
 	if result.size() != 3:
 		return
 	var new_positions: PackedVector2Array = result[0]
@@ -334,6 +394,8 @@ func _backend_for(profile: MovementProfile) -> Node:
 	if not backend.prepare(profile):
 		backend.queue_free()
 		return null
+	if _attributes != null:
+		backend.bind_attributes(_attributes, _max_speed_attribute, _max_acceleration_attribute)
 	_backends[profile] = backend
 	if not profile.changed.is_connected(_on_profile_changed):
 		profile.changed.connect(_on_profile_changed.bind(profile))

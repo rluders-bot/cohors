@@ -33,6 +33,13 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `Commit(tick)`, which checks only the teams that lost an entity and emits `TeamDefeated` and, once,
   `MatchEnded(winners)`; the last alliances falling on the same tick are a draw. `MatchRulesBridge` is the
   GDScript face; the combat demo shows victory or defeat. See `docs/match-rules.md`.
+- Movement reads attributes (#342): `MovementSystem.bind_attributes(attributes, max_speed_key,
+  max_acceleration_key)` makes each unit's `MovementProfile` `max_speed` (and optionally `max_acceleration`)
+  the base for its modifiers in an `AttributeBridge`, read once per tick per unit, so slows, roots (speed 0,
+  the order is kept) and speed buffs work without game wiring. `MovementAttributes` (C#) resolves the limits;
+  `MovementBackend.bind_attributes`, `resolve_limits` and `integrate_limited_2d` / `integrate_limited_3d`
+  carry them; `UnitMover.max_speed` is the effective speed. Units without attributes are unchanged. The
+  movement demo gets a slow (S) and a root (R). See `docs/movement.md` ("Speed modifiers").
 - Damage types and armor classes (#337): one damage resolver for every damage path. `DamageSystem.Apply(in
   DamageRequest)` (attacker, target, raw amount, `DamageTypeId`, `DamageSourceKind`) calls the optional
   `DamageSystem.Resolver` (`IDamageResolver`) once, before the damage model, for attacks, projectile hits,

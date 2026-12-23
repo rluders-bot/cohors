@@ -15,6 +15,12 @@ second order replaces the first instead of doubling the speed.
 
 **Controls:**
 - Left click moves every unit to the point. The overlay draws the path of the first unit.
+- S toggles a slow (x0.5 `movement_speed`) on every unit; R toggles a root (x0) on the first unit. A rooted
+  unit stands still and keeps its order; it goes on when the root is lifted. The label shows each unit's
+  effective max speed.
+
+The speed modifiers (#342) are `AttributeBridge` modifiers on a `movement_speed` attribute, bound with
+`MovementSystem.bind_attributes`; the movement code reads them each tick. The values are the demo's own.
 
 The scene is built in code by `movement_demo.gd`. See `docs/movement.md` ("Units and the movement
 system").

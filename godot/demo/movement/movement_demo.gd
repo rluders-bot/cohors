@@ -3,6 +3,10 @@ extends Node
 ## separation) through one MovementSystem; the 2D and 3D scenes differ only in `dimension`. The units
 ## are UnitEntity2D and UnitEntity; neither has a NavigationAgent. Left click: move every unit to the
 ## point. The overlay shows the walls and the path of the first unit.
+##
+## Speed modifiers (#342): the MovementSystem reads a movement_speed attribute through an AttributeBridge.
+## S toggles a slow (x0.5) on every unit, R a root (x0) on the first one; a rooted unit keeps its order and
+## goes on when the root is lifted. The label shows each unit's effective speed. The values are the demo's.
 
 const GRID_RESOURCE := "res://addons/cohors/dotnet/Navigation/NavigationGridResource.cs"
 const GRID_BACKEND := "res://addons/cohors/dotnet/Navigation/GridNavigationBackend.cs"
@@ -12,6 +16,12 @@ const HEIGHT := 30
 ## Height of the 3D unit visual, in grid units (metres).
 const UNIT_HEIGHT_3D := 1.0
 const STARTS: Array[Vector2] = [Vector2(4.5, 24.5), Vector2(5.5, 25.5), Vector2(3.5, 26.5), Vector2(5.5, 23.5)]
+const MOVEMENT_SPEED := 0
+const MULTIPLY := 1
+const OWNER_KEY := 0
+const SLOW_SOURCE := 1
+const ROOT_SOURCE := 2
+const SLOW_FACTOR := 0.5
 
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## The profile every unit shares (one batch). Lengths are grid units in both scenes.
@@ -19,8 +29,13 @@ const STARTS: Array[Vector2] = [Vector2(4.5, 24.5), Vector2(5.5, 25.5), Vector2(
 
 var movement: MovementSystem
 var units: Array[Node] = []
+## The attribute set the movement system reads movement_speed from.
+var attributes := AttributeBridge.new()
+var slowed := false
+var rooted := false
 
 var _overlay: Node
+var _label := Label.new()
 
 
 func _ready() -> void:
@@ -40,6 +55,11 @@ func _ready() -> void:
 	movement = MovementSystem.new()
 	movement.navigation_backend = backend
 	add_child(movement)
+	attributes.configure([
+		{"id": MOVEMENT_SPEED, "key": "movement_speed", "unit": "units/s", "default": 1.0, "min": 0.0, "max": 100.0},
+	])
+	var bound := movement.bind_attributes(attributes, "movement_speed")
+	assert(bound.is_empty(), "movement_speed binding failed: %s" % bound)
 
 	if dimension == SpatialDimension.DIM_2D:
 		var camera := Camera2D.new()
@@ -65,11 +85,51 @@ func _ready() -> void:
 		units.append(_spawn(start))
 	_overlay.path_from = STARTS[0]
 	_overlay.path_to = STARTS[0]
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_label.position = Vector2(12, 8)
+	layer.add_child(_label)
+
+
+func _process(_delta: float) -> void:
+	var speeds := PackedStringArray()
+	for unit in units:
+		speeds.append("%.1f" % unit.mover.max_speed)
+	_label.text = "Left click: move | S: slow x%.1f %s | R: root first unit %s\nmax speed per unit: %s" % [
+		SLOW_FACTOR, "ON" if slowed else "off", "ON" if rooted else "off", ", ".join(speeds)]
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		move_all(_overlay.hover_point)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_S:
+			set_slowed(not slowed)
+		elif event.keycode == KEY_R:
+			set_rooted(not rooted)
+
+
+## Slows every unit to SLOW_FACTOR of its profile speed, or lifts the slow.
+func set_slowed(on: bool) -> void:
+	slowed = on
+	attributes.remove_by_source(SLOW_SOURCE, OWNER_KEY)
+	if on:
+		attributes.add_modifier_batch(_entities(units), MOVEMENT_SPEED, MULTIPLY, SLOW_FACTOR, SLOW_SOURCE, OWNER_KEY, 0, -1)
+
+
+## Roots the first unit (speed x0: it stands still and keeps its order), or lifts the root.
+func set_rooted(on: bool) -> void:
+	rooted = on
+	attributes.remove_by_source(ROOT_SOURCE, OWNER_KEY)
+	if on:
+		attributes.add_modifier_batch(_entities([units[0]]), MOVEMENT_SPEED, MULTIPLY, 0.0, ROOT_SOURCE, OWNER_KEY, 0, -1)
+
+
+func _entities(list: Array[Node]) -> PackedInt64Array:
+	var ids := PackedInt64Array()
+	for unit in list:
+		ids.append(unit.entity_id)
+	return ids
 
 
 ## Orders every unit to `point` on the grid plane.

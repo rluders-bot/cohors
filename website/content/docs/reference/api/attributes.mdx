@@ -44,6 +44,7 @@ Nothing expires by itself. Call `ExpireDue(tick)` once per simulation tick; it r
 | `AttributeSet` | class | Base values, modifiers, evaluation, revisions, removal, and batches. Plain C#, owned by the tick, not thread-safe. | — |
 | `AttributeBatchResult` | record struct | What `AttributeSet.EvaluateBatch` returns: the `Revision` it was evaluated at, the `Missing` count, and an `Error`. | — |
 | `AttackAttributes` | record struct | Which attributes feed an attacker's `AttackProfile`. `Seed` writes the profile as base values; `Resolve` returns the profile with the evaluated values. | C-16 |
+| `MovementAttributes` | record struct | Which attributes feed a unit's max speed and acceleration (#342). `Resolve` applies the entity's modifiers over the `SteeringConfig` values; nothing is seeded. | C-09 |
 
 ### `AttributeSet` members
 
@@ -52,7 +53,7 @@ Nothing expires by itself. Call `ExpireDue(tick)` once per simulation tick; it r
 - **Reads:** `Evaluate`, `EvaluateBatch`, `TryGetBase`, `ModifiersOf`, `HasEntity`, `HasModifier`. Reads are pure; a read of a dirty entity is evaluated fresh.
 - **Cache:** `Recompute()` is the only writer of the cache.
 
-`AttackAttributes` rounds damage half away from zero and floors it at 0; range and cooldown floor at 0. An attacker the set does not know keeps its static profile.
+`AttackAttributes` rounds damage half away from zero and floors it at 0; range and cooldown floor at 0. An attacker the set does not know keeps its static profile. `MovementAttributes` floors at 0 (a root); an entity the set does not know keeps the profile.
 
 ### Types you use from GDScript
 

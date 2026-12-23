@@ -95,6 +95,9 @@ movement.prepare(profile)  # false for a null or invalid profile; call again aft
 | `compute_desired_velocities_2d(positions, velocities, targets, modes, neighbor_offsets, neighbor_indices, obstacles)` | `PackedVector2Array`, one desired velocity per agent |
 | `compute_desired_velocities_3d(...)` | the same with `PackedVector3Array` on (x, z); the output y is 0 |
 | `integrate_2d(positions, velocities, desired, facings, delta)` / `integrate_3d(...)` | `[positions, velocities, facings]`; in 3D the positions keep their y |
+| `integrate_limited_2d(positions, velocities, desired, facings, limits, delta)` / `integrate_limited_3d(...)` | the same with per-agent limits: `limits` holds `max_speed, max_acceleration` per agent, or is empty for the profile's (#342) |
+| `bind_attributes(attributes, max_speed_attribute, max_acceleration_attribute)` | `""` or the error name; binds an `AttributeBridge` and attribute IDs (-1: keep the profile value); null unbinds; kept across `prepare()` |
+| `resolve_limits(entities)` | `PackedFloat32Array`, `max_speed, max_acceleration` per entity: the profile values through its modifiers, the profile values without a binding or for an unknown entity |
 | `neighbor_lists_2d(positions, radius)` | `[neighbor_offsets, neighbor_indices]`: every other agent within `radius` (inclusive), nearest first, ties by index, from the spatial hash (C-10) of the steering backend (the C++ one when steering is native); works unprepared |
 
 The packed layout has one entry per agent in every per-agent array:
@@ -243,6 +246,53 @@ physics still includes RVO avoidance for the idle `NavigationAgent3D` nodes in t
 removed them, and `tools/ci/check-legacy-patterns.sh` keeps them out (M3-09). The C# stages and
 the integration step take about 1.3 ms per tick at 1,000 units. The rest is per-unit GDScript and
 transform writes. The M4 snapshot path and the native kernels (M3-05) replace that work.
+
+## Speed modifiers (#342)
+
+The `MovementSystem` reads a unit's speed from attributes when an `AttributeBridge` is bound, so a slow, a
+root or a speed buff changes how fast the unit moves without the game wiring movement by hand:
+
+```gdscript
+attributes.configure([{"id": 0, "key": "movement_speed", "unit": "m/s", "default": 1.0, "min": 0.0, "max": 100.0}])
+movement_system.bind_attributes(attributes, "movement_speed")  # "" or the error name
+# A slow on one unit: x0.5 of its profile max_speed until the modifier is removed.
+attributes.add_modifier_batch(PackedInt64Array([unit.entity_id]), 0, 1, 0.5, source, 0, 0, -1)
+```
+
+- Per tick and profile group, the system packs the units' `entity_id`s and makes one `resolve_limits` call
+  (`MovementAttributes.Resolve` per unit, no allocation per unit). The profile's `max_speed` and
+  `max_acceleration` are the base and the unit's modifiers apply over them; see
+  [attributes.md](attributes.md) ("Movement consumer"). Without a binding the batch is skipped.
+- The desired velocities are still computed at the profile's `max_speed`, natively or in C#. Every stage
+  and the final cap are linear in `max_speed`, so the system scales each one by
+  `effective / profile max_speed` (only when a binding is set), which is what a profile with the unit's speed gives
+  (`test_desired_velocities_scale_linearly_with_max_speed`). The forced side-step uses the effective speed.
+- `integrate_limited_2d` caps each unit at its own speed and acceleration.
+- `UnitMover.max_speed` is the effective speed of the tick. Stuck prevention compares against it, so a
+  slowed unit is not taken for stuck, and a rooted one (speed 0) is never stuck: it keeps its order and
+  goes on when the root is lifted.
+- Units the set does not know, and every unit without a binding, move exactly as before
+  (`test_units_without_attributes_move_exactly_as_without_a_binding`).
+
+Cost, `crowd_2d` (1,000 units, managed steering), headless on the shared 6-vCPU build VM with
+`--warmup 120 --frames 300 --warmup-ms 5000 --measure-ms 10000`, p50 ms per tick, two runs each, base tree
+and this change built side by side. "Bound" is a local, uncommitted variant of the scenario that binds an
+attribute set and gives every unit a x1.0 `movement_speed` modifier, so every unit takes the full read path
+and the route is unchanged:
+
+| Variant | gather | integrate | tick |
+|---|---|---|---|
+| base | 2.45 / 2.37 | 0.26 / 0.26 | 11.5 / 11.0 |
+| this change, no binding | 2.43 / 2.67 | 0.26 / 0.27 | 11.2 / 12.4 |
+| this change, bound | 3.73 / 4.03 | 0.28 / 0.31 | 13.5 / 14.9 |
+
+Without a binding the cost is within the VM's run-to-run noise. Bound, the read costs about 1.3–1.7 ms per tick
+at 1,000 units, inside `gather`: the per-unit `entity_id` read in GDScript, one `resolve_limits` call and the
+scaling loop. `MovementAttributes.Resolve` itself allocates nothing (`ResolveDoesNotAllocate`).
+
+The movement demo (`demo/movement/`) binds a `movement_speed` attribute: S slows every unit, R roots the first.
+`test_movement_attributes.gd` and `MovementAttributesTest.cs` cover slows, roots, buffs, removal,
+acceleration and units without attributes.
 
 ## Native steering (M3-05)
 
