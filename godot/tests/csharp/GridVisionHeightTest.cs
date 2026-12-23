@@ -424,4 +424,29 @@ public class GridVisionHeightTest
 		vision.UpdateViewers(new[] { Flyer(1, 3, 12, 12f) });
 		AssertThat(vision.Compute(4).IsEmpty).IsFalse();
 	}
+
+	[TestCase]
+	public void TargetAtAltitudeIsJudgedPerTeam()
+	{
+		var (world, vision) = Setup();
+		Ridge(world, vision);
+		// Team 1's viewers come first and neither reaches the aircraft; team 0's second viewer does.
+		vision.UpdateViewers(new[]
+		{
+			new VisionViewer(Id(1), 1, 2.5f, 2.5f, 4f, EyeHeight: 1.6f),
+			new VisionViewer(Id(2), 0, 2.5f, 20.5f, 4f, EyeHeight: 1.6f),
+			new VisionViewer(Id(3), 1, 2.5f, 12.5f, 20f, 0f, 1f, MathF.PI / 4f, 1.6f), // faces away (+y)
+			new VisionViewer(Id(4), 0, 2.5f, 12.5f, 20f, EyeHeight: 1.6f),
+		});
+		vision.UpdateTargets(new[] { new VisionTarget(Id(50), 14.5f, 12.5f, 12f) });
+		var batch = vision.Compute(1);
+		AssertThat(batch.EntityRevealed.Single().Team).IsEqual((ushort)0);
+		AssertThat(vision.IsEntityVisible(0, Id(50))).IsTrue();
+		AssertThat(vision.IsEntityVisible(1, Id(50))).IsFalse();
+		// Team 1's viewer turns towards it: now both teams see it.
+		vision.UpdateViewers(new[] { new VisionViewer(Id(3), 1, 2.5f, 12.5f, 20f, 1f, 0f, MathF.PI / 4f, 1.6f) });
+		vision.Compute(2);
+		AssertThat(vision.IsEntityVisible(1, Id(50))).IsTrue();
+		AssertThat(vision.IsVisible(1, C(14, 12))).IsFalse();
+	}
 }

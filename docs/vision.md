@@ -98,10 +98,39 @@ ignores every height.
 **Change detection (#352).** `UpdateViewers` / `UpdateTargets` keep an entry, and do not mark the grid dirty,
 while its cell (and its team, radius, facing and cone) is unchanged and, height-aware, its heights stay within
 `HeightAwareOptions.HeightBand` of the values last computed with (default 0: any change recomputes). A steady
-tick therefore costs one push and no recompute. Locally, at 2,000 node units (20 % aircraft, two teams, 40 × 40
-grid, a ridge) through `VisionManager`, a tick with no cell change took about 12 ms instead of 82 ms before;
-a tick where every unit changes cell took about 97 ms (82 ms before, when every eye was the same 1.6 m and
-no entity heights were tested). These are local numbers, not a CI baseline.
+tick therefore costs one push and no recompute. Under the Flat policy the check reads no height: it is one
+dictionary lookup per entry (the same one the update already did) and a cell comparison. The Flat kernel itself
+is unchanged; viewer sights grouped by team are built only for the height-aware elevated-target pass, and only
+when a target is above its cell.
+
+**Benchmarks (#352).** Local runs on the shared build VM (not the reference machine, not CI), `--seed 7
+--warmup 60 --frames 300`, base `98a2a8c` against this change, alternating, p50 / p95 ms per step; the VM is
+noisy, so compare the pairs, not the absolute values.
+
+`vision_grid` (Flat policy, every viewer moves every tick, so every tick recomputes), mean over nine runs each:
+
+| viewers | base p50 / p95 | #352 p50 / p95 |
+|---|---|---|
+| 100 | 2.30 / 2.44 | 2.33 / 2.50 |
+| 500 | 8.78 / 9.28 | 8.77 / 9.38 |
+| 1,000 | 16.87 / 17.78 | 16.84 / 18.04 |
+
+Six of the nine #352 runs predate the per-team grouping of the elevated-target pass, which the Flat path never
+runs. The first version of this change, which resolved every viewer's sight in both policies, measured 20.1–23.0
+p50 at 1,000 viewers in the same session (+34 %); it is replaced.
+
+`vision_height` (height-aware, 2,000 node units through `VisionManager`, 20 % aircraft at 10 m, two teams,
+40 × 40 grid, a ridge of top 8 m; one tick times three steps), mean over three runs each:
+
+| step | base p50 / p95 | #352 p50 / p95 |
+|---|---|---|
+| `vision_step_still` (nothing moved) | 105.8 / 118.0 | 14.3 / 15.5 |
+| `vision_step_in_cell` (every unit moved inside its cell) | 105.5 / 118.0 | 13.6 / 14.9 |
+| `vision_step_cross` (every unit changed cell) | 105.4 / 118.0 | 108.8 / 114.9 |
+
+Base recomputes on every push, so its three steps cost the same. With #352 only a cell or height-band change
+recomputes; the rest of a still step is the manager's GDScript feed. The full recompute is about 3 % dearer
+than base: aircraft eyes are higher (longer rays that clear the ridge) and elevated targets get their own pass.
 
 **Limitations (2.5D).** One ground height and one occluder top per cell: no overhangs, tunnels, bridges
 with a walkable layer below, or several vertical surfaces per cell. A cell is sampled at its centre, so a
