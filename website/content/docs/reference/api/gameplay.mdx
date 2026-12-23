@@ -46,7 +46,7 @@ Extends `BaseComponent`. Contracts and events: C-17, E-05. Source: `addons/cohor
 
 ### `CombatFx3D`
 
-Pooled, fog-aware combat effects in 3D: a muzzle flash, a tracer for hitscan attacks, impact sparks, a destruction burst with one 0.2 s light flash, and looping smoke on entities below `smoke_threshold` health. Pure presentation: it never touches health, damage or the simulation. Every emitter is preallocated (`max_bursts` per burst kind, `max_smoke` smoke) and restarted; a full pool reuses its oldest slot. With `vision` set, an effect at a cell the local team (`vision.observing_team`) does not see plays hidden, checked once when it starts and again on `vision_changed`; the local team's own effects always show.
+Pooled, fog-aware combat effects in 3D: a muzzle flash, a tracer for hitscan attacks, impact sparks, a destruction burst with one 0.2 s light flash, and looping smoke on entities below `smoke_threshold` health. Pure presentation: it never touches health, damage or the simulation. Every emitter is preallocated (`max_bursts` per burst kind, `max_smoke` smoke) and restarted; a full pool reuses its oldest slot. With `vision` set, an effect at a cell the local team (`vision.observing_team`) does not see plays hidden, checked once when it starts and again on `vision_changed`; the local team's own effects always show. Sparks, fire and smoke are alpha-blended billboards of one soft round texture (`CombatFxCore.soft_disc()`, built with the pools), and each colour ramp fades to transparent.
 
 Extends `Node3D`. Contracts and events: C-16, E-04, E-07. Source: `addons/cohors/features/combat/presentation/combat_fx_3d.gd`.
 
@@ -58,7 +58,7 @@ Extends `Node3D`. Contracts and events: C-16, E-04, E-07. Source: `addons/cohors
 
 ### `CombatFx2D`
 
-The lighter 2D counterpart of `CombatFx3D` (no light). A simulation position (x, height, z) is drawn at local (x, z); `effect_scale` sizes the effects per world unit.
+The lighter 2D counterpart of `CombatFx3D` (no light). A simulation position (x, height, z) is drawn at local (x, z); `effect_scale` sizes the effects per world unit. Its `CPUParticles2D` emitters share the same soft round texture.
 
 Extends `Node2D`. Contracts and events: C-16, E-04, E-07. Source: `addons/cohors/features/combat/presentation/combat_fx_2d.gd`.
 
@@ -76,7 +76,7 @@ Extends `RefCounted`. Source: `addons/cohors/features/combat/presentation/combat
 
 - **Properties:** `max_bursts`, `max_smoke`, `smoke_threshold`, `local_team`, `vision`, `resolve`, `registry`, `position_of`
 
-- **Methods:** `bind_channel(channel) -> void`, `watch(component) -> void`, `bind_projectiles(presenter) -> void`, `play(kind, team, at, to) -> int`, `on_attack(attacker_id, target_id, hitscan) -> void`, `on_event(event) -> void`, `on_projectile_effect(outcome, at, event) -> void`, `start_smoke(entity_id) -> int`, `stop_smoke(entity_id) -> void`, `advance(delta) -> void`, `refresh_visibility() -> void`, `clear() -> void`, `release() -> void`, `pool_size(kind) -> int`, `active_count(kind) -> int`, `is_active(kind, index) -> bool`, `is_shown(kind, index) -> bool`, `last_played(kind) -> int`, `smoke_slot_of(entity_id) -> int`
+- **Methods:** `ramp(colors) -> Gradient` and `soft_disc() -> GradientTexture2D` (static), `bind_channel(channel) -> void`, `watch(component) -> void`, `bind_projectiles(presenter) -> void`, `play(kind, team, at, to) -> int`, `on_attack(attacker_id, target_id, hitscan) -> void`, `on_event(event) -> void`, `on_projectile_effect(outcome, at, event) -> void`, `start_smoke(entity_id) -> int`, `stop_smoke(entity_id) -> void`, `advance(delta) -> void`, `refresh_visibility() -> void`, `clear() -> void`, `release() -> void`, `pool_size(kind) -> int`, `active_count(kind) -> int`, `is_active(kind, index) -> bool`, `is_shown(kind, index) -> bool`, `last_played(kind) -> int`, `smoke_slot_of(entity_id) -> int`
 ### `ConstructionSidebar`
 
 A Command & Conquer style build sidebar (`PanelContainer`): click a building to queue it, click it again when ready to place it; a ghost follows the cursor, tinted by `ConstructionBridge.preview()`; left click commits, right click or Escape returns it to ready, and right click on a button cancels. The queue is a C# `ProductionModel` (C-18) that holds while a building is ready; a placed site gets its whole `RequiredWork` at once, so `site_completed` reaches your spawn handler. Your game draws the ghost and maps the cursor to the ground (`screen_to_ground`).

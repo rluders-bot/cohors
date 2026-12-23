@@ -219,3 +219,36 @@ func test_2d_presenter_shares_the_pools_and_unsubscribes_on_exit() -> void:
 	var core := fx2d.core
 	fx2d.free()
 	assert_bool(channel.is_subscribed(core.on_event)).is_false()
+
+
+# #330: every particle emitter draws the one soft round texture its presenter built with its pools, and
+# every colour ramp fades to transparent.
+func test_emitters_share_one_soft_round_texture_and_fade_out() -> void:
+	_fx3d(3, 2)
+	var emitters := fx.find_children("*", "CPUParticles3D", true, false)
+	assert_int(emitters.size()).is_equal(3 * 3 + 2)
+	var disc := ((emitters[0] as CPUParticles3D).mesh.material as StandardMaterial3D).albedo_texture
+	assert_object(disc).is_instanceof(GradientTexture2D)
+	assert_int((disc as GradientTexture2D).fill).is_equal(GradientTexture2D.FILL_RADIAL)
+	var falloff := (disc as GradientTexture2D).gradient
+	assert_float(falloff.sample(0.0).a).is_equal(1.0)
+	assert_float(falloff.sample(1.0).a).is_equal(0.0)
+	for p: CPUParticles3D in emitters:
+		var material := p.mesh.material as StandardMaterial3D
+		assert_object(material.albedo_texture).is_same(disc)
+		assert_int(material.transparency).is_equal(BaseMaterial3D.TRANSPARENCY_ALPHA)
+		assert_int(material.billboard_mode).is_equal(BaseMaterial3D.BILLBOARD_PARTICLES)
+		assert_float(p.color_ramp.sample(1.0).a).is_equal(0.0)
+
+	var fx2d := CombatFx2D.new()
+	fx2d.max_bursts = 3
+	fx2d.max_smoke = 2
+	add_child(fx2d)
+	var emitters_2d := fx2d.find_children("*", "CPUParticles2D", true, false)
+	assert_int(emitters_2d.size()).is_equal(3 * 3 + 2)
+	var disc_2d := (emitters_2d[0] as CPUParticles2D).texture
+	assert_object(disc_2d).is_instanceof(GradientTexture2D)
+	for p: CPUParticles2D in emitters_2d:
+		assert_object(p.texture).is_same(disc_2d)
+		assert_float(p.color_ramp.sample(1.0).a).is_equal(0.0)
+	fx2d.free()

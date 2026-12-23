@@ -28,6 +28,8 @@ var core: CombatFxCore
 
 # kind -> Array of the node per slot (CPUParticles2D, or Line2D for tracers).
 var _nodes: Array[Array] = []
+# The soft round texture every particle emitter shares.
+var _soft_disc: GradientTexture2D
 
 
 func _ready() -> void:
@@ -37,6 +39,7 @@ func _ready() -> void:
 	core.smoke_threshold = smoke_threshold
 	core.local_team = local_team
 	core.registry = registry
+	_soft_disc = CombatFxCore.soft_disc()
 	for kind in CombatFxCore.Kind.size():
 		_nodes.append([])
 	core.make_pools()
@@ -130,8 +133,10 @@ func _emitter(kind: int) -> CPUParticles2D:
 	p.amount = spec[0]
 	p.lifetime = spec[1]
 	p.local_coords = true
-	p.scale_amount_min = size * 0.6
-	p.scale_amount_max = size
+	p.texture = _soft_disc
+	# The texture is SOFT_DISC_SIZE pixels wide; scale it to `size` local units.
+	p.scale_amount_min = size * 0.6 / CombatFxCore.SOFT_DISC_SIZE
+	p.scale_amount_max = size / CombatFxCore.SOFT_DISC_SIZE
 	p.initial_velocity_min = spec[3] * effect_scale * 0.4
 	p.initial_velocity_max = spec[3] * effect_scale
 	p.gravity = Vector2(0, -0.6 * effect_scale) if spec[5] else Vector2.ZERO
