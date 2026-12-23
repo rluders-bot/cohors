@@ -61,9 +61,12 @@ carries the numeric core (`0.1.0` for `0.1.0-rc.1`). The tag is `v<version>`. A 
 
 ## Release steps
 
-1. In one PR: set the version in the places above, change `## [x.y.z] - Unreleased` to the
-   date, and make sure the changelog lists every user-visible change. Run
-   `tools/release/check-version.sh` locally.
+1. In one PR: set the version in the places above, move the `## [Unreleased]` entries into a new
+   `## [x.y.z] - <date>` section below an empty `## [Unreleased]`, update the compare and tag links
+   at the bottom of `CHANGELOG.md`, and make sure the section lists every user-visible change. That
+   section is the body of the release notes (`release-notes.sh`), so it also carries the highlights,
+   supported platforms, install, and known limitations. Run `tools/release/check-version.sh` and
+   `tools/release/release-notes.sh x.y.z` locally.
 2. Merge it; make sure `Godot CI` is green on `main`.
 3. **Rehearse before tagging.** Run *Actions > Release > Run workflow* on `main` and wait for every
    job to pass, in particular the Windows and macOS native builds and the macOS export, which `Godot

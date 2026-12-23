@@ -24,47 +24,153 @@ Cohors uses [Semantic Versioning](https://semver.org/). Until `1.0.0`:
 
 The release steps and the rollback path are in [docs/release.md](docs/release.md).
 
-## [0.1.0] - Unreleased
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
 
 First tagged release. Nothing was released before it, so there are no compatibility shims (ADR-027). Where the old `components/`, `managers/`, and `states/`
 scripts live now is in the [migration notes](website/content/docs/reference/migration.mdx).
 
+### Highlights
+
+- A reusable RTS addon for **Godot 4.8 .NET**, in 2D and 3D: navigation, movement and formations, a
+  fixed-tick simulation with snapshots, fog of war, combat, economy, construction, selection and
+  commands, built from catalogued contracts and modules you can replace one at a time.
+- A C++20 native extension for the hot paths, with the C# implementations as the fallback.
+- 5,000 units within the tick budget on the shared build VM (headless).
+- An API reference, runnable tutorials, and a launcher of 2D and 3D feature demos.
+
+### Supported platforms
+
+- **Addon:** Godot 4.8 .NET on .NET 10, in a 2D or 3D project. The native extension ships for Linux
+  x86_64, Windows x86_64, and macOS universal (x86_64 and arm64); elsewhere the C# kernels run.
+- **Demo builds:** `cohors-demo-0.1.0-linux-x86_64.zip`, `cohors-demo-0.1.0-windows-x86_64.zip`, and
+  `cohors-demo-0.1.0-macos-universal.zip`, the three desktop export presets. No console, mobile, or
+  web export is built or supported.
+
+### Install
+
+- **Zip:** unzip `cohors-0.1.0.zip` into the root of a Godot 4.8 .NET project, so that
+  `addons/cohors/plugin.cfg` exists.
+- **Asset Library:** once the Cohors entry is approved, open the *AssetLib* tab in the editor, search
+  for *Cohors*, and install it; it installs the same `addons/cohors/` folder.
+- Then build the C# assembly once and enable *Cohors* under *Project > Project Settings > Plugins*.
+  Details: [Install the package](docs/release.md#install-the-package) and the
+  [install tutorial](website/content/docs/tutorials/index.mdx).
+
 ### Added
 
+Navigation:
+
+- A navigation backend contract with a `NavigationProfile`, Godot navmesh backends for 2D and 3D, a
+  chunked grid with an editor bake from collision and navmesh, runtime per-chunk obstacle updates, A*
+  and Dijkstra, a cached flow field, and navigation debug overlays. See
+  [Navigation](website/content/docs/systems/navigation.mdx).
+- Movement domains (ground, water, air, ...) with one navigation backend per domain, used by `MovementSystem`.
+
+Movement:
+
+- A movement backend with steering and avoidance stages, `MovementSystem` as the only owner of unit
+  movement, `FormationLayout` as an authorable Resource, and group formation slot assignment. See
+  [Movement](website/content/docs/systems/movement.mdx).
+
+Simulation:
+
+- `SimulationWorld` with a fixed tick, SoA entity storage with an ID allocator, a double-buffered
+  `SnapshotBuffer` with dirty IDs, a spatial hash with batch queries, and determinism-friendly rules
+  with replay tests. See [Simulation and presentation](website/content/docs/systems/simulation-and-presentation.mdx).
+- Generic task lifecycle and scheduler, and queued, interruptible unit orders.
+- A C++20 native extension (pathfinding, flow fields, spatial hash, steering, grid visibility) for
+  Linux, Windows, and macOS, with equivalence tests against C#; the C# implementations run when it
+  cannot load. The tick tier is chosen from measurement (ADR-028).
+- **Scale report (M7-05).** 5,000 and 10,000 units measured for the simulation tick and the 2D/3D
+  MultiMesh presentation on the shared build VM (headless): tick p95 32.2 ms at 5k (budget 33.3 ms) and
+  76.0 ms at 10k (report only). Frame cost, GC, and the reference hardware are not yet measured. Console
+  support is **deferred**: no console export was validated.
+  [Report](docs/performance/scale/README.md).
+
+Vision:
+
+- A vision backend with grid visibility (C# and native), `VisionManager` on that backend, an
+  ID-based minimap, height-aware 3D line of sight, and 2D/3D parity tests with an overlay. See
+  [Vision](website/content/docs/systems/vision.mdx).
+- **Minimap camera (#312).** Left click or drag on the minimap centres the camera
+  (`CameraController` or `CameraController2D`) on that point, the minimap outlines the camera
+  footprint, and `minimap_to_world` converts back from minimap coordinates.
+
+Gameplay:
+
+- Combat: a damage model and damageable component, attack, targeting, and range rules, projectiles
+  split into simulation and presentation, line-of-fire, cover, and terrain queries, and a shared
+  environment geometry snapshot.
+- Economy: resources and collectables, generalized resource sources with salvage, harvesting as a
+  task, and logistics network connectivity and flow.
+- Units and teams: squads and group membership, abilities, attributes and modifiers, status effects,
+  team-level modifiers and capability slots, unlocks and prerequisites, transactional upgrades,
+  ownership and capture, containment and garrisons, and control points with capture progress. See
+  [Gameplay](website/content/docs/systems/gameplay.mdx), [Upgrades](website/content/docs/systems/upgrades.mdx),
+  [Ownership](website/content/docs/systems/ownership.mdx), and [Logistics](website/content/docs/systems/logistics.mdx).
+- **StateMachine (#21).** A state can pass `StateData` with `state_transitioned`; `StateMachine` adds
+  `get_current_state_name()` and `get_previous_state_name()`, matches state names case-insensitively in
+  `transition_to` as in `get_state`, and no longer prints on every transition.
+
+Construction:
+
+- Building placement and the construction-site lifecycle, and construction and production queues as
+  a module. See [Building placement and construction](website/content/docs/systems/construction.mdx).
+- **Build sidebar (#14).** `ConstructionSidebar`, a Command & Conquer style `Control`: queue a building,
+  watch its progress, then place it with a ghost checked by `ConstructionBridge.preview()`; cancel with
+  right click or Escape.
+
+Selection and commands:
+
+- Selection by `EntityId` with selection events, a command queue with a command Resource and a
+  validator seam, and selection and commands on snapshots and the spatial index. See
+  [Commands and selection](website/content/docs/architecture/commands-and-selection.mdx).
+- **Control groups (#310).** `ControlGroups` and `SelectionManager.control_groups`: Ctrl+0–9 saves the
+  selection, 0–9 recalls it, and a second press within 0.3 s centres the camera on the group
+  (`center_on` on `CameraController` and `CameraController2D`). The keys are the `control_group_<digit>`
+  and `control_group_save_<digit>` input actions. Groups keep the team's live units and buildings and
+  are pruned on use. See [Commands and selection](website/content/docs/architecture/commands-and-selection.mdx#control-groups).
+- **Queued waypoints (#311).** Shift + right click (the `queue_order` input action) appends a move to
+  the selected units' orders instead of replacing them. `RouteMarkers2D` and `RouteMarkers3D` draw the
+  selected units' routes.
+
+Presentation:
+
+- Presentation adapters by `EntityId`, a MultiMesh presentation backend for 2D and 3D, a 2D camera,
+  and a dimension-aware input and raycast seam.
+- **Combat effects (#314).** `CombatFx2D` and `CombatFx3D`: pooled muzzle flash, tracer, impact,
+  destruction, and damage smoke effects, hidden in the fog for teams that cannot see them.
+  `AttackComponent` emits `attack_performed(target, applied)`.
+
+Editor and docs:
+
 - The `addons/cohors` addon: core contracts, entities, and feature modules for 2D and 3D, with the C#
-  simulation sources and the GDScript editor glue.
-- A C++20 native extension (pathfinding, flow fields, spatial hash, steering) for Linux, Windows, and
-  macOS; the C# implementations run when it cannot load.
+  simulation sources and the GDScript editor glue; `ModuleSpec` and `ModuleRegistry` with validation,
+  `GameEvent` and `EventChannel`.
+- Editor module registration, inspectors, and validation, and a debug dock with profiler overlays for
+  navigation, vision, movement, and the tick.
+- **Path scatter (#46).** `PathScatter3D`, a map-authoring `@tool` node: place copies of a scene along
+  a `Path3D` by spacing or count, aligned to the path, with seeded random yaw, offset, and scale and an
+  optional ground snap; the copies regenerate when the path changes, and **Bake** keeps them as plain
+  nodes. See [Map authoring](website/content/docs/systems/map-authoring.mdx).
 - **Documentation (M7-03).** An [API reference](website/content/docs/reference/api/index.mdx) of every
   public GDScript and C# type with its contract and event IDs, and runnable
   [tutorials](website/content/docs/tutorials/index.mdx) for install, a first 2D or 3D scene, units,
   selection and orders, navigation, vision, and economy and production.
   `tests/gdscript/test_tutorials.gd` runs the tutorial code in 2D and 3D, and `tools/ci/check-docs.py`
   checks that the reference lists every public type and signal, names no type that does not exist, and that documentation links resolve.
+  The units tutorial has a "My new unit does not move" checklist (#48).
+- Feature demos in 2D and 3D under `godot/demo/`, found by the launcher from each folder's
+  `demo_entry.tres` (#300), including combat and squads (#307) and projectiles (#318), and a CC0
+  model kit used by the 3D demos (#315, #316).
+
+Release:
+
 - Release package `cohors-0.1.0.zip` and Windows, Linux, and macOS demo builds.
 - A rolling **development build** (`dev` pre-release, `<version>-dev.<N>`) after every merge to `main`
   that changes the addon or the demos. See [docs/release.md](docs/release.md#two-channels).
-- **Scale report (M7-05).** 5,000 and 10,000 units measured for the simulation tick and the 2D/3D
-  MultiMesh presentation on the shared build VM (headless): tick p95 32.2 ms at 5k (budget 33.3 ms) and
-  76.0 ms at 10k (report only). Frame cost, GC, and the reference hardware are not yet measured. Console
-  support is **deferred**: no console export was validated.
-  [Report](docs/performance/scale/README.md).
-- **Build sidebar (#14).** `ConstructionSidebar`, a Command & Conquer style `Control`: queue a building,
-  watch its progress, then place it with a ghost checked by `ConstructionBridge.preview()`; cancel with
-  right click or Escape. See [Building placement and construction](website/content/docs/systems/construction.mdx).
-
-- **StateMachine (#21).** A state can pass `StateData` with `state_transitioned`; `StateMachine` adds
-  `get_current_state_name()` and `get_previous_state_name()`, matches state names case-insensitively in
-  `transition_to` as in `get_state`, and no longer prints on every transition.
-- **Path scatter (#46).** `PathScatter3D`, a map-authoring `@tool` node: place copies of a scene along
-  a `Path3D` by spacing or count, aligned to the path, with seeded random yaw, offset, and scale and an
-  optional ground snap; the copies regenerate when the path changes, and **Bake** keeps them as plain
-  nodes. See [Map authoring](website/content/docs/systems/map-authoring.mdx).
-- **Control groups (#310).** `ControlGroups` and `SelectionManager.control_groups`: Ctrl+0–9 saves the
-  selection, 0–9 recalls it, and a second press within 0.3 s centres the camera on the group
-  (`center_on` on `CameraController` and `CameraController2D`). The keys are the `control_group_<digit>`
-  and `control_group_save_<digit>` input actions. Groups keep the team's live units and buildings and
-  are pruned on use. See [Commands and selection](website/content/docs/architecture/commands-and-selection.mdx#control-groups).
 
 ### Changed
 
@@ -74,12 +180,37 @@ scripts live now is in the [migration notes](website/content/docs/reference/migr
   methods, and the `ProductionModel` (`queued`, `started`, `progress`, `completed`) and `SimulationDriver`
   (`stepped`) signals. No aliases are kept; the full old → new list is in the
   [migration notes](website/content/docs/reference/migration.mdx#breaking-changes-snake_case-bridge-names).
+- **Breaking (#313).** `VisionManager` builds one fog image and uploads it only when the fog changes.
+  Use `get_fog_image_texture()` (or `get_fog_image()`) instead of `get_fog_texture()`, and
+  `explored_alpha` instead of `fog_circle_color`, `shroud_circle_color`, and
+  `texture_units_per_world_unit`. See [docs/vision.md](docs/vision.md).
+- The prototype `components/`, `managers/`, and `states/` scripts are replaced by the core, entity,
+  and feature modules; the [migration notes](website/content/docs/reference/migration.mdx) map each
+  old path to its replacement.
 
-### Known gaps
+### Removed
 
-- The editor plugin registers no node types yet (`plugin_types.gd` is empty).
+- **Breaking (#313).** The fog `SubViewport`s (`combined_viewport`), the blur overlay, the Revealer,
+  and `VisionManager.get_explored_image()` and `get_visible_image()`.
+- The prototype `Signals` autoload and its unused controller wiring (M1-11).
 
-Release:
+### Fixed
 
-- Desktop builds and macOS libraries are **not code signed and not notarized**. See
+- The first segment of a route marker stays attached to the moving unit (#323).
+- The 3D sandbox fog covers the whole ground and the soldiers see 10 m, so the fog no longer hides
+  almost everything (#329).
+- The construction sidebar redraws only when its state changes, not every frame (#309).
+
+### Known limitations
+
+- Desktop builds and macOS libraries are **not code signed and not notarized**: Windows SmartScreen
+  warns on the first run, and macOS Gatekeeper blocks the first launch (right-click *Open*). See
   [docs/release.md](docs/release.md#known-gaps).
+- The macOS demo is exported on Linux and has not been run on Apple hardware by the pipeline.
+- At 10,000 units the tick p95 (76.0 ms) is over the 33.3 ms budget; frame cost, GC, and the reference
+  hardware are not measured yet.
+- The editor plugin registers no node types yet (`plugin_types.gd` is empty).
+- No console, mobile, web, or store builds.
+
+[Unreleased]: https://github.com/rluders/cohors/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rluders/cohors/releases/tag/v0.1.0

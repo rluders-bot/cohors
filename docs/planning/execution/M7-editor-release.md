@@ -279,7 +279,7 @@ invalidates the comparison.
 - [x] Editor registration, inspectors, and validation are usable. (#203)
 - [x] The debug dock exposes navigation, vision, movement, and tick data. (#201)
 - [x] The public API, tutorials, and changelog are published. (#244)
-- [ ] A versioned desktop release and an installable addon package exist. *Open: the release pipeline (#204, #246, #286) and the rolling `dev` pre-release (#291) exist, but no `v0.1.0` tag or release yet.*
+- [ ] A versioned desktop release and an installable addon package exist. *Open: the release pipeline (#204, #246, #286) and the rolling `dev` pre-release (#291) exist, and `v0.1.0` is prepared (#333), but not tagged yet. Tick this box when the `Release` run of the `v0.1.0` tag is green and its draft is published.*
 - [x] The 5k/10k report is public and compared against the budgets. (#205)
 - [x] The console support decision is evidence-based. (#205)
 - [ ] An external developer can build a prototype without reading internals. *Open: the tutorials are published (#244), but no external developer has tried them yet.*
