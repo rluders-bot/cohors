@@ -542,25 +542,35 @@ Benchmark workloads live in `benchmarks/`, not `demo/`.
 
 | Folder | Shows | Delivered by |
 |---|---|---|
-| `demo/sandbox/` | spatial adapter, camera, input seam | M0-09, M0-11, M0-10 |
-| `demo/selection/` | click/box selection, ID-based orders, events | M1-10 (orders after M1-09) |
-| `demo/navigation/` | grid bake, costs, A* paths, flow fields, overlays | M2-11 |
-| `demo/movement/` | steering, arrival, formations | M3-02, M3-07 |
+| `demo/sandbox/` | spatial adapter, camera, input seam; click/box selection, control groups, ID-based orders | M0-09, M0-11, M0-10; selection M1-10 |
+| `demo/navigation/` | grid, costs, chunks, flow arrows and A* paths in a debug overlay | M2-11 |
+| `demo/formation/` | line, grid, wedge and circle `FormationLayout` slots | M3-06 |
+| `demo/movement/` | units follow grid paths through one `MovementSystem` with the C# steering stages | M3-02 |
 | `demo/crowd/` | 1,000 units through a choke point, C# vs C++ steering | M3-09 |
-| `demo/simulation/` | 5,000 units from snapshots, MultiMesh | M4-05, M4-09 |
-| `demo/vision/` | grid fog, reveal, minimap, overlay | M5-03 → M5-05 |
-| `demo/economy/` | collection, depletion, production queues | M6-07 |
+| `demo/presentation/` | a node-based visual bound to an `EntityId`, driven by a fake snapshot | M4-04 |
+| `demo/multimesh/` | 1,000 units rendered from snapshots through one MultiMesh | M4-05 |
+| `demo/simulation/` | 5,000 units from snapshots, MultiMesh, selection by ID and batched orders | M4-09 |
+| `demo/vision/` | grid fog, walls, facing cone, explored vs visible cells, overlay | M5-03 → M5-05 |
+| `demo/projectiles/` | instant, travelling and arcing projectiles resolved in the simulation | M6-03; own folder #318 |
+| `demo/base_builder/` | place a building, harvest, queue a unit and produce it | M6-07 |
 | `demo/combat/` | squads, attacks, projectiles, abilities | M6-08 |
+| `demo/harvesting/` | collectors gather from nodes and deliver to drop-offs as harvest tasks | M8-03 (#292) |
+| `demo/construction/` | placement preview/commit, builder work, cancellation, host-spawned buildings; C&C build sidebar with ghost placement | M8-04 (#283), #14 |
+| `demo/line_of_fire/` | a wall blocks a shot until it is destroyed; batched line-of-fire queries | M8-08; own folder M6-08 |
+| `demo/cover/` | directional cover from light and heavy walls, terrain tags | M8-09 |
 | `demo/squads/` | squads and individual units on one shared squad registry | M9-01 |
 | `demo/teams/` | two teams with a doctrine each: passive modifier and strategic ability, no commander entity | M10-04 |
-| `demo/construction/` | placement preview/commit, builder work, cancellation, host-spawned buildings; C&C build sidebar with ghost placement | M8-04 (#283), #14 |
+| `demo/domains/` | ground, water and air units on their own grid backends, with domain connectors | M11-01 (#297) |
+| `demo/control_points/` | a sample objective mode: capture, contest and neutralize three control points | M11-02 (#295) |
 | `demo/path_scatter/` | `PathScatter3D` map authoring: fence posts and seeded trees along `Path3D`s, ground snap | #46 |
 
 The prototype scene became `demo/sandbox/sandbox_3d.tscn` in M0-11 and is reduced to the sandbox
 purpose as later tasks move each feature into its own folder. A task that adds a demo folder adds its
 own `demo/<feature>/demo_entry.tres` (a `DemoEntry` with title, description, `order` and the 2D/3D
 scene paths); the launcher discovers it and the boot test then covers it (#300). It touches no shared
-file; pick an unused `order` (existing demos use steps of 10).
+file other than a row in the table above; pick an unused `order` (existing demos use steps of 10).
+`tools/planning/check-sequence.sh` checks that the table and the `demo_entry.tres` folders match
+(#332).
 
 ## 7. Legacy issues
 
