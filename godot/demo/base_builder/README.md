@@ -2,7 +2,7 @@
 
 | Scene | What it shows |
 | --- | --- |
-| `base_builder_2d.tscn` | place a building, harvest gold, queue a unit, see it produced and the population counter (`Node2D` visuals) |
+| `base_builder_2d.tscn` | place a building, harvest gold, queue a unit, see it produced and the population counter; units leave by a free exit cell and walk to the rally point (`Node2D` visuals) |
 | `base_builder_3d.tscn` | the same with `Node3D` visuals; same script, same modules |
 
 An example built **only from public modules**, not framework internals: `CollectableComponent` and an
@@ -13,5 +13,12 @@ the mine into the stockpile; a unit costs 40 and takes 2 s. Cancelling a queued 
 
 The label shows **population used/capacity**. The building provides 2 and each unit costs 1, so the third
 unit waits as **population blocked** (queued, not refused) until **K** removes a unit; then it is produced.
+
+**Rally and exit (#344).** The building rallies to the mine by default, an entity rally: each produced unit
+walks there and harvests too. **Right-click** (the `command` action) on the ground sets a point rally, on the
+mine the entity rally again; the rally is drawn with the waypoint marker (`RouteMarkers2D` / `RouteMarkers3D`).
+A unit appears on the first free cell around the building's footprint that `ProductionComponent` finds through
+the demo's placement adapter (`base_builder_world.gd`); the rocks east of the building block the nearest cells,
+so the first unit steps out at the corner just past them.
 
 See [docs/tutorials/genre-demos.md](../../../docs/tutorials/genre-demos.md).

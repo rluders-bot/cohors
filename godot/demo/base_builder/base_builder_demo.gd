@@ -2,6 +2,12 @@ extends Node
 ## Base-builder demo (M6-07): place a building, harvest a resource, queue a unit, and produce it.
 ## One script for 2D and 3D; the scenes differ only in `dimension`.
 ##
+## Rally and exit (#344): the building rallies to the mine by default (an entity rally: produced units
+## walk there and harvest); right-click (the `command` action) on the ground sets a point rally, on the
+## mine the entity rally again. A produced unit appears on the completion's exit cell (the rocks east of
+## the building block the nearest cells, so it steps around them) and walks to the rally. RouteMarkers
+## draws the rally with the waypoint marker.
+##
 ## Built from public modules only: the economy (C-17: CollectableComponent + EconomyModule stock),
 ## the population ledger (#343: PopulationModule), the production queue (C-18: ProductionComponent)
 ## and the event channels (E-05, E-06). The building provides BUILDING_POPULATION and each unit costs
@@ -18,6 +24,14 @@ const HARVEST_EVERY := 0.5
 const TEAM := 0
 const BUILDING_POPULATION := 2
 const UNIT_POPULATION := 1
+## World units a produced unit walks per second.
+const UNIT_SPEED := 4.0
+const BUILDING_GROUND := Vector2(-4, 0)
+const MINE_GROUND := Vector2(5, 0)
+## Ground cells east of the building that the placement world blocks.
+const ROCKS := Rect2(-3, -1, 1, 2)
+## Right-click this close to the mine (world units) rallies to the mine instead of the ground.
+const MINE_PICK_RADIUS := 1.5
 
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## Steps itself from _process when true; tests turn it off and call step().
@@ -31,8 +45,13 @@ var stock := -1
 var building: Node
 var production: ProductionComponent
 var mine: CollectableComponent
+var mine_host: Node
 var units: Array[Node] = []
 var unit_ids: Array[int] = []
+## The placement adapter the production exit search asks (base_builder_world.gd).
+var world: RefCounted
+## Draws the building's rally point (RouteMarkers2D or RouteMarkers3D).
+var rally_markers: Node
 var economy_channel := EventChannel.new()
 var production_channel := EventChannel.new()
 var log_economy: Array[StringName] = []
@@ -43,8 +62,10 @@ var _harvest_timer := 0.0
 var _worker := EntityId.pack(900, 1)
 var _label := Label.new()
 var _unit_scene: PackedScene
-var _next_unit_x := 0.0
 var _next_entity := 100
+var _unit_targets := {} # unit -> ground position it walks to
+var _unit_harvests := {} # unit -> true once it is harvesting at the mine
+var _unit_timers := {} # unit -> harvest timer
 
 
 func _ready() -> void:
@@ -59,7 +80,10 @@ func _ready() -> void:
 	production_channel.warn_without_listeners = false
 	economy_channel.subscribe(func(e: GameEvent) -> void: log_economy.append(e.name))
 	production_channel.subscribe(func(e: GameEvent) -> void: log_production.append(e.name))
+	world = load("res://demo/base_builder/base_builder_world.gd").new(dimension)
+	world.block(ROCKS)
 	_make_mine()
+	_make_rally_markers()
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
 	add_child(layer)
@@ -76,7 +100,7 @@ func _process(delta: float) -> void:
 		step()
 	# Scripted scenario: build, then keep one unit queued while there is gold.
 	if building == null:
-		place_building(Vector2(-4, 0))
+		place_building(BUILDING_GROUND)
 	elif production.get_count() == 0:
 		queue_unit()
 
@@ -85,11 +109,28 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and event is InputEventKey:
 		match (event as InputEventKey).keycode:
 			KEY_B:
-				place_building(Vector2(-4, 0))
+				place_building(BUILDING_GROUND)
 			KEY_Q:
 				queue_unit()
 			KEY_K:
 				remove_unit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if InputMap.has_action(&"command") and event.is_action_pressed(&"command") and event is InputEventMouse:
+		rally_at(GenreDemoView.screen_to_ground(dimension, get_viewport(), (event as InputEventMouse).position))
+
+
+## The right-click rally: on the mine, an entity rally to it; elsewhere a point rally. False without a
+## building or off the ground.
+func rally_at(ground: Vector2) -> bool:
+	if production == null or not ground.is_finite():
+		return false
+	if ground.distance_to(MINE_GROUND) <= MINE_PICK_RADIUS:
+		production.set_rally_target(mine_host.entity_id, GenreDemoView.from_ground(dimension, MINE_GROUND))
+	else:
+		production.set_rally_point(GenreDemoView.from_ground(dimension, ground))
+	return true
 
 
 ## Puts the building down. False when there already is one.
@@ -103,15 +144,23 @@ func place_building(ground: Vector2) -> bool:
 	production.max_queue_size = 3
 	production.cancel_refund_fraction = 1.0
 	production.channel = production_channel
+	var unit_size := 1.0 if dimension == 3 else GenreDemoView.SCALE_2D
+	production.footprint_size = Vector2(2, 2) * unit_size
+	production.exit_cell_size = unit_size
+	production.placement_world = world
+	world.block(Rect2(ground - Vector2(1, 1), Vector2(2, 2)))
 	host.add_child(production)
 	production.owner = host
 	production.set_physics_process(false)  # step() drives it
 	production.production_completed.connect(_on_produced)
 	production.production_blocked.connect(func(_scene: PackedScene) -> void: _refresh())
+	production.rally_changed.connect(_on_rally_changed)
 	add_child(host)  # after the owner is set, so the queue configures with the building's EntityId
 	production.use_population(population, TEAM)
 	# Placement is instant here, so construction completes now: the building starts providing.
 	population.add(host.entity_id, TEAM, BUILDING_POPULATION, 0)
+	rally_markers.markers.set_selection([host.entity_id] as Array[int])  # the one producer is always selected
+	production.set_rally_target(mine_host.entity_id, GenreDemoView.from_ground(dimension, MINE_GROUND))
 	_refresh()
 	return true
 
@@ -147,25 +196,80 @@ func remove_unit() -> bool:
 	if units.is_empty():
 		return false
 	population.remove(unit_ids.pop_front())
-	units.pop_front().queue_free()
+	var unit: Node = units.pop_front()
+	_unit_targets.erase(unit)
+	_unit_harvests.erase(unit)
+	_unit_timers.erase(unit)
+	unit.queue_free()
 	_refresh()
 	return true
 
 
-## One fixed step: the worker harvests on its timer and the queue advances.
+## Where `unit` walks to (its rally), on the ground plane; Vector2.INF when it stays put.
+func move_target(unit: Node) -> Vector2:
+	return _unit_targets.get(unit, Vector2.INF)
+
+
+## True once `unit` reached the mine it was rallied to and harvests there.
+func is_harvesting(unit: Node) -> bool:
+	return _unit_harvests.has(unit)
+
+
+## The ground position of `unit`.
+func ground_of(unit: Node) -> Vector2:
+	return GenreDemoView.to_ground(dimension, Vector2(unit.position.x, unit.position.z) if dimension == 3 else unit.position)
+
+
+## One fixed step: the worker harvests on its timer, units walk to their rally (harvesters collect too)
+## and the queue advances.
 func step() -> void:
 	if not mine.is_depleted:
 		_harvest_timer += STEP
 		if _harvest_timer >= HARVEST_EVERY:
 			_harvest_timer -= HARVEST_EVERY
 			mine.collect_into(stock, HARVEST_AMOUNT, _worker)
+	for unit in units:
+		_step_unit(unit)
 	if production != null:
 		production.advance(STEP)
 	_refresh()
 
 
+func _step_unit(unit: Node) -> void:
+	if _unit_harvests.has(unit):
+		_unit_timers[unit] = float(_unit_timers.get(unit, 0.0)) + STEP
+		if _unit_timers[unit] >= HARVEST_EVERY and not mine.is_depleted:
+			_unit_timers[unit] -= HARVEST_EVERY
+			mine.collect_into(stock, HARVEST_AMOUNT, _worker)
+		return
+	var target: Vector2 = _unit_targets.get(unit, Vector2.INF)
+	if target == Vector2.INF:
+		return
+	var at := ground_of(unit)
+	var next := at.move_toward(target, UNIT_SPEED * STEP)
+	GenreDemoView.place(dimension, unit, next)
+	if next.is_equal_approx(target):
+		_unit_targets.erase(unit)
+		if next.distance_to(MINE_GROUND) <= MINE_PICK_RADIUS:
+			_unit_harvests[unit] = true
+
+
+func _make_rally_markers() -> void:
+	rally_markers = RouteMarkers2D.new() if dimension == 2 else RouteMarkers3D.new()
+	if dimension == 2:
+		rally_markers.line_width = 3.0
+		rally_markers.marker_radius = 0.4 * GenreDemoView.SCALE_2D
+		rally_markers.font_size = 14
+	add_child(rally_markers)
+
+
+func _on_rally_changed(_rally: Dictionary) -> void:
+	rally_markers.markers.set_rally(building.entity_id, production.rally_route())
+
+
 func _make_mine() -> void:
-	var host := _make_host(Vector2(5, 0))
+	var host := _make_host(MINE_GROUND)
+	mine_host = host
 	GenreDemoView.marker(dimension, host, Color(0.9, 0.8, 0.2), 1.5)
 	mine = CollectableComponent.new()
 	mine.resource_type = "gold"
@@ -194,12 +298,16 @@ func _pack_unit() -> PackedScene:
 	return scene
 
 
-func _on_produced(scene: PackedScene) -> void:
+## The game's spawner: the unit appears on the exit cell and walks to the rally (a point: a move; the
+## mine: walk there and harvest). No free cell: it waits on the building's doorstep.
+func _on_produced(scene: PackedScene, exit: Vector2, rally: Dictionary) -> void:
 	var unit := scene.instantiate()
 	add_child(unit)
 	GenreDemoView.marker(dimension, unit, Color(0.3, 0.6, 0.9), 0.9)
-	_next_unit_x += 1.2
-	GenreDemoView.place(dimension, unit, Vector2(-4 + _next_unit_x, 3))
+	var spawn := GenreDemoView.to_ground(dimension, exit) if exit != Vector2.INF else BUILDING_GROUND + Vector2(0, 1.5)
+	GenreDemoView.place(dimension, unit, spawn)
+	if rally["kind"] != ProductionComponent.RALLY_NONE and rally["position"] != Vector2.INF:
+		_unit_targets[unit] = GenreDemoView.to_ground(dimension, rally["position"])
 	units.append(unit)
 	# The unit takes the population its production reserved.
 	_next_entity += 1
@@ -218,13 +326,17 @@ func _on_population_changed(team: int, used: int, capacity: int) -> void:
 
 func _refresh() -> void:
 	var blocked := production != null and production.is_population_blocked()
-	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d\nB: place building  Q: queue a unit  K: remove a unit" % [
+	var rally := "-"
+	if production != null:
+		rally = {ProductionComponent.RALLY_NONE: "none", ProductionComponent.RALLY_POINT: "point",
+			ProductionComponent.RALLY_ENTITY: "mine"}[production.get_rally()["kind"]]
+	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d (%d harvesting) | rally %s\nB: place building  Q: queue a unit  K: remove a unit  right-click: rally (ground or mine)" % [
 		gold() if stock >= 0 else 0, mine.resource_amount if mine != null else 0,
 		"yes" if building != null else "no",
 		population.used(TEAM) if population != null else 0, population.capacity(TEAM) if population != null else 0,
 		production.get_count() if production != null else 0,
 		(production.get_progress() * 100.0) if production != null else 0.0,
-		" population blocked" if blocked else "", units.size()]
+		" population blocked" if blocked else "", units.size(), _unit_harvests.size(), rally]
 
 
 class HostNode2D extends Node2D:

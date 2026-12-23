@@ -151,9 +151,15 @@ func _unit_scene() -> PackedScene:
 	return scene
 
 
-func _on_produced(scene: PackedScene) -> void:
+## `exit` is a free cell next to the building (on the ground plane: x, y in 2D, x, z in 3D); `rally` is
+## where the building sends its units (production.get_rally()). Moving the unit there is your game's call.
+func _on_produced(scene: PackedScene, exit: Vector2, _rally: Dictionary) -> void:
 	var unit := scene.instantiate()
 	add_child(unit)
+	if unit is Node3D:
+		unit.position = Vector3(exit.x, 0.0, exit.y)
+	else:
+		unit.position = exit
 	units.append(unit)
 	unit_produced.emit(unit)
 
@@ -190,6 +196,10 @@ the mine is empty; `production_log` shows `production_queued`, `production_start
   by default; call `follow_simulation(driver)` to advance one fixed step per simulation tick, or call
   `advance(seconds)` yourself for deterministic tests.
 - A full queue rejects the new item and leaves the queue unchanged.
+- `production_completed` hands over the exit cell and the rally point. Without a `placement_world` every
+  cell around `footprint_size` counts as free; give it the adapter your placement uses so units never
+  appear inside a wall. Set the rally with `set_rally_point(position)` or `set_rally_target(id, position)`,
+  or let a selected `BuildingEntity` take it from a right-click (the `command` action).
 - Cancelling refunds `floor(cost * cancel_refund_fraction)`; the default fraction is 0, so refunds are
   opt-in.
 

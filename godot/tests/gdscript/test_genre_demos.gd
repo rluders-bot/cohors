@@ -83,6 +83,57 @@ func test_base_builder_population_blocks_the_third_unit_until_one_is_removed(dim
 	assert_int(demo.population.used(demo.TEAM)).is_equal(2)
 
 
+## #344: the unit appears on a free exit cell (the rocks block the nearest ones), never inside the
+## footprint, and the default entity rally sends it to the mine to harvest.
+func test_base_builder_unit_exits_free_and_harvests_at_the_entity_rally(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(BASE_BUILDER[dimension])
+	demo.place_building(demo.BUILDING_GROUND)
+	assert_str(String(demo.production.get_rally()["kind"])).is_equal(String(ProductionComponent.RALLY_ENTITY))
+	assert_int(demo.production.get_rally()["target"]).is_equal(demo.mine_host.entity_id)
+	var exits: Array[Vector2] = []
+	demo.production.production_completed.connect(func(_s: PackedScene, e: Vector2, _r: Dictionary) -> void:
+		exits.append(GenreDemoView.to_ground(dimension, e)))
+	var steps := 0
+	while demo.units.is_empty() and steps < MAX_STEPS:
+		demo.queue_unit()
+		demo.step()
+		steps += 1
+	assert_int(exits.size()).is_equal(1)
+	var exit: Vector2 = exits[0]
+	assert_bool(demo.world.is_blocked(exit)).override_failure_message("exit %s is blocked" % exit).is_false()
+	assert_vector(exit).is_equal_approx(Vector2(-2.5, 1.5), Vector2(0.001, 0.001))
+	var unit: Node = demo.units[0]
+	assert_vector(demo.ground_of(unit)).is_equal_approx(exit, Vector2(0.001, 0.001))
+	assert_vector(demo.move_target(unit)).is_equal_approx(demo.MINE_GROUND, Vector2(0.001, 0.001))
+	for i in 120:
+		demo.step()
+	assert_bool(demo.is_harvesting(unit)).is_true()
+
+
+## #344: right-click on the ground is a point rally: the next unit walks there; the marker shows it.
+func test_base_builder_point_rally_moves_the_produced_unit(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(BASE_BUILDER[dimension])
+	demo.place_building(demo.BUILDING_GROUND)
+	assert_bool(demo.rally_at(Vector2(-4, 6))).is_true()
+	assert_str(String(demo.production.get_rally()["kind"])).is_equal(String(ProductionComponent.RALLY_POINT))
+	demo.rally_markers.markers.refresh()
+	assert_int(demo.rally_markers.markers.marker_count()).is_equal(1)
+	var steps := 0
+	while demo.units.is_empty() and steps < MAX_STEPS:
+		demo.queue_unit()
+		demo.step()
+		steps += 1
+	var unit: Node = demo.units[0]
+	assert_vector(demo.move_target(unit)).is_equal_approx(Vector2(-4, 6), Vector2(0.001, 0.001))
+	for i in 90:
+		demo.step()
+	assert_vector(demo.ground_of(unit)).is_equal_approx(Vector2(-4, 6), Vector2(0.001, 0.001))
+	assert_bool(demo.is_harvesting(unit)).is_false()
+	# Right-click on the mine returns to the entity rally.
+	demo.rally_at(demo.MINE_GROUND + Vector2(0.5, 0))
+	assert_int(demo.production.get_rally()["target"]).is_equal(demo.mine_host.entity_id)
+
+
 func test_demo_scripts_touch_no_private_member() -> void:
 	var pattern := RegEx.create_from_string("[A-Za-z_\\)\\]]\\._[a-z]")
 	for dir in ["res://demo/base_builder", "res://demo/combat", "res://demo/squads", "res://demo/common/genre"]:

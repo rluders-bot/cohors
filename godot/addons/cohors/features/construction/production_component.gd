@@ -4,7 +4,22 @@ class_name ProductionComponent
 ##
 ## The rules live in the C# ProductionModel; this node only holds what each queued item means (a
 ## PackedScene) and forwards the E-06 events. It never instantiates anything: when `production_completed`
-## fires, the listener (your game) decides what to spawn and where.
+## fires, the listener (your game) spawns the unit. The completion carries where (#344):
+##
+## - `exit`: the first free cell around the building's footprint, asked of `placement_world` (the same
+##   adapter object ConstructionBridge takes: `query(outline: PackedVector2Array) -> int`, 0 = free).
+##   Rings of `exit_cell_size` cells around `footprint_size` are tried from the inside out; within a ring
+##   the cell nearest the rally point comes first (else the +Y side), ties in ring order. Vector2.INF
+##   when every cell of `exit_search_rings` rings is blocked. Without a world every cell counts as free.
+## - `rally`: a copy of the rally point (see get_rally()): none, a ground position, or an entity target.
+##   The listener moves the unit to a point rally, or follows/harvests an entity rally.
+##
+## Positions are on the ground plane, as everywhere in the framework: (x, y) in 2D, (x, z) in 3D. The
+## footprint is axis-aligned and centred on the owner's position.
+##
+## Rally input: CommandManager turns the `command` action (right-click) into MOVE / FOLLOW / ATTACK for
+## the selection; a selected producer forwards it to apply_command(), which sets the rally (BuildingEntity
+## does this in its `_on_command_issued`). RouteMarkers draws a selected producer's rally as a waypoint.
 ##
 ## Time: by default the node advances in _physics_process with the physics step. Call
 ## follow_simulation(driver) to advance from the simulation tick instead (a fixed step per tick, never
@@ -22,11 +37,19 @@ class_name ProductionComponent
 signal production_queued(scene: PackedScene, index: int)
 signal production_started(scene: PackedScene)
 signal production_progress(scene: PackedScene, progress: float)
-signal production_completed(scene: PackedScene)
+## `exit` is the ground position to spawn the unit at (Vector2.INF: no free cell); `rally` is get_rally().
+signal production_completed(scene: PackedScene, exit: Vector2, rally: Dictionary)
 ## `refund` is 0 unless the policy refunds.
 signal production_cancelled(scene: PackedScene, refund: int)
 ## The item at the head waits for population capacity; `production_started` follows when it fits.
 signal production_blocked(scene: PackedScene)
+## The rally point was set or cleared; `rally` is get_rally().
+signal rally_changed(rally: Dictionary)
+
+## Rally kinds (get_rally()["kind"]).
+const RALLY_NONE := &"none"
+const RALLY_POINT := &"point"
+const RALLY_ENTITY := &"entity"
 
 ## Most items the queue holds, the one in progress included.
 @export var max_queue_size: int = 5
@@ -37,6 +60,17 @@ signal production_blocked(scene: PackedScene)
 ## Optional: E-06 events are emitted here (GameEvents.PRODUCTION_*), with this building's EntityId as
 ## the subject. Skipped while the building has no EntityId.
 @export var channel: EventChannel
+## The building's footprint on the ground plane, in world units, centred on the owner.
+@export var footprint_size := Vector2(2.0, 2.0)
+## Side of one exit cell (and of the square asked of the placement world for it), in world units.
+@export_range(0.01, 100.0, 0.01, "or_greater") var exit_cell_size := 1.0
+## Rings of cells around the footprint tried for the exit before giving up (Vector2.INF).
+@export_range(1, 64, 1, "or_greater") var exit_search_rings := 3
+
+## The placement adapter asked for free exit cells: any object with `query(outline: PackedVector2Array)
+## -> int` (0 free, 1 out of bounds, 2 blocked), e.g. the one ConstructionBridge.configure() takes. Null:
+## every cell is free.
+var placement_world: Object
 
 const MODEL_SCRIPT := "res://addons/cohors/dotnet/Production/ProductionModel.cs"
 
@@ -50,6 +84,7 @@ var _step_seconds: float = 0.0
 var _configured := false
 var _population: RefCounted
 var _team := 0
+var _rally := {"kind": RALLY_NONE, "position": Vector2.INF, "target": EntityId.INVALID}
 
 
 func _ready() -> void:
@@ -159,6 +194,98 @@ func get_scene(index: int) -> PackedScene:
 	return _scenes.get(_model.get_handle(index)) as PackedScene
 
 
+## The rally point: {"kind": RALLY_NONE / RALLY_POINT / RALLY_ENTITY, "position": Vector2 (the point, or
+## where the entity was when set; Vector2.INF for none), "target": the entity's EntityId (INVALID
+## unless RALLY_ENTITY)}. A copy.
+func get_rally() -> Dictionary:
+	return _rally.duplicate()
+
+
+func has_rally() -> bool:
+	return _rally["kind"] != RALLY_NONE
+
+
+## Rallies produced units to a ground position.
+func set_rally_point(position: Vector2) -> void:
+	if not position.is_finite():
+		push_warning("ProductionComponent: the rally point must be finite.")
+		return
+	_set_rally(RALLY_POINT, position, EntityId.INVALID)
+
+
+## Rallies produced units to an entity (follow, harvest, garrison: the listener decides). `position` is
+## where the target stands now; it orders the exit cells and places the marker.
+func set_rally_target(target: int, position: Vector2) -> void:
+	if not EntityId.is_valid(target):
+		push_warning("ProductionComponent: the rally target must be a valid EntityId.")
+		return
+	_set_rally(RALLY_ENTITY, position if position.is_finite() else Vector2.INF, target)
+
+
+func clear_rally() -> void:
+	_set_rally(RALLY_NONE, Vector2.INF, EntityId.INVALID)
+
+
+## Sets the rally from a CommandManager command (the `command` action on a selected producer): "move" to
+## a position sets a point, "follow" / "attack" on an entity sets an entity target, "stop" clears it.
+## `target` is what CommandManager passes: a Vector2/Vector3 for move, the target node for the others
+## (`context.target_id` is its EntityId). Returns false for anything else.
+func apply_command(command: String, target: Variant, context: Dictionary = {}) -> bool:
+	match command:
+		"move":
+			if target is Vector2 or target is Vector3:
+				set_rally_point(_to_plane(target))
+				return true
+		"follow", "attack":
+			var id: int = context.get("target_id", EntityId.INVALID)
+			if EntityId.is_valid(id):
+				set_rally_target(id, _ground_of(target as Node) if target is Node else Vector2.INF)
+				return true
+		"stop":
+			clear_rally()
+			return true
+	return false
+
+
+## The owner's ground position: (x, y) in 2D, (x, z) in 3D; Vector2.ZERO for a node with no position.
+func get_ground_position() -> Vector2:
+	return _ground_of(owner if owner != null else get_parent())
+
+
+## The first free exit cell around the footprint (see the class doc), or Vector2.INF.
+func find_exit_position() -> Vector2:
+	var center := get_ground_position()
+	var cell := maxf(exit_cell_size, 0.0001)
+	# No rally: a point straight in front (+Y) past the last ring, so the +Y side's middle comes first.
+	# Kept near: Vector2 is 32-bit, a far point would round the distances into false ties.
+	var front := center + Vector2(0.0, 2.0 * (absf(footprint_size.y) + 2.0 * cell * exit_search_rings))
+	var toward: Vector2 = _rally["position"] if _rally["position"] != Vector2.INF else front
+	var half := Vector2(cell, cell) * 0.5
+	for ring in range(1, exit_search_rings + 1):
+		var candidates := _ring_cells(center, ring, cell)
+		var order: Array[int] = []
+		for i in candidates.size():
+			order.append(i)
+		order.sort_custom(func(a: int, b: int) -> bool:
+			var da := candidates[a].distance_squared_to(toward)
+			var db := candidates[b].distance_squared_to(toward)
+			return da < db or (da == db and a < b))
+		for i in order:
+			var c := candidates[i]
+			if placement_world == null or int(placement_world.call(&"query", PackedVector2Array([
+					c - half, Vector2(c.x + half.x, c.y - half.y), c + half, Vector2(c.x - half.x, c.y + half.y)]))) == 0:
+				return c
+	return Vector2.INF
+
+
+## A route for RouteMarkers.set_rally(): from the building to the rally position. Empty without a rally
+## position.
+func rally_route() -> Dictionary:
+	if _rally["position"] == Vector2.INF:
+		return {}
+	return {"id": BaseComponent.entity_id_of(owner), "start": get_ground_position(), "waypoints": PackedVector2Array([_rally["position"]])}
+
+
 func _physics_process(delta: float) -> void:
 	_model.advance(delta)
 
@@ -206,9 +333,10 @@ func _on_progress(handle: int, progress: float) -> void:
 
 func _on_completed(handle: int) -> void:
 	var scene := _scenes.get(handle) as PackedScene
+	var exit := find_exit_position()
+	_emit_event(GameEvents.PRODUCTION_COMPLETED, handle, {"scene": scene, "exit_position": exit, "rally": get_rally()})
 	_scenes.erase(handle)
-	production_completed.emit(scene)
-	_emit_event(GameEvents.PRODUCTION_COMPLETED, handle, {"scene": scene})
+	production_completed.emit(scene, exit, get_rally())
 
 
 func _on_blocked(handle: int) -> void:
@@ -222,3 +350,38 @@ func _emit_event(event_name: StringName, handle: int, data: Dictionary) -> void:
 	var scene: PackedScene = _scenes.get(handle)
 	data["kind"] = scene.resource_path if scene != null else ""
 	channel.emit(GameEvent.create(event_name, owner.entity_id, EntityId.INVALID, null, data))
+
+
+func _set_rally(kind: StringName, position: Vector2, target: int) -> void:
+	_rally = {"kind": kind, "position": position, "target": target}
+	rally_changed.emit(get_rally())
+
+
+## Cells of ring `ring` around the footprint centred on `center`: the perimeter of the rectangle whose
+## half extents grow by (ring - 0.5) cells, sampled at most one cell apart. +Y side first, then -Y, then
+## the -X and +X sides without their corners.
+func _ring_cells(center: Vector2, ring: int, cell: float) -> PackedVector2Array:
+	var extent := footprint_size.abs() * 0.5 + Vector2(cell, cell) * (float(ring) - 0.5)
+	var nx := maxi(1, ceili(2.0 * extent.x / cell - 0.0001))
+	var ny := maxi(1, ceili(2.0 * extent.y / cell - 0.0001))
+	var cells := PackedVector2Array()
+	for side in [1.0, -1.0]:
+		for i in nx + 1:
+			cells.append(center + Vector2(-extent.x + 2.0 * extent.x * i / nx, side * extent.y))
+	for side in [-1.0, 1.0]:
+		for i in range(1, ny):
+			cells.append(center + Vector2(side * extent.x, -extent.y + 2.0 * extent.y * i / ny))
+	return cells
+
+
+static func _to_plane(world_position: Variant) -> Vector2:
+	return Vector2(world_position.x, world_position.z) if world_position is Vector3 else world_position
+
+
+static func _ground_of(node: Node) -> Vector2:
+	if node is Node3D:
+		var p := (node as Node3D).global_position if node.is_inside_tree() else (node as Node3D).position
+		return Vector2(p.x, p.z)
+	if node is Node2D:
+		return (node as Node2D).global_position if node.is_inside_tree() else (node as Node2D).position
+	return Vector2.ZERO

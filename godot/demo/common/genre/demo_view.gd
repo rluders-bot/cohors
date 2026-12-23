@@ -39,6 +39,25 @@ static func place(dimension: int, node: Node, ground: Vector2) -> void:
 		(node as Node2D).position = ORIGIN_2D + ground * SCALE_2D
 
 
+## The ground-plane position of a node position: (x, z) in 3D, back from 2D pixels in 2D (inverse of place).
+static func to_ground(dimension: int, position: Vector2) -> Vector2:
+	return position if dimension == 3 else (position - ORIGIN_2D) / SCALE_2D
+
+
+## A ground-plane position in the node space of `dimension`: (x, z) in 3D, pixels in 2D.
+static func from_ground(dimension: int, ground: Vector2) -> Vector2:
+	return ground if dimension == 3 else ORIGIN_2D + ground * SCALE_2D
+
+
+## The ground-plane point under `screen_position`, through the picking seam (C-03): the 2D canvas
+## inverse, or the 3D camera ray on y = 0. Vector2.INF when the ray misses the plane.
+static func screen_to_ground(dimension: int, viewport: Viewport, screen_position: Vector2) -> Vector2:
+	var hit: Variant = Picking.for_viewport(viewport).screen_to_world(screen_position)
+	if hit == null:
+		return Vector2.INF
+	return Vector2(hit.x, hit.z) if hit is Vector3 else to_ground(dimension, hit)
+
+
 ## A camera that sees the ground plane around the origin.
 static func camera(dimension: int, parent: Node) -> void:
 	if dimension == 3:

@@ -43,7 +43,7 @@ requirement the channel enforces is rejected. The enforced checks are the valid 
 | `ENTITY_DESTROYED` | `entity_destroyed` | valid `subject`; `other` is the killer |
 | `RESOURCE_COLLECTED` | `resource_collected` | valid `subject` (the node); `payload.resource_type`: String; `payload.amount`: int greater than 0; `payload.remaining`: int; `other` is the collector or invalid |
 | `RESOURCE_DEPLETED` | `resource_depleted` | valid `subject`; `payload.resource_type`: String |
-| `PRODUCTION_QUEUED`, `PRODUCTION_STARTED`, `PRODUCTION_PROGRESS`, `PRODUCTION_COMPLETED` | `production_queued`, `production_started`, `production_progress`, `production_completed` | valid `subject` (the producer); `payload.kind`; queued adds `index`, progress adds `progress` (0 to 1), completed adds `scene` |
+| `PRODUCTION_QUEUED`, `PRODUCTION_STARTED`, `PRODUCTION_PROGRESS`, `PRODUCTION_COMPLETED` | `production_queued`, `production_started`, `production_progress`, `production_completed` | valid `subject` (the producer); `payload.kind`; queued adds `index`, progress adds `progress` (0 to 1), completed adds `scene`, `exit_position` (`Vector2.INF` when no cell is free) and `rally` (`kind`, `position`, `target`) |
 | `OWNERSHIP_CHANGED` | `ownership_changed` | valid `subject` (the entity); `payload.previous_owner`, `new_owner`, `tick`, `revision`: `int`; one per accepted transfer, after the write |
 | `VISION_CHANGED`, `ENTITY_REVEALED`, `ENTITY_HIDDEN` | `vision_changed`, `entity_revealed`, `entity_hidden` | `payload.tick`: int and `payload.team`: int; no subject; one event per team and tick |
 | `MODULE_REGISTERED` | `module_registered` | `payload.module`: String |
