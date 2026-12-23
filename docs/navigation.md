@@ -120,6 +120,46 @@ within each domain backend's `query_budget`. Units stay in their domain; followi
 (boarding at a shore, landing at a pad) is not done by the system. Walkability clamps and steering groups
 are per domain too. Tests: `tests/gdscript/test_movement_system_domains.gd`. Demo: `demo/domains/`.
 
+### Movement domains: game test matrix (#346)
+
+The planned demo game ([rluders/cohors-game-demo](https://github.com/rluders/cohors-game-demo),
+`movement-domains-and-test-matrix.mdx`) lists 14 acceptance rows and six integration checkpoints for
+ground, naval and air units. `demo/domains/` is the map for the rows Cohors can answer: one tank, one
+boat and one aircraft (8 m) on a 40 × 30 grid with a ridge (top 3 m), a lake and a structure (top 4 m).
+
+| Matrix row | Answer | Test |
+|---|---|---|
+| Ground path | the tank goes around the ridge, never through a blocked cell | `test_domains_matrix.gd` (2D/3D) |
+| Water navigation | the boat crosses the lake on water cells only | `test_domains_matrix.gd` (2D/3D) |
+| Shore boundary | a boat ordered onto land fails `unreachable` and stays on the lake (no clamp to the nearest water) | `test_domains_matrix.gd` (2D/3D) |
+| Air movement | the aircraft flies straight over ridge, lake and structure; an order outside the map fails | `test_domains_matrix.gd` (2D/3D) |
+| Direct LOS blocked / clear, Naval LOS | ridge and structure tops block direct fire near the ground, not to or from the aircraft at altitude | `test_domains_matrix.gd` (`LineOfFireBridge`), `tests/csharp/DomainCombatTest.cs` (`AttackSystem`) |
+| Air-to-air, air-to-ground | `AttackSystem` hits at the entities' heights over ridge and structure, once | `DomainCombatTest.cs` |
+| Air target filter | only through the height rule: a weapon with `max_height_difference` 2 m cannot reach the aircraft | `test_domains_matrix.gd` (`AttackComponent`), `DomainCombatTest.cs` |
+| Vision height | `VisionGrid` with the height-aware policy and per-viewer eye heights: the aircraft sees the boat over the ridge, the tank does not; the ground right behind the ridge stays hidden | `test_domains_matrix.gd` |
+
+The ground vehicle footprint, air collision, range boundary and indirect fire rows are covered by the
+navigation profile, steering, attack and projectile tests, not by this map.
+
+Checkpoints, against the current source:
+
+1. Distinct ground, water and air navigation: yes (`MovementDomain`, one backend per domain).
+2. Simultaneous per-domain queries: yes (`DomainNavigation`, one batch per domain).
+3. Altitude kept through simulation and snapshots: **partly**. A node unit's height is its own `y`; the
+   `MovementSystem` never rewrites it and starts its queries from it. The simulation path has no height:
+   `SnapshotBuffer` (schema v1) and `SimulationWorld` hold (x, y) only, so an aircraft cannot live there.
+4. Attack range, target validation and line of fire in 3D: **partly**. `AttackSystem` tests line of fire
+   at the entities' heights. There is no target-layer (domain) mask: a ground weapon is kept off
+   aircraft only by `MaxHeightDifference`. The node path (`AttackComponent`) has no line-of-fire check.
+5. Height-aware vision for aircraft: **partly**. The `VisionGrid` backend takes one eye height per viewer,
+   but `VisionManager` feeds every viewer the same `viewer_eye_height` and ignores the unit's altitude,
+   and targets are sampled at ground level, so an aircraft behind a ridge is hidden from a viewer that
+   would see it at altitude.
+6. Projectiles against air and naval targets: **no**. `ProjectileSimulation` resolves hits on the
+   ground plane only; height and the arc are presentation.
+
+Each "partly" or "no" is a missing contract for a follow-up issue; the demo does not work around them.
+
 ## Grid world (C-08)
 
 `RTSFramework.Navigation.Grid.NavigationWorld` (`addons/cohors/dotnet/Navigation/Grid/`) is the grid

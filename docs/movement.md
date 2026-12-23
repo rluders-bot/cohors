@@ -23,6 +23,7 @@ stages are pure functions that you can test without a scene tree. One `MovementS
 | `tests/csharp/SteeringStagesTest.cs`, `tests/gdscript/test_movement_backend.gd` | stage tests and wrapper tests |
 | `tests/gdscript/test_unit_movement.gd` | unit regression tests: arrival, failure, walls, stuck recovery, 2D/3D parity |
 | `tests/gdscript/test_movement_system_domains.gd` | movement domains in the system: ground, water and air units, per-domain batches and clamps, the `demo/domains/` scenes (M11-01) |
+| `tests/gdscript/test_domains_matrix.gd` | the game test matrix rows on the `demo/domains/` map: ridge, lake, structure, altitude, line of fire and vision (#346) |
 | `native/rts_core/tests/test_steering.cpp`, `tests/gdscript/test_native_steering.gd` | native kernel tests and the managed/native equivalence tests |
 
 The stages use no Godot types (no `Node`, `SceneTree`, physics, or `Vector2`). They take their own
