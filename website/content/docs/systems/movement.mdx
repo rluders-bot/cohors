@@ -55,7 +55,8 @@ unit a `navigation_profile` with a `domain` (`water`, `air`, ...) and its paths 
 domain's backend only; set `MovementSystem.domain_navigation` to bind one backend per domain. Units of
 different domains are separate steering groups, so an aircraft does not push the tank under it. Without
 a `domain_navigation` the system serves the ground domain with its `navigation_backend`, unchanged. See
-the `demo/domains/` scenes (ground, water and air with a shore and a landing pad).
+the `demo/domains/` scenes (a ground, a water and an air unit with a ridge, a lake, a structure, a shore
+and a landing pad).
 
 The stages run in a fixed order: the target stage (seek toward a waypoint, arrive at the final point),
 then separation, then avoidance. The pipeline sums them in that order and caps the result at the max

@@ -560,7 +560,7 @@ Benchmark workloads live in `benchmarks/`, not `demo/`.
 | `demo/cover/` | directional cover from light and heavy walls, terrain tags | M8-09 |
 | `demo/squads/` | squads and individual units on one shared squad registry | M9-01 |
 | `demo/teams/` | two teams with a doctrine each: passive modifier and strategic ability, no commander entity | M10-04 |
-| `demo/domains/` | ground, water and air units on their own grid backends, with domain connectors | M11-01 (#297) |
+| `demo/domains/` | ground, water and air units on their own grid backends, with domain connectors; a ridge, a lake and a structure for the game test matrix | M11-01 (#297), #346 |
 | `demo/control_points/` | a sample objective mode: capture, contest and neutralize three control points | M11-02 (#295) |
 | `demo/path_scatter/` | `PathScatter3D` map authoring: fence posts and seeded trees along `Path3D`s, ground snap | #46 |
 

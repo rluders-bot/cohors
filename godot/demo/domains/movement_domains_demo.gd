@@ -1,11 +1,14 @@
 extends Node
-## Movement domains demo (M11-01): ground, water and air units move through one MovementSystem routed
-## through a DomainNavigation. Each domain has its own grid backend: ground is blocked over the lake,
+## Movement domains demo (M11-01, #346): one ground, one water and one air unit move through one
+## MovementSystem routed through a DomainNavigation, on a map with a ridge, a lake and a structure.
+## Each domain has its own grid backend: ground is blocked over the lake, the ridge and the structure,
 ## water is blocked over land, air is open. A shore joins ground and water, a landing pad joins ground
-## and air. The 2D and 3D scenes differ only in `dimension`; aircraft fly at AIR_HEIGHT in 3D.
-## Left click: every unit moves to the point inside its own domain (a tank cannot enter the lake, a
-## boat cannot go ashore). The overlay draws the cheapest cross-domain route of the first tank to the
-## point (find_route), which crosses the shore when the point is on the lake.
+## and air. The 2D and 3D scenes differ only in `dimension`; the aircraft flies at AIR_HEIGHT in 3D.
+## Left click: every unit moves to the point inside its own domain (the tank goes around the ridge and
+## cannot enter the lake, the boat cannot go ashore, the aircraft flies straight over everything). The
+## overlay draws the cheapest cross-domain route of the tank to the point (find_route), which crosses the
+## shore when the point is on the lake. In 3D the label also shows direct line of fire between the
+## units (LineOfFireBridge, M8-08) against the ridge and structure tops and the units' heights.
 
 const GRID_RESOURCE := "res://addons/cohors/dotnet/Navigation/NavigationGridResource.cs"
 const GRID_BACKEND := "res://addons/cohors/dotnet/Navigation/GridNavigationBackend.cs"
@@ -14,16 +17,25 @@ const WIDTH := 40
 const HEIGHT := 30
 ## The lake, in cells.
 const LAKE := Rect2i(16, 6, 12, 18)
+## The ridge, in cells: ground units go around its south end. Its top (world units) occludes direct fire.
+const RIDGE := Rect2i(9, 0, 2, 20)
+const RIDGE_TOP := 3.0
+## The structure on the east shore, in cells, and its top.
+const STRUCTURE := Rect2i(31, 11, 2, 4)
+const STRUCTURE_TOP := 4.0
 const WATER := &"water"
 const AIR := &"air"
-const AIR_HEIGHT := 6.0
+## Flight altitude of the aircraft (3D), above the ridge and the structure.
+const AIR_HEIGHT := 8.0
+## Height above a unit's position at which its line of fire starts and ends.
+const AIM_HEIGHT := 0.5
 const SHORE_GROUND := Vector2(14.5, 15.5)
 const SHORE_WATER := Vector2(17.5, 15.5)
 const PAD := Vector2(6.5, 6.5)
 const COLORS := {&"ground": Color(0.95, 0.55, 0.2), &"water": Color(0.2, 0.55, 0.95), &"air": Color(0.9, 0.9, 0.95)}
 const STARTS := {
-	&"ground": [Vector2(4.5, 22.5), Vector2(5.5, 23.5), Vector2(4.5, 24.5)],
-	&"water": [Vector2(20.5, 10.5), Vector2(22.5, 12.5)],
+	&"ground": [Vector2(4.5, 12.5)],
+	&"water": [Vector2(20.5, 10.5)],
 	&"air": [PAD],
 }
 
@@ -35,6 +47,8 @@ var navigation: DomainNavigation
 var units: Dictionary = {}
 ## The last route drawn (DomainNavigation legs).
 var route: Array = []
+## Direct line of fire over the ridge and structure tops (3D only; null in 2D).
+var line_of_fire: LineOfFireBridge
 
 var _profile: MovementProfile
 var _status: Dictionary = {}
@@ -67,12 +81,24 @@ func _ready() -> void:
 	movement = MovementSystem.new()
 	movement.domain_navigation = navigation
 	add_child(movement)
+	if dimension == SpatialDimension.DIM_3D:
+		line_of_fire = LineOfFireBridge.new()
+		line_of_fire.configure(WIDTH, HEIGHT, Vector2.ZERO, 1.0)
+		for area: Rect2i in [RIDGE, STRUCTURE]:
+			for cell in cells_in(area):
+				line_of_fire.set_occluder(cell.x, cell.y, RIDGE_TOP if area == RIDGE else STRUCTURE_TOP)
+		line_of_fire.commit()
 	_build_view()
 	for domain: StringName in STARTS:
 		units[domain] = []
 		for start: Vector2 in STARTS[domain]:
 			units[domain].append(_spawn(domain, start))
 	_update_label()
+
+
+func _physics_process(_delta: float) -> void:
+	if line_of_fire != null:
+		_update_label()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -82,8 +108,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			move_all(point)
 
 
-## Orders every unit to `point` on the plane, each in its own domain, and draws the route of the first
-## tank to it (on the lake: through the shore).
+## Orders every unit to `point` on the plane, each in its own domain, and draws the route of the tank to
+## it (on the lake: through the shore).
 func move_all(point: Vector2) -> void:
 	for domain: StringName in units:
 		for unit: Node in units[domain]:
@@ -100,6 +126,31 @@ func domain_at(point: Vector2) -> StringName:
 	return WATER if LAKE.has_point(Vector2i(point.floor())) else MovementDomain.GROUND
 
 
+## True when ground units cannot stand in `cell`: the lake, the ridge or the structure.
+func is_ground_blocked(cell: Vector2i) -> bool:
+	return LAKE.has_point(cell) or RIDGE.has_point(cell) or STRUCTURE.has_point(cell)
+
+
+## Direct line of fire from `from` to `to` (3D): LineOfFireBridge outcome (0 clear, 1 blocked, 2 invalid,
+## 3 out of bounds) of the segment between the two units' positions, AIM_HEIGHT above each, so an
+## aircraft's altitude counts. -1 in 2D, which has no height axis.
+func line_of_fire_between(from: Node3D, to: Node3D) -> int:
+	if line_of_fire == null:
+		return -1
+	var up := Vector3(0, AIM_HEIGHT, 0)
+	return line_of_fire.query_batch(PackedVector3Array([from.global_position + up]),
+		PackedVector3Array([to.global_position + up]))[0]
+
+
+## The cells of `area`, row by row.
+func cells_in(area: Rect2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for y in range(area.position.y, area.end.y):
+		for x in range(area.position.x, area.end.x):
+			cells.append(Vector2i(x, y))
+	return cells
+
+
 func _point(at: Vector2, height := 0.0) -> Variant:
 	return at if dimension == SpatialDimension.DIM_2D else Vector3(at.x, height, at.y)
 
@@ -114,8 +165,8 @@ func _backend(domain: StringName) -> Node:
 	elevation.resize(WIDTH * HEIGHT)
 	for y in HEIGHT:
 		for x in WIDTH:
-			var wet := LAKE.has_point(Vector2i(x, y))
-			if (domain == MovementDomain.GROUND and wet) or (domain == WATER and not wet):
+			var cell := Vector2i(x, y)
+			if (domain == MovementDomain.GROUND and is_ground_blocked(cell)) or (domain == WATER and not LAKE.has_point(cell)):
 				blocked[y * WIDTH + x] = 1
 	var grid: Resource = load(GRID_RESOURCE).new()
 	grid.set_cells(WIDTH, HEIGHT, 1.0, 8, Vector2.ZERO, cost, elevation, blocked)
@@ -179,10 +230,18 @@ func _update_label() -> void:
 	if _label == null:
 		return
 	var lines := PackedStringArray(["Left click: move every unit there, inside its own domain.",
-		"Line: the first tank's route (find_route); on the lake it crosses the shore."])
+		"Line: the tank's route (find_route); on the lake it crosses the shore."])
 	for domain: StringName in units:
 		for unit: Node in units[domain]:
 			lines.append("%s [%s]: %s" % [unit.name, domain, _status.get(unit, "")])
+	if line_of_fire != null and units.size() == STARTS.size():
+		var outcomes := ["clear", "blocked", "invalid", "out of bounds"]
+		var tank: Node3D = units[MovementDomain.GROUND][0]
+		var boat: Node3D = units[WATER][0]
+		var aircraft: Node3D = units[AIR][0]
+		lines.append("Line of fire: tank-aircraft %s, tank-boat %s, boat-aircraft %s" % [
+			outcomes[line_of_fire_between(tank, aircraft)], outcomes[line_of_fire_between(tank, boat)],
+			outcomes[line_of_fire_between(boat, aircraft)]])
 	_label.text = "\n".join(lines)
 
 
@@ -214,6 +273,8 @@ func _build_view() -> void:
 	_add_box(Vector3(LAKE.get_center().x, -0.05, LAKE.get_center().y), Vector3(LAKE.size.x, 0.2, LAKE.size.y), Color(0.15, 0.3, 0.6))
 	_add_box(Vector3((SHORE_GROUND.x + SHORE_WATER.x) * 0.5, 0.05, SHORE_GROUND.y), Vector3(SHORE_WATER.x - SHORE_GROUND.x + 1, 0.1, 1), Color(0.85, 0.8, 0.55))
 	_add_box(Vector3(PAD.x, 0.05, PAD.y), Vector3(2, 0.1, 2), Color(0.6, 0.6, 0.6))
+	_add_box(Vector3(RIDGE.get_center().x, RIDGE_TOP * 0.5, RIDGE.get_center().y), Vector3(RIDGE.size.x, RIDGE_TOP, RIDGE.size.y), Color(0.45, 0.38, 0.3))
+	_add_box(Vector3(STRUCTURE.get_center().x, STRUCTURE_TOP * 0.5, STRUCTURE.get_center().y), Vector3(STRUCTURE.size.x, STRUCTURE_TOP, STRUCTURE.size.y), Color(0.7, 0.7, 0.72))
 	var mesh := MeshInstance3D.new()
 	_route_mesh = ImmediateMesh.new()
 	mesh.mesh = _route_mesh
@@ -245,6 +306,8 @@ func _draw_2d() -> void:
 	_canvas.draw_rect(Rect2(LAKE), Color(0.15, 0.3, 0.6))
 	_canvas.draw_line(SHORE_GROUND, SHORE_WATER, Color(0.85, 0.8, 0.55), 0.6)
 	_canvas.draw_rect(Rect2(PAD - Vector2.ONE, Vector2(2, 2)), Color(0.6, 0.6, 0.6))
+	_canvas.draw_rect(Rect2(RIDGE), Color(0.45, 0.38, 0.3))
+	_canvas.draw_rect(Rect2(STRUCTURE), Color(0.7, 0.7, 0.72))
 	for leg: Dictionary in route:
 		var points: PackedVector2Array = leg.path
 		if points.size() > 1:
