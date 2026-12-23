@@ -18,6 +18,7 @@ lançadora lista todas.
 | Visão | névoa de guerra em grade, revelação, minimapa | M5 |
 | Construtor de base | posicionar um edifício, coletar, enfileirar e produzir uma unidade | M6 |
 | Combate e esquadrões | dois esquadrões em formação recebem ordens de esquadrão; corpo a corpo, projéteis e uma habilidade com recarga destroem um alvo; sobreposição de depuração (M6-08) | M6 |
+| Projéteis | projéteis instantâneos, em trajetória e em arco resolvidos pela simulação, atingindo um alvo em movimento (M6-03) | M6 |
 | Linha de tiro | uma parede bloqueia um tiro até ser destruída (M8-08) | M8 |
 | Coleta | coletores coletam e entregam como tarefas, políticas do jogo, cancelar e reatribuir (M8-03) | M8 |
 | Esquadrões | dois esquadrões e unidades individuais em um registro de esquadrões: ordens de esquadrão, transferência, despawn, dissolução (M9-01) | M9 |

@@ -65,16 +65,4 @@ Cover, suppression, morale, directional armour and AI opponents are out of scope
 paths, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target.
 `tests/gdscript/test_genre_demos.gd` checks that the scripts here touch no private framework member.
 
-# Projectile demo (M6-03)
-
-| Scene | What it shows |
-| --- | --- |
-| `projectile_2d.tscn` | instant, travelling, and arcing projectiles resolved by the simulation; travelling and arcing ones are drawn as `Node2D` visuals, instant ones resolve in the same tick and are not drawn in flight |
-| `projectile_3d.tscn` | the same with `Node3D` visuals (instant projectiles likewise not drawn); same script, same simulation |
-
-Every 1.5 s a shooter fires one projectile of each kind at a moving target. Hits resolve in
-`ProjectileSimulationBridge` at 30 Hz and reach the target's health through one damage callable; the
-visuals only follow the simulation state. This scene has no launcher entry (the folder's entry is the
-combat and squads demo); open it directly.
-
-The line-of-fire demo (M8-08) lives in `demo/line_of_fire/`.
+The projectile demo (M6-03) lives in `demo/projectiles/`; the line-of-fire demo (M8-08) lives in `demo/line_of_fire/`.

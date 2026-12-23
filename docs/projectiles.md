@@ -53,5 +53,5 @@ visual per projectile with `PresentationBindings`, and re-emits `effect(outcome,
 visual scene (sprite or mesh) and none of them touches damage. `ProjectileData` is the data resource;
 `ProjectileData.spawn(...)` spawns it, and `ProjectileAttackComponent.launch(...)` spawns from a unit.
 
-Demo: `demo/combat/projectile_2d.tscn`, `projectile_3d.tscn`. Tests: `tests/csharp/ProjectileSimulationTest.cs`,
+Demo: `demo/projectiles/projectile_2d.tscn`, `projectile_3d.tscn`. Tests: `tests/csharp/ProjectileSimulationTest.cs`,
 `tests/gdscript/test_projectile_presentation.gd`.

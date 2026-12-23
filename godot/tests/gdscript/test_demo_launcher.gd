@@ -9,7 +9,7 @@ const FIXTURES := "res://tests/fixtures/demo_discovery/"
 const CATALOG_ORDER := [
 	"Sandbox", "Navigation overlay", "Formation layouts", "Movement", "Movement domains",
 	"Crowd stress", "Presentation adapters", "MultiMesh crowd", "Simulation 5k", "Base builder",
-	"Combat and squads", "Squads", "Line of fire", "Vision overlay", "Cover and terrain", "Harvesting",
+	"Combat and squads", "Projectiles", "Squads", "Line of fire", "Vision overlay", "Cover and terrain", "Harvesting",
 	"Control points", "Team modifiers", "Construction",
 ]
 
@@ -91,3 +91,11 @@ func test_launcher_lists_every_entry_with_2d_and_3d_buttons() -> void:
 		assert_str(String(row.name)).is_equal(entries[i].title)
 		assert_bool((row.get_node("2D") as Button).disabled).is_equal(entries[i].scene_2d.is_empty())
 		assert_bool((row.get_node("3D") as Button).disabled).is_equal(entries[i].scene_3d.is_empty())
+
+
+func test_projectiles_demo_is_listed_with_2d_and_3d_scenes() -> void:
+	var entries := DemoCatalog.discover().filter(func(entry: DemoEntry) -> bool: return entry.title == "Projectiles")
+	assert_int(entries.size()).is_equal(1)
+	var entry: DemoEntry = entries[0]
+	assert_str(entry.scene_2d).is_equal("res://demo/projectiles/projectile_2d.tscn")
+	assert_str(entry.scene_3d).is_equal("res://demo/projectiles/projectile_3d.tscn")
