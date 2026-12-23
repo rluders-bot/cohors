@@ -3,6 +3,7 @@ namespace RTSFramework.Production;
 using System;
 using System.Collections.Generic;
 using RTSFramework.Core;
+using RTSFramework.Economy;
 
 /// <summary>
 /// One producer's queue (C-18, M6-05): ordered items, one in progress at a time, progress that only
@@ -13,6 +14,13 @@ using RTSFramework.Core;
 /// Events per call, in order: Queued; then (idle queue) Started; on <see cref="Advance"/>, per item
 /// touched: Progress, then Completed, then the next item's Started. Time left over after a completion
 /// carries into the next item, so a tick that crosses a boundary loses nothing. Each event fires once.
+///
+/// Population (#343): with a <see cref="PopulationLedger"/>, an item reserves its
+/// <see cref="ProductionItem.Population"/> for the queue's team when it would start, not when it is
+/// queued. If it does not fit, the queue holds in <see cref="ProductionStatus.PopulationBlocked"/>
+/// (one Blocked event), keeps its items and retries on every <see cref="Advance"/>; time spent blocked does
+/// not count. Cancelling the item in progress releases its reservation; completing it releases it right
+/// before Completed, so the listener that spawns the unit adds it to the ledger in its place.
 /// </summary>
 public sealed class ProductionQueue
 {
@@ -24,8 +32,19 @@ public sealed class ProductionQueue
 	private readonly ProductionEventSink? _sink;
 	private double _elapsed;
 	private double _lastProgress;
+	private readonly PopulationLedger? _population;
+	private bool _started;
+	private bool _blocked;
+	private int _reserved;
 
-	public ProductionQueue(EntityId producer, ProductionPolicy? policy = null, ProductionEventSink? sink = null)
+	/// <param name="population">Optional ledger the queue reserves from; null means no population limit.</param>
+	/// <param name="team">The team whose population the queue's items use.</param>
+	public ProductionQueue(
+		EntityId producer,
+		ProductionPolicy? policy = null,
+		ProductionEventSink? sink = null,
+		PopulationLedger? population = null,
+		int team = 0)
 	{
 		_policy = policy ?? new ProductionPolicy();
 		var problem = _policy.Validate();
@@ -35,9 +54,15 @@ public sealed class ProductionQueue
 		}
 		Producer = producer;
 		_sink = sink;
+		_population = population;
+		Team = team;
 	}
 
 	public EntityId Producer { get; }
+
+	public int Team { get; }
+
+	public PopulationLedger? Population => _population;
 
 	/// <summary>Items held, the one in progress included.</summary>
 	public int Count => _items.Count;
@@ -48,7 +73,14 @@ public sealed class ProductionQueue
 
 	public int MaxQueueSize => _policy.MaxQueueSize;
 
-	public bool IsProducing => _items.Count > 0;
+	/// <summary>True while the head item has started (and holds its population).</summary>
+	public bool IsProducing => _started;
+
+	public ProductionStatus Status =>
+		_items.Count == 0 ? ProductionStatus.Idle : _started ? ProductionStatus.Producing : ProductionStatus.PopulationBlocked;
+
+	/// <summary>Population the item in progress holds in the ledger; 0 when blocked, idle or unbound.</summary>
+	public int ReservedPopulation => _reserved;
 
 	/// <summary>Progress of the item in progress, 0..1; 0 when empty.</summary>
 	public double Progress => _items.Count == 0 ? 0 : ProgressOf(_items[0]);
@@ -71,11 +103,12 @@ public sealed class ProductionQueue
 
 	/// <summary>
 	/// Appends <paramref name="item"/>. A full queue or an invalid item (negative, NaN or infinite
-	/// duration or cost, null kind) is rejected and the queue does not change; the caller warns.
+	/// duration, negative cost or population) is rejected and the queue does not change; the caller warns.
+	/// Population is not checked here: an item waits for capacity only when it would start.
 	/// </summary>
 	public EnqueueStatus Enqueue(ProductionItem item)
 	{
-		if (!double.IsFinite(item.DurationSeconds) || item.DurationSeconds < 0 || item.Cost < 0)
+		if (!double.IsFinite(item.DurationSeconds) || item.DurationSeconds < 0 || item.Cost < 0 || item.Population < 0)
 		{
 			return EnqueueStatus.InvalidItem;
 		}
@@ -88,18 +121,23 @@ public sealed class ProductionQueue
 		Raise(ProductionEventKind.Queued, _items[index], 0, index);
 		if (_items.Count == 1)
 		{
-			StartActive();
+			TryStartActive();
 		}
 		return EnqueueStatus.Accepted;
 	}
 
 	/// <summary>
 	/// Advances the item in progress by <paramref name="seconds"/>. Non-positive or non-finite values do
-	/// nothing. Returns the number of items completed.
+	/// nothing. A population-blocked queue first retries its head item and advances only if it started.
+	/// Returns the number of items completed.
 	/// </summary>
 	public int Advance(double seconds)
 	{
 		if (_items.Count == 0 || !double.IsFinite(seconds) || seconds <= 0)
+		{
+			return 0;
+		}
+		if (!_started && !TryStartActive())
 		{
 			return 0;
 		}
@@ -122,18 +160,20 @@ public sealed class ProductionQueue
 			_elapsed = 0;
 			_lastProgress = 0;
 			completed++;
+			ReleaseActive();
 			Raise(ProductionEventKind.Completed, item, 1, 0);
-			if (_items.Count > 0)
+			if (_items.Count > 0 && !TryStartActive())
 			{
-				StartActive();
+				break;
 			}
 		}
 		return completed;
 	}
 
 	/// <summary>
-	/// Removes the item at <paramref name="index"/> (0 = in progress). Cancelling the active item starts
-	/// the next one from zero. The refund is <c>floor(cost * CancelRefundFraction)</c>, so 0 by default.
+	/// Removes the item at <paramref name="index"/> (0 = in progress). Cancelling the active item releases
+	/// its population and starts the next one from zero (or blocks it). The refund is
+	/// <c>floor(cost * CancelRefundFraction)</c>, so 0 by default.
 	/// </summary>
 	public CancelResult Cancel(int index = 0)
 	{
@@ -147,9 +187,10 @@ public sealed class ProductionQueue
 		{
 			_elapsed = 0;
 			_lastProgress = 0;
+			ReleaseActive();
 			if (_items.Count > 0)
 			{
-				StartActive();
+				TryStartActive();
 			}
 		}
 		var refund = (long)Math.Floor(item.Cost * _policy.CancelRefundFraction);
@@ -170,11 +211,38 @@ public sealed class ProductionQueue
 	private double ProgressOf(ProductionItem item) =>
 		item.DurationSeconds <= 0 ? 0 : Math.Min(1.0, _elapsed / item.DurationSeconds);
 
-	private void StartActive()
+	/// <summary>Starts the head item if its population fits; otherwise holds (one Blocked per hold).</summary>
+	private bool TryStartActive()
 	{
 		_elapsed = 0;
 		_lastProgress = 0;
-		Raise(ProductionEventKind.Started, _items[0], 0, 0);
+		var item = _items[0];
+		if (_population != null && !_population.TryReserve(Team, item.Population))
+		{
+			if (!_blocked)
+			{
+				_blocked = true;
+				Raise(ProductionEventKind.Blocked, item, 0, 0);
+			}
+			return false;
+		}
+		_reserved = _population != null ? item.Population : 0;
+		_started = true;
+		_blocked = false;
+		Raise(ProductionEventKind.Started, item, 0, 0);
+		return true;
+	}
+
+	/// <summary>Ends the head item's hold: gives its reservation back and clears the blocked state.</summary>
+	private void ReleaseActive()
+	{
+		if (_reserved > 0)
+		{
+			_population?.Release(Team, _reserved);
+		}
+		_reserved = 0;
+		_started = false;
+		_blocked = false;
 	}
 
 	private void EmitProgress(ProductionItem item)

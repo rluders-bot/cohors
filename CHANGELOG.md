@@ -57,6 +57,14 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   (a unit's `NavigationProfile.domain`, `structure` for buildings). `AttackComponent.target_layers`,
   `AbilityDefinition.TargetLayers`, `AbilitySpec.TargetLayers` and the `target_layers` ability definition key
   apply the same check to projectile launches and abilities. See `docs/combat.md`.
+- Population capacity (#343): `PopulationLedger` (`PopulationModule` in GDScript) counts per team the capacity
+  its entities provide (capped at a hard maximum, 200 by default) and the population they cost. Production
+  checks it when an item would start, not when it is queued: an item that does not fit holds the queue as
+  `ProductionStatus.PopulationBlocked` (`Blocked` event, `production_blocked`, `GameEvents.PRODUCTION_BLOCKED`)
+  until it fits; it reserves on start and releases on cancel. `ProductionItem.Population`,
+  `ProductionQueue`/`ProductionSystem` ledger arguments, `ProductionComponent.use_population(module, team)` and
+  `request(..., population)`, `population_changed` and `GameEvents.POPULATION_CHANGED`. The base-builder demo
+  shows the counter. See `docs/production.md`.
 
 ### Changed
 
@@ -76,6 +84,8 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   (`TargetLayers.of(target)`).
 - **Breaking:** `AbilityRuntimeBridge.set_target_states` takes six floats per target; the sixth is the
   target-layer id (`TargetLayers.of(node)`, `TargetLayers.GROUND` for the old behaviour).
+- `ProductionQueue.IsProducing` (and `is_producing()`) is true only while the head item has started; a
+  population-blocked queue holds items but is not producing. Without a population ledger nothing changes.
 
 ## [0.1.0] - 2026-12-23
 

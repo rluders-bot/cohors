@@ -109,11 +109,14 @@ func test_well_formed_events_of_every_domain_pass() -> void:
 		GameEvent.create(GameEvents.ORDER_FAILED, id, EntityId.INVALID, null, {"reason": "unreachable"}),
 		GameEvent.create(GameEvents.DAMAGE_APPLIED, id, EntityId.INVALID, null, {"amount": 5}),
 		GameEvent.create(GameEvents.ENTITY_DESTROYED, id),
+		GameEvent.create(GameEvents.POPULATION_CHANGED, EntityId.INVALID, EntityId.INVALID, null, {"team": 0, "used": 3, "capacity": 10}),
+		GameEvent.create(GameEvents.PRODUCTION_BLOCKED, id, EntityId.INVALID, null, {"kind": "unit"}),
 		GameEvent.create(&"my_custom_event"),
 	]
 	for event in events:
 		assert_str(event.validate()).override_failure_message("%s: %s" % [event.name, event.validate()]).is_empty()
-	assert_int(GameEvents.all().size()).is_equal(26)
+	assert_str(GameEvent.create(GameEvents.POPULATION_CHANGED).validate()).is_not_empty()
+	assert_int(GameEvents.all().size()).is_equal(28)
 
 
 func test_channel_saves_and_loads_as_a_resource() -> void:

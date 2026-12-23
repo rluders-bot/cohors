@@ -115,15 +115,15 @@ Extends `AttackComponent`. Source: `addons/cohors/features/combat/melee_attack_c
 
 ### `ProductionComponent`
 
-One building's production queue. `request(scene, seconds, cost)` queues; it emits `production_queued`, `production_started`, `production_progress`, `production_completed`, and `production_cancelled`, and E-06 events on a channel.
+One building's production queue. `request(scene, seconds, cost, population)` queues; it emits `production_queued`, `production_started`, `production_progress`, `production_completed`, `production_cancelled`, and `production_blocked`, and E-06 events on a channel. After `use_population(module, team)` an item reserves its population from a `PopulationModule` when it would start; if it does not fit the queue holds (`production_blocked`) and starts it on the first advance that fits.
 
 Extends `BaseComponent`. Contracts and events: C-18, E-06. Source: `addons/cohors/features/construction/production_component.gd`.
 
 - **Exports:** `max_queue_size`, `default_production_time`, `cancel_refund_fraction`, `channel`
 
-- **Signals:** `production_queued`, `production_started`, `production_progress`, `production_completed`, `production_cancelled`
+- **Signals:** `production_queued`, `production_started`, `production_progress`, `production_completed`, `production_cancelled`, `production_blocked`
 
-- **Methods:** `request(scene, duration, cost) -> bool`, `cancel(index) -> int`, `advance(seconds) -> int`, `follow_simulation(driver) -> void`, `unfollow_simulation() -> void`, `is_full() -> bool`, `is_empty() -> bool`, `is_producing() -> bool`, `get_count() -> int`, `get_progress() -> float`, `get_scene(index) -> PackedScene`
+- **Methods:** `request(scene, duration, cost, population) -> bool`, `cancel(index) -> int`, `advance(seconds) -> int`, `use_population(population, team) -> void`, `follow_simulation(driver) -> void`, `unfollow_simulation() -> void`, `is_full() -> bool`, `is_empty() -> bool`, `is_producing() -> bool`, `is_population_blocked() -> bool`, `get_count() -> int`, `get_progress() -> float`, `get_scene(index) -> PackedScene`
 
 ### `ProjectileAdapter2D`
 
@@ -259,6 +259,15 @@ Source: `addons/cohors/dotnet/Economy/EconomyModule.cs`. Contracts and events: C
 
 - **Methods:** `add_node(id, type, amount)`, `remove_node(id)`, `has_node(id)`, `remaining(id)`, `type_of(id)`, `is_depleted(id)`, `collect(node, requested, collector)`, `deplete(node, collector)`, `create_stock(capacity)`, `stock_amount(stock, type)`, `deposit(stock, type, amount)`, `withdraw(stock, type, amount)`, `collect_into(node, stock, requested, collector)`
 
+#### `PopulationModule`
+
+The Godot face of `PopulationLedger`: per-team population capacity (the providers' sum, capped at a hard maximum, 200 by default) and used count (consumers plus what production has reserved). Call `add` when a unit spawns or a building's construction completes and `remove` when it dies; give it to `ProductionComponent.use_population`.
+Source: `addons/cohors/dotnet/Economy/PopulationModule.cs`. Contracts and events: E-05 (`POPULATION_CHANGED`).
+
+- **Signals:** `population_changed(team, used, capacity)`
+
+- **Methods:** `add(entity, team, provides, costs) -> bool`, `remove(entity) -> bool`, `has(entity) -> bool`, `capacity(team) -> int`, `used(team) -> int`, `reserved(team) -> int`, `available(team) -> int`, `can_afford(team, amount) -> bool`, `get_hard_maximum() -> int`, `set_hard_maximum(hard_maximum) -> bool`
+
 #### `SquadBridge`
 
 The GDScript handle on one `Squad`: membership, leader, and order fan-out stay in C#. Orders arrive as one `move_requested` or `attack_requested` per live member, so your game decides how a member obeys. Liveness is yours (for example from a damage model) and is set with `set_alive`.
@@ -270,12 +279,12 @@ Source: `addons/cohors/dotnet/Gameplay/SquadBridge.cs`. Contracts and events: C-
 
 #### `ProductionModel`
 
-The GDScript-facing handle on one production queue, with `queued`, `started`, `progress`, and `completed` signals.
+The GDScript-facing handle on one production queue, with `queued`, `started`, `progress`, `completed`, and `blocked` signals.
 Source: `addons/cohors/dotnet/Production/ProductionModel.cs`. Contracts and events: C-18, E-06.
 
-- **Signals:** `queued`, `started`, `progress`, `completed`
+- **Signals:** `queued`, `started`, `progress`, `completed`, `blocked`
 
-- **Methods:** `configure(producer, max_queue_size, cancel_refund_fraction)`, `enqueue(handle, kind, duration_seconds, cost)`, `advance(seconds)`, `cancel(index)`, `clear()`, `get_count()`, `get_max_size()`, `is_full()`, `is_empty()`, `is_producing()`, `get_progress()`, `get_handle(index)`
+- **Methods:** `configure(producer, max_queue_size, cancel_refund_fraction)`, `use_population(population, team) -> bool`, `enqueue(handle, kind, duration_seconds, cost)`, `enqueue_with_population(handle, kind, duration_seconds, cost, population)`, `advance(seconds)`, `cancel(index)`, `clear()`, `get_count()`, `get_max_size()`, `is_full()`, `is_empty()`, `is_producing()`, `is_population_blocked()`, `get_status()`, `get_progress()`, `get_handle(index)`
 
 #### `ProjectileSimulationBridge`
 
@@ -423,10 +432,13 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `ITargetSource` | interface | Where the attack rules read target position, team, liveness and layer (the simulation, or a Node-side adapter). |  |
 | `ProductionEventSink` | delegate | Where a production queue sends E-06 events: called synchronously, in order, with each `ProductionEvent`. | E-06 |
 | `ProductionEvent` | record struct | One E-06 production event: kind, handle, queue index, and progress from 0 to 1. | E-06 |
-| `ProductionEventKind` | enum | E-06 event kinds, in the order one tick can raise them. | E-06 |
-| `ProductionItem` | record struct | What a production queue holds: a caller-owned handle, a kind, a duration in seconds, and a cost. | C-18 |
+| `PopulationChanged` | record struct | One team's population numbers changed: team, used, capacity. | E-05 |
+| `PopulationLedger` | class | Population capacity per team: providers' sum capped at a hard maximum, consumers plus production reservations; `Add` on spawn or construction complete, `Remove` on death. |  |
+| `ProductionEventKind` | enum | E-06 event kinds, in the order one tick can raise them; `Blocked` when the head item's population does not fit. | E-06 |
+| `ProductionItem` | record struct | What a production queue holds: a caller-owned handle, a kind, a duration in seconds, a cost, and the population the produced unit will use. | C-18 |
 | `ProductionPolicy` | record | Queue rules as data: maximum queue size and the cancel refund fraction (0 by default). | C-17, C-18 |
-| `ProductionQueue` | class | One producer's queue: ordered items, one in progress at a time, progress that only grows and stops at 1. | C-18 |
+| `ProductionQueue` | class | One producer's queue: ordered items, one in progress at a time, progress that only grows and stops at 1; reserves population on start when given a `PopulationLedger`. | C-18 |
+| `ProductionStatus` | enum | What a production queue is doing: `Idle`, `Producing`, or `PopulationBlocked`. | C-18 |
 | `ProductionSystem` | class | Production for simulation entities: one ProductionQueue per producer EntityId, all advanced by Step once per simulation tick. | C-18 |
 | `ProjectileEvent` | record struct | An effect for presentation: a projectile ended at Position (hit, timeout or lost). |  |
 | `ProjectileMotion` | enum | How a projectile travels: instant (resolves on its first step), travelling (homes on the target), or arcing (travelling with a parabolic height). |  |

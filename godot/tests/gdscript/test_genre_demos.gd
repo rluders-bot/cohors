@@ -53,6 +53,36 @@ func test_base_builder_resource_depletes_and_cancel_refunds(dimension: int, _nam
 	assert_bool(demo.production.is_empty()).is_true()
 
 
+func test_base_builder_population_blocks_the_third_unit_until_one_is_removed(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(BASE_BUILDER[dimension])
+	demo.place_building(Vector2(-4, 0))
+	assert_int(demo.population.capacity(demo.TEAM)).is_equal(demo.BUILDING_POPULATION)
+	for i in 600:
+		demo.step()
+	# Gold for three units; the building provides two.
+	for i in 3:
+		assert_bool(demo.queue_unit()).is_true()
+	var steps := 0
+	while demo.units.size() < 2 and steps < MAX_STEPS:
+		demo.step()
+		steps += 1
+	demo.step()
+	assert_int(demo.units.size()).is_equal(2)
+	assert_bool(demo.production.is_population_blocked()).is_true()
+	assert_int(demo.production.get_count()).is_equal(1)
+	assert_int(demo.population.used(demo.TEAM)).is_equal(2)
+	assert_array(demo.log_production).contains([GameEvents.PRODUCTION_BLOCKED])
+	assert_array(demo.log_economy).contains([GameEvents.POPULATION_CHANGED])
+	# A unit dies: the held unit starts and is produced.
+	assert_bool(demo.remove_unit()).is_true()
+	while demo.units.size() < 2 and steps < MAX_STEPS:
+		demo.step()
+		steps += 1
+	assert_int(demo.units.size()).is_equal(2)
+	assert_bool(demo.production.is_empty()).is_true()
+	assert_int(demo.population.used(demo.TEAM)).is_equal(2)
+
+
 func test_demo_scripts_touch_no_private_member() -> void:
 	var pattern := RegEx.create_from_string("[A-Za-z_\\)\\]]\\._[a-z]")
 	for dir in ["res://demo/base_builder", "res://demo/combat", "res://demo/squads", "res://demo/common/genre"]:

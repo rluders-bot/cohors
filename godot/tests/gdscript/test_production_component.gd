@@ -129,3 +129,56 @@ func test_simulation_ticks_advance_it_by_the_fixed_step() -> void:
 	driver.emit_signal(&"stepped", 3, 1, 0)
 	assert_bool(production.is_empty()).is_true()
 	assert_int(trail.count(&"completed")).is_equal(1)
+
+
+func _population() -> RefCounted:
+	return load("res://addons/cohors/dotnet/Economy/PopulationModule.cs").new()
+
+
+func test_population_blocks_the_start_and_resumes_when_a_provider_is_built() -> void:
+	var population := _population()
+	var changes: Array = []
+	population.population_changed.connect(func(team: int, used: int, capacity: int) -> void: changes.append([team, used, capacity]))
+	var channel := EventChannel.new()
+	channel.warn_without_listeners = false
+	var names: Array[StringName] = []
+	channel.subscribe(func(e: GameEvent) -> void: names.append(e.name))
+	var production := _make(5, 0.0, channel)
+	production.production_blocked.connect(func(_s: PackedScene) -> void: trail.append(&"blocked"))
+	production.use_population(population, 0)
+	# Queued, not refused: nothing provides population yet.
+	assert_bool(production.request(scene_a, 1.0, 0, 2)).is_true()
+	assert_bool(production.is_population_blocked()).is_true()
+	assert_bool(production.is_producing()).is_false()
+	production.advance(1.0)
+	assert_float(production.get_progress()).is_equal(0.0)
+	assert_array(trail).is_equal([&"queued", &"blocked"])
+	# A house completes construction: the next advance starts the unit.
+	assert_bool(population.add(EntityId.pack(40, 1), 0, 5, 0)).is_true()
+	production.advance(STEP)
+	assert_bool(production.is_producing()).is_true()
+	assert_int(population.used(0)).is_equal(2)
+	assert_int(population.reserved(0)).is_equal(2)
+	assert_array(names.slice(0, 3)).is_equal([GameEvents.PRODUCTION_QUEUED, GameEvents.PRODUCTION_BLOCKED, GameEvents.PRODUCTION_STARTED])
+	assert_array(changes).is_equal([[0, 0, 5], [0, 2, 5]])
+
+
+func test_population_cancel_and_freeing_release_and_teams_are_apart() -> void:
+	var population := _population()
+	population.add(EntityId.pack(40, 1), 0, 2, 0)
+	population.add(EntityId.pack(41, 1), 1, 2, 0)
+	var a := _make()
+	var b := _make()
+	a.use_population(population, 0)
+	b.use_population(population, 1)
+	a.request(scene_a, 1.0, 0, 2)
+	b.request(scene_b, 1.0, 0, 1)
+	b.request(scene_b, 1.0, 0, 1)
+	assert_int(population.used(0)).is_equal(2)
+	assert_int(population.used(1)).is_equal(1)
+	assert_bool(b.is_population_blocked()).is_false()
+	assert_int(a.cancel(0)).is_equal(0)
+	assert_int(population.used(0)).is_equal(0)
+	# Freeing a producer gives back what its item in progress held.
+	b.free()
+	assert_int(population.used(1)).is_equal(0)

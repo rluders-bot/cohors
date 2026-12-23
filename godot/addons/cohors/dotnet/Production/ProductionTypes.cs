@@ -7,8 +7,10 @@ using RTSFramework.Core;
 /// What a queue holds (C-18). The module never knows what an item is: <see cref="Handle"/> is the
 /// caller's opaque key (a GDScript wrapper keeps the PackedScene under it), <see cref="Kind"/> a free
 /// label. Producing an item means reporting completion; whoever listens spawns the result.
+/// <see cref="Population"/> is what the produced entity will cost in its team's population (#343): the
+/// queue reserves it when the item starts, so 0 never waits for capacity.
 /// </summary>
-public readonly record struct ProductionItem(int Handle, string Kind, double DurationSeconds, long Cost = 0);
+public readonly record struct ProductionItem(int Handle, string Kind, double DurationSeconds, long Cost = 0, int Population = 0);
 
 /// <summary>
 /// Queue rules as data (C-18). The cancel refund is zero unless this says otherwise: the module does not
@@ -39,13 +41,27 @@ public sealed record ProductionPolicy
 	}
 }
 
-/// <summary>E-06 event kinds, in the order one tick can raise them.</summary>
+/// <summary>
+/// E-06 event kinds. One tick raises them in this order: Queued, Started (or Blocked), Progress, Completed,
+/// then the next item's Started (or Blocked).
+/// </summary>
 public enum ProductionEventKind
 {
 	Queued,
 	Started,
 	Progress,
 	Completed,
+	/// <summary>The item at the head cannot start: its population does not fit. Raised once per hold.</summary>
+	Blocked,
+}
+
+/// <summary>What the queue is doing.</summary>
+public enum ProductionStatus
+{
+	Idle,
+	Producing,
+	/// <summary>The head item waits for population capacity; it starts on the first advance that fits it.</summary>
+	PopulationBlocked,
 }
 
 /// <summary>

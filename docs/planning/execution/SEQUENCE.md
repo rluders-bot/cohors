@@ -552,7 +552,7 @@ Benchmark workloads live in `benchmarks/`, not `demo/`.
 | `demo/simulation/` | 5,000 units from snapshots, MultiMesh, selection by ID and batched orders | M4-09 |
 | `demo/vision/` | grid fog, walls, facing cone, explored vs visible cells, overlay | M5-03 → M5-05 |
 | `demo/projectiles/` | instant, travelling and arcing projectiles resolved in the simulation | M6-03; own folder #318 |
-| `demo/base_builder/` | place a building, harvest, queue a unit and produce it | M6-07 |
+| `demo/base_builder/` | place a building, harvest, queue a unit and produce it; a population counter that holds the third unit | M6-07, #343 |
 | `demo/combat/` | squads, attacks, projectiles, abilities | M6-08 |
 | `demo/harvesting/` | collectors gather from nodes and deliver to drop-offs as harvest tasks | M8-03 (#292) |
 | `demo/construction/` | placement preview/commit, builder work, cancellation, host-spawned buildings; C&C build sidebar with ghost placement | M8-04 (#283), #14 |

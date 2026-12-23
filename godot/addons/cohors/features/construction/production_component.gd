@@ -12,6 +12,12 @@ class_name ProductionComponent
 ##
 ## Cancel refunds nothing unless `cancel_refund_fraction` > 0; the refund is only reported
 ## (`production_cancelled`), the listener applies it to its economy.
+##
+## Population (#343): after use_population(module, team), an item queued with a `population` cost
+## reserves it from the PopulationModule when it would start. If it does not fit, the queue holds
+## (`production_blocked`, is_population_blocked()) and starts it on the first advance that fits. Cancel
+## releases the reservation; completion releases it right before `production_completed`, so the
+## listener adds the spawned unit to the module in its place. Freeing the component releases it too.
 
 signal production_queued(scene: PackedScene, index: int)
 signal production_started(scene: PackedScene)
@@ -19,6 +25,8 @@ signal production_progress(scene: PackedScene, progress: float)
 signal production_completed(scene: PackedScene)
 ## `refund` is 0 unless the policy refunds.
 signal production_cancelled(scene: PackedScene, refund: int)
+## The item at the head waits for population capacity; `production_started` follows when it fits.
+signal production_blocked(scene: PackedScene)
 
 ## Most items the queue holds, the one in progress included.
 @export var max_queue_size: int = 5
@@ -40,6 +48,8 @@ var _next_handle: int = 1
 var _driver: Node
 var _step_seconds: float = 0.0
 var _configured := false
+var _population: RefCounted
+var _team := 0
 
 
 func _ready() -> void:
@@ -51,9 +61,30 @@ func _exit_tree() -> void:
 	unfollow_simulation()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _model != null:
+		_model.clear()  # a destroyed building gives back the population its item in progress held
+
+
+## Items reserve their population from `population` (a PopulationModule) for `team`; null removes
+## the limit. Drops anything queued (and what it held); call it before queueing.
+func use_population(population: RefCounted, team: int) -> void:
+	_population = population
+	_team = team
+	_ensure_configured()
+	_scenes.clear()
+	_model.use_population(_population, _team)
+
+
+## True while the head item waits for population capacity.
+func is_population_blocked() -> bool:
+	return _model.is_population_blocked()
+
+
 ## Queues `scene`. Returns false (with a warning) when the queue is full or the item is invalid.
-## `duration` < 0 uses default_production_time.
-func request(scene: PackedScene, duration: float = -1.0, cost: int = 0) -> bool:
+## `duration` < 0 uses default_production_time. `population` is what the produced unit will cost in
+## its team's population; it is checked when the item would start, not here.
+func request(scene: PackedScene, duration: float = -1.0, cost: int = 0, population: int = 0) -> bool:
 	if scene == null:
 		push_warning("ProductionComponent: cannot queue a null scene.")
 		return false
@@ -61,7 +92,7 @@ func request(scene: PackedScene, duration: float = -1.0, cost: int = 0) -> bool:
 	var handle := _next_handle
 	var seconds := default_production_time if duration < 0.0 else duration
 	_scenes[handle] = scene
-	if not _model.enqueue(handle, scene.resource_path, seconds, cost):
+	if not _model.enqueue_with_population(handle, scene.resource_path, seconds, cost, population):
 		_scenes.erase(handle)
 		return false
 	_next_handle += 1
@@ -145,12 +176,17 @@ func _ensure_configured() -> void:
 func _configure() -> void:
 	var producer := BaseComponent.entity_id_of(owner)
 	_configured = true
+	if _model != null:
+		_model.clear()  # releases the population the replaced queue held
 	_model = load(MODEL_SCRIPT).new()
 	_model.configure(producer, max_queue_size, cancel_refund_fraction)
+	if _population != null:
+		_model.use_population(_population, _team)
 	_model.connect(&"queued", _on_queued)
 	_model.connect(&"started", _on_started)
 	_model.connect(&"progress", _on_progress)
 	_model.connect(&"completed", _on_completed)
+	_model.connect(&"blocked", _on_blocked)
 
 
 func _on_queued(handle: int, index: int) -> void:
@@ -173,6 +209,11 @@ func _on_completed(handle: int) -> void:
 	_scenes.erase(handle)
 	production_completed.emit(scene)
 	_emit_event(GameEvents.PRODUCTION_COMPLETED, handle, {"scene": scene})
+
+
+func _on_blocked(handle: int) -> void:
+	production_blocked.emit(_scenes.get(handle))
+	_emit_event(GameEvents.PRODUCTION_BLOCKED, handle, {})
 
 
 func _emit_event(event_name: StringName, handle: int, data: Dictionary) -> void:

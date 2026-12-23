@@ -24,9 +24,11 @@ extends RefCounted
 ##                                                                            payload.resource_type: String
 ##                          RESOURCE_DEPLETED                                 subject required;
 ##                                                                            payload.resource_type: String
+##                          POPULATION_CHANGED (#343)                         no subject; payload.team, used,
+##                                                                            capacity: int
 ## E-06 production         PRODUCTION_QUEUED, PRODUCTION_STARTED,             subject (the producer) required;
-##                          PRODUCTION_PROGRESS, PRODUCTION_COMPLETED         payload.kind: String; QUEUED adds
-##                                                                            index, PROGRESS adds progress
+##                          PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,        payload.kind: String; QUEUED adds
+##                          PRODUCTION_BLOCKED (#343)                         index, PROGRESS adds progress
 ##                                                                            (0..1), COMPLETED adds scene
 ## E-07 vision (M5-03)      VISION_CHANGED, ENTITY_REVEALED, ENTITY_HIDDEN     one event per team and tick;
 ##                                                                            payload.tick, payload.team; no subject
@@ -56,10 +58,13 @@ const DAMAGE_APPLIED := &"damage_applied"
 const ENTITY_DESTROYED := &"entity_destroyed"
 const RESOURCE_COLLECTED := &"resource_collected"
 const RESOURCE_DEPLETED := &"resource_depleted"
+const POPULATION_CHANGED := &"population_changed"
 const PRODUCTION_QUEUED := &"production_queued"
 const PRODUCTION_STARTED := &"production_started"
 const PRODUCTION_PROGRESS := &"production_progress"
 const PRODUCTION_COMPLETED := &"production_completed"
+## The head item waits for population capacity; PRODUCTION_STARTED follows when it fits.
+const PRODUCTION_BLOCKED := &"production_blocked"
 const VISION_CHANGED := &"vision_changed"
 const ENTITY_REVEALED := &"entity_revealed"
 const ENTITY_HIDDEN := &"entity_hidden"
@@ -72,8 +77,8 @@ const DOMAINS := {
 	&"selection": [ENTITY_SELECTED, ENTITY_DESELECTED, SELECTION_CHANGED],
 	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED, ORDER_EXECUTION_FAILED],
 	&"combat": [DAMAGE_APPLIED, ENTITY_DESTROYED],
-	&"economy": [RESOURCE_COLLECTED, RESOURCE_DEPLETED],
-	&"production": [PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED],
+	&"economy": [RESOURCE_COLLECTED, RESOURCE_DEPLETED, POPULATION_CHANGED],
+	&"production": [PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED, PRODUCTION_BLOCKED],
 	&"vision": [VISION_CHANGED, ENTITY_REVEALED, ENTITY_HIDDEN],
 	&"ownership": [OWNERSHIP_CHANGED],
 	&"framework": [MODULE_REGISTERED, MODULE_WARNING],
@@ -83,7 +88,7 @@ const _NEEDS_SUBJECT: Array[StringName] = [
 	ENTITY_SPAWNED, ENTITY_DESPAWNED, ENTITY_SELECTED, ENTITY_DESELECTED,
 	ORDER_ISSUED, ORDER_COMPLETED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED, ORDER_EXECUTION_FAILED, DAMAGE_APPLIED, ENTITY_DESTROYED,
 	RESOURCE_COLLECTED, RESOURCE_DEPLETED,
-	PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,
+	PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED, PRODUCTION_BLOCKED,
 	OWNERSHIP_CHANGED,
 ]
 
@@ -110,6 +115,9 @@ static func check_requirements(event: GameEvent) -> String:
 		return "%s needs payload.resource_type (String)" % event.name
 	if event.name == RESOURCE_COLLECTED and not (event.payload.get("amount") is int and event.payload["amount"] > 0):
 		return "%s needs payload.amount (int > 0)" % event.name
+	if event.name == POPULATION_CHANGED and not (event.payload.get("team") is int
+			and event.payload.get("used") is int and event.payload.get("capacity") is int):
+		return "%s needs payload.team, used and capacity (int)" % event.name
 	if event.name in [VISION_CHANGED, ENTITY_REVEALED, ENTITY_HIDDEN] \
 			and not (event.payload.get("tick") is int and event.payload.get("team") is int):
 		return "%s needs payload.tick (int) and payload.team (int)" % event.name
