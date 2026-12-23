@@ -35,7 +35,8 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   (multiplier per damage type and armor class, one rounding, minimum damage), `DamageTypeMatrixResource` its
   GDScript form. Armor classes live in `DamageSystem` (`Register(..., armor)`, `SetArmorClass`).
   `AttackProfile.DamageType`, `ProjectileSpec.DamageType`, `AttackComponent.damage_type`,
-  `ProjectileData.damage_type`, `DamageableComponent.damage_types` / `armor_class`. Without a resolver,
+  `ProjectileData.damage_type`, `DamageableComponent.damage_types` / `armor_class`,
+  `AbilityDefinition.DamageType` (used by `DamageBoltEffect`). Without a resolver,
   damage is unchanged. See `docs/combat.md`.
 
 ### Changed
@@ -48,11 +49,9 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 - `ProjectileSimulationBridge.spawn` and `DamageModelBridge.apply_damage` are unchanged and untyped; the
   typed forms are the new `spawn_typed` and `apply_typed_damage`. `DamageableComponent.apply_damage` gains
   optional `damage_type` and `kind` arguments.
-
-### Deprecated
-
-- `DamageSystem.Apply(target, amount)` and `Apply(target, amount, source)`: use `Apply(in DamageRequest)`.
-  They still go through the resolver, as untyped `Attack` requests.
+- **Breaking:** `DamageSystem.Apply(target, amount[, source])` is replaced by `Apply(in DamageRequest)`.
+- **Breaking:** `AbilityLibraryBridge.effect_requested` gains a last `damage_type: int` argument
+  (`AbilityDefinition.DamageType`); add it to connected handlers.
 
 ## [0.1.0] - 2026-12-23
 

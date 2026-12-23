@@ -34,15 +34,17 @@ Types are in `addons/cohors/dotnet/Combat/DamageResolution.cs`.
 
 - **Request:** every source builds one `DamageRequest(Attacker, Target, Amount, Type, Source)`: the raw
   integer amount, an opaque `DamageTypeId` (`Untyped` = 0 by default) and the `DamageSourceKind`
-  (`Attack`, `Projectile`, `Ability`, `Area`). `DamageSystem.Apply(in DamageRequest)` is the entry point; the
-  deprecated `Apply(target, amount[, source])` overloads send an untyped `Attack` request through it.
+  (`Attack`, `Projectile`, `Ability`, `Area`). `DamageSystem.Apply(in DamageRequest)` is the only entry point.
 - **Resolver:** `DamageSystem.Resolver` (`IDamageResolver.Resolve(in DamageRequest) -> int`) is called
   exactly once per request, for every source, before `DamageModel.Apply`; an unknown target never reaches
   it. Null (the default) applies the raw amount: without a resolver, behaviour is exactly as before.
 - **Paths:** `AttackSystem` sends `AttackProfile.Damage`/`DamageType` as an `Attack` request.
   `ProjectileSimulation` hands `ProjectileSpec.Damage`/`DamageType` to its `IProjectileDamageSink` as a
   `Projectile` request; `DamageSystem` implements the sink, so wire the simulation to it and hits resolve
-  like everything else. `DamageBoltEffect` sends an untyped `Ability` request. Area damage is game code:
+  like everything else. `DamageBoltEffect` sends an `Ability` request of `AbilityDefinition.DamageType` (the runtime's
+  `AbilityEffectHandler` uses the same definition). GDScript gets the id as the last argument of
+  `AbilityLibraryBridge.effect_requested`; `DamageTypeMatrixResource.get_damage_type_id(name)` and
+  `get_damage_type_name(id)` convert between names and ids. Area damage is game code:
   send one `Area` request per entity in the area.
 - **Armor class:** stored in the damage registry, next to the health: `DamageSystem.Register(id, maxHealth,
   isRepairable, armor)`, `SetArmorClass`, `ArmorClassOf` (`IArmorClassSource`). `ArmorClassId.None` (0) is
@@ -52,7 +54,8 @@ Types are in `addons/cohors/dotnet/Combat/DamageResolution.cs`.
   is the resolver over it (usually `new DamageTypeMatrixResolver(matrix, damageSystem)`). `Apply` computes
   `raw × multiplier` once, rounds once (`HalfUp` default, `Down`, `Up`) and floors a positive hit at
   `MinimumDamage` (default 1; 0 allows immunity). Untyped damage, `ArmorClassId.None`, ids outside the table
-  and amounts <= 0 pass through unchanged. The product is computed in `decimal` with the multiplier read to
+  and amounts <= 0 pass through unchanged; a product at or above `int.MaxValue` saturates there. These
+  pass-through rules are the matrix's: a custom resolver sees every request and decides for itself. The product is computed in `decimal` with the multiplier read to
   7 significant digits, so an authored 0.7 is exactly 0.7 (5 × 0.7 = 3.5 → 4).
 - **Rounding with attributes:** `AttackAttributes` rounds the evaluated damage attribute to a whole number
   (half away from zero, floored at 0) because `AttackProfile.Damage` is an integer: that integer is the raw
@@ -63,7 +66,8 @@ Types are in `addons/cohors/dotnet/Combat/DamageResolution.cs`.
   `DamageTypes`, `ArmorClasses`, row-major `Multipliers` (one row per damage type; missing cells are 1),
   `Rounding`, `MinimumDamage`. Give it to `DamageableComponent.damage_types` with the entity's `armor_class`;
   `apply_damage(amount, source, damage_type, kind)` then resolves through the same
-  `DamageTypeMatrixResolver` (`DamageModelBridge.set_damage_types` and `apply_typed_damage`). An unknown armor class or damage type
+  `DamageTypeMatrixResolver` (`DamageModelBridge.set_damage_types` and `apply_typed_damage`). The bridge
+  reads the table and its names once, when bound: setting `damage_types` or `armor_class` rebinds it. An unknown armor class or damage type
   name warns and is unmodified. `AttackComponent.damage_type` and `ProjectileData.damage_type` carry the
   name; the projectile damage sink receives it as its fourth argument. C# code gets the matrix with
   `ToMatrix()` and the ids with `DamageTypeOf`/`ArmorClassOf`.
@@ -205,7 +209,7 @@ tests are in `tests/csharp/SquadRegistryTest.cs`.
 ## Abilities
 
 - `AbilityDefinition` (Resource) holds id, cooldown, range, target rule (`Hostile`, `Friendly`, `Any`),
-  an `EffectId`, and an `Amount`.
+  an `EffectId`, an `Amount`, and a `DamageType` (a `DamageTypeId` value, 0 = untyped; #337).
 - `Ability.TryUse` checks cooldown, target existence, liveness, team rule, then range (inclusive).
   A refusal returns an `AbilityFailure` (reason string for E-03 `OrderFailed`) and never starts the
   cooldown; a success starts it and runs the effect once.

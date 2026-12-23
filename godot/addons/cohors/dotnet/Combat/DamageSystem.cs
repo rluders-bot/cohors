@@ -1,6 +1,5 @@
 namespace RTSFramework.Combat;
 
-using System;
 using System.Collections.Generic;
 using RTSFramework.Core;
 
@@ -97,16 +96,6 @@ public sealed class DamageSystem : IArmorClassSource, IProjectileDamageSink
 		}
 		return result;
 	}
-
-	/// <summary>Deprecated: use <see cref="Apply(in DamageRequest)"/>. Sends an untyped <see cref="DamageSourceKind.Attack"/> request (resolved like any other).</summary>
-	[Obsolete("Use Apply(in DamageRequest): it carries the damage type and source kind.")]
-	public DamageResult Apply(EntityId target, int amount) =>
-		Apply(new DamageRequest(EntityId.Invalid, target, amount, DamageTypeId.Untyped, DamageSourceKind.Attack));
-
-	/// <inheritdoc cref="Apply(EntityId, int)"/>
-	[Obsolete("Use Apply(in DamageRequest): it carries the damage type and source kind.")]
-	public DamageResult Apply(EntityId target, int amount, EntityId source) =>
-		Apply(new DamageRequest(source, target, amount, DamageTypeId.Untyped, DamageSourceKind.Attack));
 
 	/// <summary>A projectile simulation can use the system as its sink: hits resolve like every other source.</summary>
 	int IProjectileDamageSink.Apply(in DamageRequest request) => Apply(request).Applied;

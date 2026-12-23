@@ -46,7 +46,9 @@ flowchart LR
   area damage all send a `DamageRequest` (raw amount, damage type, source kind) to `DamageSystem`, which
   calls your `IDamageResolver` once before the damage model subtracts health. `DamageTypeMatrix` (or the
   `DamageTypeMatrixResource` on a `DamageableComponent`) is the shipped table: a multiplier per damage type
-  and armor class, rounded once (half-up by default), at least 1 damage. Without a resolver, damage is raw.
+  and armor class, rounded once (half-up by default). A positive typed hit removes at least `MinimumDamage`
+  (1 by default; 0 allows immunity); untyped damage, unlisted ids and amounts <= 0 pass through unchanged.
+  Abilities carry their type in `AbilityDefinition.DamageType`. Without a resolver, damage is raw.
 - Range checks use simulation-plane distance, so they work in 2D and 3D.
 - **Hit resolution is simulation; the visible projectile is presentation.** A projectile node never
   applies damage.

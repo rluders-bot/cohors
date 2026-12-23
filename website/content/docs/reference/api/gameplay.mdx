@@ -192,7 +192,7 @@ These are Godot classes: create them with `load("res://addons/cohors/dotnet/<pat
 A Resource that holds an ability's data (target rule, range, cooldown, effect) authored in the editor, without logic. `EffectId` names an `IAbilityEffect` your game registers; the framework never interprets it.
 Source: `addons/cohors/dotnet/Gameplay/AbilityDefinition.cs`. Contracts and events: C-19.
 
-- **Exports:** `Id`, `CooldownSeconds`, `Range`, `TargetRule`, `EffectId`, `Amount`
+- **Exports:** `Id`, `CooldownSeconds`, `Range`, `TargetRule`, `EffectId`, `Amount`, `DamageType` (a damage type id, 0 = untyped; `DamageTypeMatrixResource.get_damage_type_id(name)` gives it)
 
 #### `AbilityBridge`
 
@@ -208,7 +208,7 @@ Source: `addons/cohors/dotnet/Gameplay/AbilityBridge.cs`. Contracts and events: 
 The effect registry for GDScript. `register_effect` reserves an `AbilityDefinition.EffectId`; a successful ability use emits `effect_requested`, and your handler does the work through the public contracts (damage, economy, commands). Signals are used instead of stored Callables because GDScript lambdas do not survive being kept on the C# side.
 Source: `addons/cohors/dotnet/Gameplay/AbilityLibraryBridge.cs`. Contracts and events: C-19.
 
-- **Signals:** `effect_requested(effect_id: String, ability: String, caster: int, target: int, amount: int)`
+- **Signals:** `effect_requested(effect_id: String, ability: String, caster: int, target: int, amount: int, damage_type: int)` (`damage_type` is `AbilityDefinition.DamageType`)
 
 - **Methods:** `register_effect(effect_id)`, `has_effect(effect_id) -> bool`
 
@@ -240,7 +240,7 @@ Source: `addons/cohors/dotnet/Combat/DamageModelBridge.cs`.
 A Resource that authors a damage type table by name: `DamageTypes`, `ArmorClasses`, row-major `Multipliers` (one row per damage type, one column per armor class; missing cells are 1), `Rounding` (`HalfUp`, `Down`, `Up`) and `MinimumDamage` (default 1). Give it to `DamageableComponent.damage_types`; C# code calls `ToMatrix()` for a `DamageTypeMatrix` and `DamageTypeOf`/`ArmorClassOf` for the ids.
 Source: `addons/cohors/dotnet/Combat/DamageTypeMatrixResource.cs`. Contracts and events: C-16.
 
-- **Methods:** `has_damage_type(name) -> bool`, `has_armor_class(name) -> bool`, `get_multiplier(damageType, armorClass) -> float`, `resolve(amount, damageType, armorClass) -> int`
+- **Methods:** `has_damage_type(name) -> bool`, `has_armor_class(name) -> bool`, `get_damage_type_id(name) -> int`, `get_damage_type_name(id) -> String`, `get_multiplier(damageType, armorClass) -> float`, `resolve(amount, damageType, armorClass) -> int`
 
 #### `EconomyModule`
 
@@ -373,7 +373,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `AbilityLibrary` | class | Maps AbilityDefinition.EffectId to the game's effect hook. |  |
 | `AbilityTargetRule` | enum | Who an ability may target, relative to the caster's team. |  |
 | `AbilityUsed` | record struct | An ability fired; carries the caster, target, and ability id. |  |
-| `ArmorClassId` | record struct | An opaque armor class; `None` (0) takes unmodified damage. | C-16 |
+| `ArmorClassId` | record struct | An opaque armor class; `DamageTypeMatrix` leaves damage against `None` (0) unchanged (a custom resolver decides for itself). | C-16 |
 | `AttackCompleted` | record struct | An attack finished and its damage went through the damage model (which emits E-04 itself). | E-04 |
 | `AttackFailed` | record struct | E-03 OrderFailed for an attack: Reason is AttackRules.Reason. | E-03 |
 | `AttackFailure` | enum | Why an attack was refused: no target, target missing or dead, friendly target, out of range, height out of range, or on cooldown. Each has an E-03 reason string. | C-16, E-03 |
@@ -386,14 +386,14 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `AttackerState` | record struct | An attacker's position on the ground plane (2D: x,y; 3D: x,z), its height (3D y; 0 in 2D) and team. |  |
 | `CancelResult` | record struct | The outcome of cancelling a production item, with the refund amount the policy allows. |  |
 | `DamageApplied` | record struct | E-04 DamageApplied: emitted once per application that removed health. | E-04 |
-| `DamageBoltEffect` | class | The minimal example effect: removes AbilityDefinition.Amount health from the target through DamageSystem (an untyped `Ability` request), so it emits the usual E-04 events. | C-16, E-04 |
+| `DamageBoltEffect` | class | The minimal example effect: removes AbilityDefinition.Amount health from the target through DamageSystem (an `Ability` request of `AbilityDefinition.DamageType`), so it emits the usual E-04 events. | C-16, E-04 |
 | `DamageModel` | class | The damage model: maximum health, current health, damage, overkill, death and repair in one place. | C-16 |
 | `DamageResult` | record struct | What one DamageModel.Apply call did. | C-16 |
 | `DamageRequest` | record struct | One request to remove health before resolution: attacker, target, raw amount, `DamageTypeId` and `DamageSourceKind`. | C-16 |
 | `DamageRounding` | enum | How `DamageTypeMatrix` rounds the scaled amount: `HalfUp`, `Down`, `Up`. | C-16 |
 | `DamageSourceKind` | enum | Which path a damage request came from: `Attack`, `Projectile`, `Ability`, `Area`. | C-16 |
 | `DamageSystem` | class | How damage reaches a simulation entity: `Apply(in DamageRequest)` runs the optional `Resolver` once, looks up the target's DamageModel and appends E-04 events to a buffer the host drains after the tick (and forwards to the event channel). Also the armor-class registry (`Register(..., armor)`, `SetArmorClass`, `ArmorClassOf`) and an `IProjectileDamageSink`. | C-16, E-04 |
-| `DamageTypeId` | record struct | An opaque damage type; `Untyped` (0) passes through every resolver unchanged. | C-16 |
+| `DamageTypeId` | record struct | An opaque damage type; `DamageTypeMatrix` passes `Untyped` (0) through unchanged (a custom resolver decides for itself). | C-16 |
 | `DamageTypeMatrix` | class | Damage types × armor classes → multiplier; applies it once, rounds once and floors a positive hit at `MinimumDamage`. | C-16 |
 | `DamageTypeMatrixResolver` | class | The shipped `IDamageResolver`: the target's armor class from an `IArmorClassSource` and a `DamageTypeMatrix`. | C-16 |
 | `EnqueueStatus` | enum | The outcome of queueing a production item: accepted, full, or invalid item. |  |

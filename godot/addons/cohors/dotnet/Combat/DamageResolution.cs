@@ -5,8 +5,8 @@ using RTSFramework.Core;
 
 /// <summary>
 /// An opaque damage type (#337). The game picks the values; Cohors attaches no meaning to them.
-/// <see cref="Untyped"/> (0) is the default of every attack, projectile and ability: a resolver passes it
-/// through unchanged.
+/// <see cref="Untyped"/> (0) is the default of every attack, projectile and ability:
+/// <see cref="DamageTypeMatrix"/> passes it through unchanged (a custom resolver decides for itself).
 /// </summary>
 public readonly record struct DamageTypeId(ushort Value)
 {
@@ -16,8 +16,8 @@ public readonly record struct DamageTypeId(ushort Value)
 }
 
 /// <summary>
-/// An opaque armor class (#337). <see cref="None"/> (0) is the default of every registered entity: a
-/// resolver passes damage against it through unchanged.
+/// An opaque armor class (#337). <see cref="None"/> (0) is the default of every registered entity:
+/// <see cref="DamageTypeMatrix"/> passes damage against it through unchanged (a custom resolver decides for itself).
 /// </summary>
 public readonly record struct ArmorClassId(ushort Value)
 {
@@ -88,7 +88,8 @@ public enum DamageRounding : byte
 /// (<c>1..DamageTypeCount</c>, <c>1..ArmorClassCount</c>); every cell starts at 1. <see cref="Apply"/>
 /// multiplies the raw amount once, rounds once with <see cref="Rounding"/>, and floors the result at
 /// <see cref="MinimumDamage"/>. Untyped damage, armor class <see cref="ArmorClassId.None"/>, ids outside the
-/// table and amounts &lt;= 0 pass through unchanged. Pure managed code; deterministic.
+/// table and amounts &lt;= 0 pass through unchanged; a product at or above <see cref="int.MaxValue"/> saturates
+/// there. Pure managed code; deterministic.
 /// </summary>
 /// <remarks>
 /// The product is computed in <see cref="decimal"/>, with the multiplier read to 7 significant digits, so an
@@ -148,15 +149,20 @@ public sealed class DamageTypeMatrix
 		{
 			return raw;
 		}
-		decimal scaled = raw * (decimal)_multipliers[index];
+		float multiplier = _multipliers[index];
+		// Saturate first: a huge multiplier would overflow the decimal conversion or product.
+		if ((double)raw * multiplier >= int.MaxValue)
+		{
+			return int.MaxValue;
+		}
+		decimal scaled = raw * (decimal)multiplier;
 		decimal rounded = Rounding switch
 		{
 			DamageRounding.Down => Math.Floor(scaled),
 			DamageRounding.Up => Math.Ceiling(scaled),
 			_ => Math.Round(scaled, MidpointRounding.AwayFromZero),
 		};
-		int result = rounded >= int.MaxValue ? int.MaxValue : (int)rounded;
-		return Math.Max(result, MinimumDamage);
+		return Math.Max((int)Math.Min(rounded, int.MaxValue), MinimumDamage);
 	}
 
 	private bool TryIndex(DamageTypeId type, ArmorClassId armor, out int index)

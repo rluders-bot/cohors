@@ -102,6 +102,12 @@ public partial class DamageTypeMatrixResource : Resource
 	/// <summary>True when <paramref name="name"/> is "" or a listed armor class.</summary>
 	public bool has_armor_class(string name) => string.IsNullOrEmpty(name) || IdOf(_armorClasses, name) != 0;
 
+	/// <summary>The id of a damage type name (its 1-based position; 0 for "" or an unknown name), e.g. for <c>AbilityDefinition.DamageType</c>.</summary>
+	public int get_damage_type_id(string name) => IdOf(_damageTypes, name);
+
+	/// <summary>The name of a damage type id; "" for 0 or an id outside <see cref="DamageTypes"/>.</summary>
+	public string get_damage_type_name(int id) => id >= 1 && id <= _damageTypes.Length ? _damageTypes[id - 1] : "";
+
 	/// <summary>The multiplier of <paramref name="damageType"/> against <paramref name="armorClass"/> (1 for unknown or empty names).</summary>
 	public float get_multiplier(string damageType, string armorClass) =>
 		ToMatrix().Multiplier(DamageTypeOf(damageType), ArmorClassOf(armorClass));
@@ -110,7 +116,8 @@ public partial class DamageTypeMatrixResource : Resource
 	public int resolve(int amount, string damageType, string armorClass) =>
 		ToMatrix().Apply(amount, DamageTypeOf(damageType), ArmorClassOf(armorClass));
 
-	private static ushort IdOf(string[] names, string name)
+	/// <summary>The 1-based position of <paramref name="name"/> in <paramref name="names"/>; 0 for "" or a missing name.</summary>
+	internal static ushort IdOf(string[] names, string name)
 	{
 		if (string.IsNullOrEmpty(name))
 		{

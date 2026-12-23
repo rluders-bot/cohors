@@ -139,9 +139,9 @@ public class DamageResolverTest
 	public void MatrixRejectsCellsOutsideTheTable()
 	{
 		var m = new DamageTypeMatrix(1, 1);
-		AssertThrown(() => m.SetMultiplier(DamageTypeId.Untyped, new ArmorClassId(1), 2f));
-		AssertThrown(() => m.SetMultiplier(new DamageTypeId(2), new ArmorClassId(1), 2f));
-		AssertThrown(() => m.SetMultiplier(new DamageTypeId(1), new ArmorClassId(1), -1f));
+		AssertThrown(() => m.SetMultiplier(DamageTypeId.Untyped, new ArmorClassId(1), 2f)).IsInstanceOf<System.ArgumentOutOfRangeException>();
+		AssertThrown(() => m.SetMultiplier(new DamageTypeId(2), new ArmorClassId(1), 2f)).IsInstanceOf<System.ArgumentOutOfRangeException>();
+		AssertThrown(() => m.SetMultiplier(new DamageTypeId(1), new ArmorClassId(1), -1f)).IsInstanceOf<System.ArgumentOutOfRangeException>();
 	}
 
 	[TestCase]
@@ -214,6 +214,43 @@ public class DamageResolverTest
 	}
 
 	[TestCase]
+	public void TypedAbilityCarriesItsDamageType()
+	{
+		var (damage, resolver) = System();
+		var def = new AbilityDefinition { Id = "shell", CooldownSeconds = 1f, Range = 10f, Amount = 6, DamageType = Siege.Value };
+		var ability = new Ability(def, new DamageBoltEffect());
+		ability.TryUse(Attacker, new AttackerState(new Vec2(0, 0), 0f, 0), Victim, new Targets(), damage);
+		AssertThat(resolver.Calls).ContainsExactly(new DamageRequest(Attacker, Victim, 6, Siege, DamageSourceKind.Ability));
+	}
+
+	[TestCase]
+	public void TypedAbilityGoesThroughTheMatrixOnce()
+	{
+		var damage = new DamageSystem();
+		damage.Register(Victim, 100, armor: Heavy);
+		damage.Resolver = new DamageTypeMatrixResolver(Matrix(), damage);
+		var def = new AbilityDefinition { Id = "shell", CooldownSeconds = 1f, Range = 10f, Amount = 6, DamageType = Siege.Value };
+		var ability = new Ability(def, new DamageBoltEffect());
+		AssertThat(ability.TryUse(Attacker, new AttackerState(new Vec2(0, 0), 0f, 0), Victim, new Targets(), damage))
+			.IsEqual(AbilityFailure.None);
+		AssertThat(Health(damage)).IsEqual(91); // 6 x 1.5 = 9, not 13.5 -> 14 (twice) or 6 (untyped)
+		AssertThat(damage.AppliedEvents.Count).IsEqual(1);
+		AssertThat(new AbilityDefinition { DamageType = 70000 }.GetDamageType()).IsEqual(DamageTypeId.Untyped);
+	}
+
+	[TestCase]
+	public void HugeMultipliersSaturateInsteadOfOverflowing()
+	{
+		var m = new DamageTypeMatrix(1, 1);
+		m.SetMultiplier(new DamageTypeId(1), new ArmorClassId(1), float.MaxValue);
+		AssertThat(m.Apply(1, new DamageTypeId(1), new ArmorClassId(1))).IsEqual(int.MaxValue);
+		m.SetMultiplier(new DamageTypeId(1), new ArmorClassId(1), 1e20f);
+		AssertThat(m.Apply(int.MaxValue, new DamageTypeId(1), new ArmorClassId(1))).IsEqual(int.MaxValue);
+		m.SetMultiplier(new DamageTypeId(1), new ArmorClassId(1), 2f);
+		AssertThat(m.Apply(int.MaxValue, new DamageTypeId(1), new ArmorClassId(1))).IsEqual(int.MaxValue);
+	}
+
+	[TestCase]
 	public void AreaRequestsResolveOncePerTarget()
 	{
 		var (damage, resolver) = System();
@@ -226,20 +263,6 @@ public class DamageResolverTest
 		AssertThat(resolver.Calls.Count).IsEqual(2);
 		AssertThat(resolver.Calls[1]).IsEqual(new DamageRequest(Attacker, other, 20, Siege, DamageSourceKind.Area));
 		AssertThat(Health(damage)).IsEqual(90);
-	}
-
-	[TestCase]
-	public void DeprecatedRawOverloadsStillGoThroughTheResolver()
-	{
-		var (damage, resolver) = System();
-#pragma warning disable CS0618 // the deprecated entry points under test
-		damage.Apply(Victim, 10, Attacker);
-		damage.Apply(Victim, 4);
-#pragma warning restore CS0618
-		AssertThat(resolver.Calls).ContainsExactly(
-			new DamageRequest(Attacker, Victim, 10, DamageTypeId.Untyped, DamageSourceKind.Attack),
-			new DamageRequest(EntityId.Invalid, Victim, 4, DamageTypeId.Untyped, DamageSourceKind.Attack));
-		AssertThat(Health(damage)).IsEqual(93);
 	}
 
 	[TestCase]
@@ -304,5 +327,28 @@ public class DamageResolverTest
 		AssertThat((int)hit["applied"]).IsEqual(14);
 		AssertThat((int)bridge.apply_typed_damage(9, Attacker.ToGodot(), Victim.ToGodot(), "", 0)["applied"]).IsEqual(9);
 		AssertThat(bridge.get_current_health()).IsEqual(100 - 9 - 14 - 9);
+	}
+
+	[TestCase]
+	public void NodeBridgeKeepsTheNamesItWasBoundWith()
+	{
+		var res = new DamageTypeMatrixResource
+		{
+			DamageTypes = new[] { "kinetic", "siege" },
+			ArmorClasses = new[] { "heavy" },
+			Multipliers = new[] { 0.25f, 1.5f },
+		};
+		var bridge = new DamageModelBridge();
+		bridge.configure(100, true);
+		bridge.set_damage_types(res, "heavy");
+		res.DamageTypes = new[] { "siege", "kinetic" }; // edited after binding
+		res.Multipliers = new[] { 1.5f, 0.25f };
+		var hit = bridge.apply_typed_damage(8, Attacker.ToGodot(), Victim.ToGodot(), "kinetic", 0);
+		AssertThat((int)hit["applied"]).IsEqual(2); // the bound table: kinetic x0.25
+		bridge.set_damage_types(res, "heavy"); // rebinding reads the new table
+		AssertThat((int)bridge.apply_typed_damage(8, Attacker.ToGodot(), Victim.ToGodot(), "kinetic", 0)["applied"]).IsEqual(2);
+		AssertThat(res.get_damage_type_id("kinetic")).IsEqual(2);
+		AssertThat(res.get_damage_type_name(1)).IsEqual("siege");
+		AssertThat(res.get_damage_type_name(9)).IsEqual("");
 	}
 }

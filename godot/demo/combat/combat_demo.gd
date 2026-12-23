@@ -309,11 +309,13 @@ func _apply_projectile_damage(target: int, amount: int, source: int, damage_type
 	return applied
 
 
-func _on_bolt_effect(effect_id: String, _ability: String, caster: int, target: int, amount: int) -> void:
+# The bolt's damage type comes from its AbilityDefinition, as an id of the damage type table.
+func _on_bolt_effect(effect_id: String, _ability: String, caster: int, target: int, amount: int,
+		damage_type: int) -> void:
 	if effect_id != BOLT_EFFECT or not is_alive(target):
 		return
-	damage_by_kind["ability"] += (units[target] as CombatUnit).health.apply_damage(amount, caster, ENERGY,
-			DamageableComponent.DamageSource.ABILITY)
+	damage_by_kind["ability"] += (units[target] as CombatUnit).health.apply_damage(amount, caster,
+			damage_types.get_damage_type_name(damage_type), DamageableComponent.DamageSource.ABILITY)
 
 
 func _on_combat_event(event: GameEvent) -> void:
@@ -394,6 +396,7 @@ func _setup_bolt() -> void:
 	definition.Range = 9.0
 	definition.EffectId = BOLT_EFFECT
 	definition.Amount = 20
+	definition.DamageType = damage_types.get_damage_type_id(ENERGY)
 	abilities.register_effect(BOLT_EFFECT)
 	abilities.effect_requested.connect(_on_bolt_effect)
 	var configured := bolt.configure(definition, abilities)

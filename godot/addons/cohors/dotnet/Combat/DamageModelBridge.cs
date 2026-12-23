@@ -23,7 +23,8 @@ public partial class DamageModelBridge : RefCounted
 	}
 
 	private DamageModel _model = new(0);
-	private DamageTypeMatrixResource? _types;
+	// The damage type names the bound matrix was compiled with: ids stay consistent if the resource changes later.
+	private string[]? _typeNames;
 	private IDamageResolver? _resolver;
 	private readonly System.Collections.Generic.HashSet<string> _warned = new();
 
@@ -40,22 +41,25 @@ public partial class DamageModelBridge : RefCounted
 
 	/// <summary>
 	/// Resolves hits through <paramref name="types"/> against <paramref name="armorClass"/> ("" = no armor).
-	/// Null removes the resolver. Warns when the armor class is not listed in the table.
+	/// Null removes the resolver. Warns when the armor class is not listed in the table. The table is read
+	/// once, here: call it again after editing the resource.
 	/// </summary>
 	public void set_damage_types(DamageTypeMatrixResource? types, string armorClass)
 	{
-		_types = types;
 		_warned.Clear();
 		if (types == null)
 		{
 			_resolver = null;
+			_typeNames = null;
 			return;
 		}
 		if (!types.has_armor_class(armorClass))
 		{
 			GD.PushWarning($"DamageModelBridge: armor class \"{armorClass}\" is not in the damage type table; the entity takes unmodified damage.");
 		}
-		_resolver = new DamageTypeMatrixResolver(types.ToMatrix(), new FixedArmor { Armor = types.ArmorClassOf(armorClass) });
+		var matrix = types.ToMatrix();
+		_typeNames = (string[])types.DamageTypes.Clone();
+		_resolver = new DamageTypeMatrixResolver(matrix, new FixedArmor { Armor = types.ArmorClassOf(armorClass) });
 	}
 
 	/// <summary>
@@ -67,9 +71,9 @@ public partial class DamageModelBridge : RefCounted
 	public Dictionary apply_typed_damage(int amount, long source, long target, string damageType, int sourceKind)
 	{
 		int resolved = amount;
-		if (_resolver != null && _types != null)
+		if (_resolver != null && _typeNames != null)
 		{
-			var type = _types.DamageTypeOf(damageType);
+			var type = new DamageTypeId(DamageTypeMatrixResource.IdOf(_typeNames, damageType));
 			if (type.IsUntyped && !string.IsNullOrEmpty(damageType) && _warned.Add(damageType))
 			{
 				GD.PushWarning($"DamageModelBridge: damage type \"{damageType}\" is not in the damage type table; treated as untyped.");
