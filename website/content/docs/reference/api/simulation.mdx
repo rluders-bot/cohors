@@ -71,13 +71,21 @@ Extends `RefCounted`. Contracts and events: C-13, C-14. Source: `addons/cohors/f
 
 - **Methods:** `has_entity(_id) -> bool`, `entity_ids() -> PackedInt64Array`, `position_of(_id) -> Vector3`, `previous_position_of(id) -> Vector3`, `facing_of(_id) -> float`, `previous_facing_of(id) -> float`, `visual_state_of(_id) -> int`
 
+### `SnapshotBufferPresentation`
+
+A `PresentationSnapshot` over the committed tick of a `SnapshotBuffer`, so Node adapters can follow simulated units. Positions are `Vector3(x, height, y)`: `PresentationAdapter3D` places the node at the unit's height, `PresentationAdapter2D` reads `(x, z)` and ignores it.
+
+Extends `PresentationSnapshot`. Contracts and events: C-13, C-14. Source: `addons/cohors/features/presentation/snapshot_buffer_presentation.gd`.
+
+- **Methods:** `from_feed(feed) -> SnapshotBufferPresentation` (static; one `MultiMeshFeed.get_presentation_states()` call per tick), `load_states(states) -> void`, and the `PresentationSnapshot` methods.
+
 ### `SimulationFacade`
 
 The GDScript facade over the C# `SimulationDriver`: it owns one driver, steps the world at a fixed 30 Hz with capped catch-up, and talks to it in packed arrays.
 
 Extends `Node`. Contracts and events: C-12. Source: `addons/cohors/features/simulation/simulation_facade.gd`.
 
-- **Methods:** `prepare(profile) -> bool`, `create_units(positions) -> PackedInt64Array`, `submit_moves(ids, targets) -> bool`, `submit_stops(ids) -> void`, `step_once() -> void`, `get_snapshot() -> SimulationSnapshot`, `get_tick() -> int`, `get_total_dropped_steps() -> int`, `submit_move_orders(ids, offsets, targets, policies = []) -> bool` (`policies` holds one `OrderPolicy` per row; empty means `REPLACE` for every row), `submit_stop_orders(ids, offsets) -> bool`, `get_orders(id) -> Array[Dictionary]`, `drain_order_events() -> Dictionary`, `emit_order_events(channel) -> int`, `contains(id) -> bool`, `get_position(id) -> Vector2`, `query_rect(rect) -> PackedInt64Array`, `query_circle(center, radius, max_results) -> PackedInt64Array`, `was_last_query_truncated() -> bool`, `get_rejected_commands() -> int`, `filter_live(ids) -> PackedInt64Array`, `get_positions(ids) -> PackedVector2Array`, `prepare_navigation(width_cells, height_cells, cell_size, blocked) -> bool`, `get_stage_milliseconds() -> PackedFloat64Array`, `get_alpha() -> float`, `get_unit_count() -> int`, `get_kernel_backend() -> String`
+- **Methods:** `prepare(profile) -> bool`, `create_units(positions, domain = &"ground", altitude = 0.0) -> PackedInt64Array` (`domain` is a `NavigationProfile.domain` id: `&"air"` units fly at the constant `altitude`, ground and water units follow the surface), `submit_moves(ids, targets) -> bool`, `submit_stops(ids) -> void`, `step_once() -> void`, `get_snapshot() -> SimulationSnapshot`, `get_tick() -> int`, `get_total_dropped_steps() -> int`, `submit_move_orders(ids, offsets, targets, policies = []) -> bool` (`policies` holds one `OrderPolicy` per row; empty means `REPLACE` for every row), `submit_stop_orders(ids, offsets) -> bool`, `get_orders(id) -> Array[Dictionary]`, `drain_order_events() -> Dictionary`, `emit_order_events(channel) -> int`, `contains(id) -> bool`, `get_position(id) -> Vector2`, `query_rect(rect) -> PackedInt64Array`, `query_circle(center, radius, max_results) -> PackedInt64Array`, `was_last_query_truncated() -> bool`, `get_rejected_commands() -> int`, `filter_live(ids) -> PackedInt64Array`, `get_positions(ids) -> PackedVector2Array`, `prepare_navigation(width_cells, height_cells, cell_size, blocked) -> bool`, `get_stage_milliseconds() -> PackedFloat64Array`, `get_alpha() -> float`, `get_unit_count() -> int`, `get_kernel_backend() -> String`
 
 Also declares `enum OrderPolicy { REPLACE = 0, APPEND = 1, INTERRUPT = 2 }` (mirrors the C# `OrderPolicy`) and the constants its order data uses: `ORDER_KIND_MOVE`, `ORDER_KIND_STOP`, `ORDER_KIND_WANDER`, `ORDER_STATE_QUEUED`, `ORDER_STATE_ACTIVE`, and `EVENT_QUEUED`, `EVENT_STARTED`, `EVENT_COMPLETED`, `EVENT_FAILED`, `EVENT_CANCELLED`, `EVENT_REJECTED`.
 
@@ -91,7 +99,7 @@ The read handle of one simulation snapshot: packed copies, one entry per unit in
 
 Extends `RefCounted`. Contracts and events: C-12. Source: `addons/cohors/features/simulation/simulation_snapshot.gd`.
 
-- **Methods:** `from_data(data) -> SimulationSnapshot` (static; reads the `tick`, `ids`, `positions`, `velocities` keys of `SimulationDriver.get_snapshot()`), `get_tick() -> int`, `get_count() -> int`, `get_ids() -> PackedInt64Array`, `get_positions() -> PackedVector2Array`, `get_velocities() -> PackedVector2Array`
+- **Methods:** `from_data(data) -> SimulationSnapshot` (static; reads the `tick`, `ids`, `positions`, `velocities`, `heights` keys of `SimulationDriver.get_snapshot()`), `get_tick() -> int`, `get_count() -> int`, `get_ids() -> PackedInt64Array`, `get_positions() -> PackedVector2Array`, `get_velocities() -> PackedVector2Array`, `get_heights() -> PackedFloat32Array` (elevation above the plane, 3D y)
 
 ## C# types
 
@@ -111,7 +119,7 @@ Source: `addons/cohors/dotnet/Simulation/EntityStorageBenchmark.cs`.
 The handle between a `SnapshotBuffer` and the MultiMesh backends.
 Source: `addons/cohors/dotnet/Presentation/MultiMeshFeed.cs`. Contracts and events: C-13.
 
-- **Methods:** `begin_tick()`, `commit()`, `set_units(ids, positions, facing, teams, radii, states)`, `publish_world(driver, radius, teams, facing_sign)`, `remove_units(ids)`, `get_live_count()`, `get_tick()`, `set_team_colors(colors)`, `get_last_dropped()`, `pack_3d(alpha, capacity)`, `pack_2d(alpha, capacity)`
+- **Methods:** `begin_tick()`, `commit()`, `set_units(ids, positions, facing, teams, radii, states, heights)` (an empty `heights` puts every unit at 0), `publish_world(driver, radius, teams, facing_sign)`, `remove_units(ids)`, `get_presentation_states() -> Dictionary` (for `SnapshotBufferPresentation`), `get_live_count()`, `get_tick()`, `set_team_colors(colors)`, `get_last_dropped()`, `pack_3d(alpha, capacity)`, `pack_2d(alpha, capacity)`
 
 #### `SimulationDriver`
 
@@ -122,7 +130,7 @@ Source: `addons/cohors/dotnet/Simulation/Hosting/SimulationDriver.cs`. Contracts
 
 - **Signals:** `stepped(tick: int, stepsRun: int, droppedSteps: int)`, emitted after each frame's batch of fixed steps.
 
-- **Methods:** `prepare(profile)`, `prepare_navigation(widthCells, heightCells, cellSize, blocked)`, `get_native_steering()`, `get_native_paths()`, `step_once()`, `get_tick()`, `get_unit_count()`, `get_alpha()`, `get_last_dropped_steps()`, `get_total_dropped_steps()`, `get_rejected_commands()`, `get_stage_milliseconds()`, `create_units(positions)`, `submit_moves(ids, targets)`, `submit_stops(ids)`, `submit_move_orders(ids, offsets, targets, policies)` (`policies` holds one `OrderPolicy` value per order: 0 Replace, 1 Append, 2 Interrupt; empty means Replace for all, any other length submits nothing and returns false), `submit_stop_orders(ids, offsets)`, `get_orders(id) -> Array[Dictionary]`, `drain_order_events() -> Dictionary`, `contains(id)`, `filter_live(ids)`, `get_positions(ids)`, `get_position(id)`, `query_rect(rect)`, `query_circle(center, radius, max)`, `get_last_query_truncated()`, `get_snapshot() -> Dictionary`, `get_step_seconds()`
+- **Methods:** `prepare(profile)`, `prepare_navigation(widthCells, heightCells, cellSize, blocked)`, `get_native_steering()`, `get_native_paths()`, `step_once()`, `get_tick()`, `get_unit_count()`, `get_alpha()`, `get_last_dropped_steps()`, `get_total_dropped_steps()`, `get_rejected_commands()`, `get_stage_milliseconds()`, `create_units(positions, domain, altitude)`, `submit_moves(ids, targets)`, `submit_stops(ids)`, `submit_move_orders(ids, offsets, targets, policies)` (`policies` holds one `OrderPolicy` value per order: 0 Replace, 1 Append, 2 Interrupt; empty means Replace for all, any other length submits nothing and returns false), `submit_stop_orders(ids, offsets)`, `get_orders(id) -> Array[Dictionary]`, `drain_order_events() -> Dictionary`, `contains(id)`, `filter_live(ids)`, `get_positions(ids)`, `get_position(id)`, `query_rect(rect)`, `query_circle(center, radius, max)`, `get_last_query_truncated()`, `get_snapshot() -> Dictionary`, `get_step_seconds()`
 
 #### `SimulationTickBenchmark`
 
@@ -168,6 +176,8 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `OrderState` | enum | Where an order is in its life; only Queued and Active are live. |  |
 | `PathStatus` | enum | Where a simulated unit is on its path: none, pending, following, arrived, or blocked. |  |
 | `SimCommand` | record struct | One order for a set of recipient units. | C-12 |
+| `SimDomain` | enum | The movement domain of a simulated unit as far as its height goes: ground and water follow the navigation grid's elevation, air keeps a constant altitude. Values are the target-layer ids (ground 0, water 1, air 2). |  |
+| `SimUnitProfile` | record struct | How a simulated unit keeps its height: its `SimDomain` and, for air, its constant altitude above the plane. Passed per unit to `SimulationWorld.CreateUnits`. | C-12 |
 | `SimCommandKind` | enum | The kind of a simulation command: move, stop, or a move to a random point within a radius drawn from the world RNG. |  |
 | `SimRandom` | class | The seedable RNG owned by a SimulationWorld: a single-state SplitMix64 stream. |  |
 | `SimStage` | enum | The pipeline stages, in execution order. |  |
@@ -178,7 +188,7 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `SnapshotBenchmark` | class | Simulation-only benchmark: no scene tree and no rendering. |  |
 | `SnapshotBenchmarkResult` | record struct | Result of SnapshotBenchmark.Run. |  |
 | `SnapshotBuffer` | class | Two packed (structure-of-arrays) buffers indexed by EntityId.Index. | C-13, E-09 |
-| `SnapshotEntity` | record struct | One entity's presentation state (snapshot schema v1). |  |
+| `SnapshotEntity` | record struct | One entity's presentation state (snapshot schema v2): plane position, facing, team, radius, visual state, and height above the plane. |  |
 | `SnapshotSchema` | class | The snapshot schema version and field layout. Fields are only appended, never reordered. |  |
 | `SnapshotView` | struct | A read-only view of one committed tick. |  |
 | `SpatialBatchResult` | class | Batch query output in compressed rows: the IDs of query i are `Ids[Offsets[i] .. Offsets[i + 1])`; `Totals[i]` is its match count before the cap. |  |

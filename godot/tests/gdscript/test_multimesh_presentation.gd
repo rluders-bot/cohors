@@ -23,16 +23,18 @@ func _spawn(from: int, count: int) -> PackedInt64Array:
 	var zeros := PackedFloat32Array()
 	var teams := PackedInt32Array()
 	var radii := PackedFloat32Array()
+	var heights := PackedFloat32Array()
 	for i in count:
 		ids.append(EntityId.pack(from + i, 1))
 		pos.append(Vector2(from + i, 2.0 * (from + i)))
 		zeros.append(0.0)
 		teams.append((from + i) & 1)
 		radii.append(1.0)
+		heights.append(0.5 * (from + i))
 	var states := PackedInt32Array()
 	states.resize(count)
 	_feed.begin_tick()
-	_feed.set_units(ids, pos, zeros, teams, radii, states)
+	_feed.set_units(ids, pos, zeros, teams, radii, states, heights)
 	_feed.commit()
 	return ids
 
@@ -65,6 +67,7 @@ func test_transforms_and_colors_match_snapshot() -> void:
 	# 3D layout: 12 transform floats (rows, origin in column 4) + 4 color floats.
 	var o3 := 3 * 16
 	assert_float(b3.last_buffer[o3 + 3]).is_equal_approx(3.0, 0.001)
+	assert_float(b3.last_buffer[o3 + 7]).is_equal_approx(1.5, 0.001)  # origin y = snapshot height
 	assert_float(b3.last_buffer[o3 + 11]).is_equal_approx(6.0, 0.001)
 	assert_float(b3.last_buffer[o3 + 0]).is_equal_approx(1.0, 0.001)
 	assert_that(Color(b3.last_buffer[o3 + 12], b3.last_buffer[o3 + 13], b3.last_buffer[o3 + 14], b3.last_buffer[o3 + 15])).is_equal(Color.BLUE)

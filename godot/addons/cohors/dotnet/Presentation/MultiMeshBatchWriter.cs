@@ -13,7 +13,8 @@ using RTSFramework.Simulation;
 /// Layout per instance (floats, Godot MultiMesh buffer order: transform, then color):
 ///   3D: 12 transform (rows: basis x/y/z + origin) + 4 color = <see cref="Stride3D"/> (16)
 ///   2D:  8 transform (rows: x/y basis + origin, padded)      + 4 color = <see cref="Stride2D"/> (12)
-/// Mapping: simulation (x, y) -> 3D (x, 0, y), facing = yaw (rotation.y); 2D (x, y), facing = rotation.
+/// Mapping: simulation (x, y) and height h -> 3D (x, h, y), facing = yaw (rotation.y); 2D (x, y), facing =
+/// rotation, height ignored. Height is interpolated with the same alpha as the plane position.
 /// Scale is the snapshot radius, so meshes are authored with unit radius. Visual state bit 0
 /// (<see cref="HiddenBit"/>) hides an instance with a zero-scale transform.
 /// </summary>
@@ -45,6 +46,7 @@ public static class MultiMeshBatchWriter
 		var teams = palette.Length / 4;
 		alpha = Math.Clamp(alpha, 0f, 1f);
 		var ids = view.Ids; var x = view.X; var y = view.Y; var px = view.PrevX; var py = view.PrevY;
+		var h = view.Height; var ph = view.PrevHeight;
 		var facing = view.Facing; var team = view.Team; var radius = view.Radius; var visual = view.VisualState;
 		var n = 0;
 		dropped = 0;
@@ -62,7 +64,8 @@ public static class MultiMeshBatchWriter
 			if (threeD)
 			{
 				dst[o] = c; dst[o + 1] = 0; dst[o + 2] = sn; dst[o + 3] = ox;
-				dst[o + 4] = 0; dst[o + 5] = s; dst[o + 6] = 0; dst[o + 7] = 0;
+				var oh = ph[slot] + (h[slot] - ph[slot]) * alpha;
+				dst[o + 4] = 0; dst[o + 5] = s; dst[o + 6] = 0; dst[o + 7] = oh;
 				dst[o + 8] = -sn; dst[o + 9] = 0; dst[o + 10] = c; dst[o + 11] = oy;
 				colorAt = o + 12;
 			}

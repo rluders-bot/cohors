@@ -161,14 +161,28 @@ public partial class SimulationDriver : Node
 		return result;
 	}
 
-	public long[] create_units(Vector2[] positions)
+	/// <summary>
+	/// Creates one unit per position (simulation plane) in the movement domain <paramref name="domain"/> (a
+	/// <c>NavigationProfile.domain</c> id: "air", "water", anything else is ground). Air units fly at the constant
+	/// <paramref name="altitude"/>; ground and water units follow the surface (#350). A non-finite altitude creates
+	/// nothing and pushes an error.
+	/// </summary>
+	public long[] create_units(Vector2[] positions, StringName domain, float altitude)
 	{
+		var profile = new SimUnitProfile(SimUnitProfile.DomainOf(domain), altitude);
+		if (!profile.IsValid)
+		{
+			GD.PushError($"SimulationDriver.create_units: altitude must be finite (is {altitude})");
+			return Array.Empty<long>();
+		}
 		var points = new Vec2[positions.Length];
+		var profiles = new SimUnitProfile[positions.Length];
 		for (var i = 0; i < points.Length; i++)
 		{
 			points[i] = new Vec2(positions[i].X, positions[i].Y);
+			profiles[i] = profile;
 		}
-		var ids = World.CreateUnits(points);
+		var ids = World.CreateUnits(points, profiles);
 		var result = new long[ids.Length];
 		for (var i = 0; i < ids.Length; i++)
 		{
@@ -421,7 +435,7 @@ public partial class SimulationDriver : Node
 
 	/// <summary>
 	/// A copy of the current state as a Dictionary of packed arrays (<c>tick</c>, <c>ids</c>, <c>positions</c>,
-	/// <c>velocities</c>), independent of later steps. It is plain data on purpose: the facade wraps it in a
+	/// <c>velocities</c>, <c>heights</c>), independent of later steps. It is plain data on purpose: the facade wraps it in a
 	/// GDScript <c>SimulationSnapshot</c>, so no managed RefCounted is constructed per call (#207).
 	/// </summary>
 	public Godot.Collections.Dictionary get_snapshot()
@@ -430,11 +444,13 @@ public partial class SimulationDriver : Node
 		var ids = new long[snapshot.Count];
 		var positions = new Vector2[snapshot.Count];
 		var velocities = new Vector2[snapshot.Count];
+		var heights = new float[snapshot.Count];
 		for (var i = 0; i < snapshot.Count; i++)
 		{
 			ids[i] = snapshot.Ids[i].ToGodot();
 			positions[i] = new Vector2(snapshot.Positions[i].X, snapshot.Positions[i].Y);
 			velocities[i] = new Vector2(snapshot.Velocities[i].X, snapshot.Velocities[i].Y);
+			heights[i] = snapshot.Heights[i];
 		}
 		return new Godot.Collections.Dictionary
 		{
@@ -442,6 +458,7 @@ public partial class SimulationDriver : Node
 			["ids"] = ids,
 			["positions"] = positions,
 			["velocities"] = velocities,
+			["heights"] = heights,
 		};
 	}
 

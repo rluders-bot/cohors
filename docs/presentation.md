@@ -9,6 +9,7 @@
 | `addons/cohors/features/presentation/presentation_adapter.gd` | `IPresentationAdapter` contract |
 | `addons/cohors/features/presentation/2d/`, `3d/` | `Node2D` / `Node3D` adapters; 2D maps simulation (x, z) to (x, y) |
 | `addons/cohors/features/presentation/presentation_bindings.gd` | one binding per ID, adapter pool |
+| `addons/cohors/features/presentation/snapshot_buffer_presentation.gd` | `PresentationSnapshot` over a committed `SnapshotBuffer` tick, loaded once per tick from `MultiMeshFeed.get_presentation_states()`; positions are (x, height, y) |
 
 Rules: the adapter reads, never writes, simulation data; interpolation uses only the alpha passed
 in; a duplicate bind returns the existing binding; updating an unbound ID is ignored with one warning
@@ -38,8 +39,9 @@ Thousands of units render through one `MultiMesh` per dimension instead of one n
   reported in `dropped`.
 - **Memory budget.** At most 256 B per instance in 3D (192 B in 2D): the MultiMesh buffer, the C# staging
   array and the packed copy, each 64 B (48 B) per instance. At the 65,536 maximum that is 16 MiB (12 MiB).
-- **Mapping.** Simulation (x, y) -> 3D (x, 0, y) or 2D (x, y). Facing is yaw / 2D rotation. Scale is the snapshot
-  radius, so meshes are authored with unit radius.
+- **Mapping.** Simulation (x, y) and height h -> 3D (x, h, y) or 2D (x, y); the height is interpolated with the
+  same alpha and ignored in 2D (#350). Facing is yaw / 2D rotation. Scale is the snapshot radius, so meshes are
+  authored with unit radius.
 - **Material contract (team color).** Team color is the per-instance MultiMesh `COLOR`, taken from the palette
   set with `MultiMeshFeed.set_team_colors` by team index (modulo palette size). The 3D default material
   (`MultiMeshPresentation3D.default_material()`) sets `vertex_color_use_as_albedo`; a game's own material or

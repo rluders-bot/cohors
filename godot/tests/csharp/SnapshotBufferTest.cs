@@ -154,9 +154,44 @@ public class SnapshotBufferTest
 	}
 
 	[TestCase]
+	public void HeightRoundTripsMarksDirtyAndInterpolates()
+	{
+		var b = Populated(2);
+		AssertThat(SnapshotSchema.Version).IsEqual(2);
+		AssertThat(SnapshotSchema.Fields[^2..]).IsEqual(new[] { "height", "prev_height" });
+		b.BeginTick();
+		b.Set(Id(5), new SnapshotEntity(3, 4, 0.5f, 1, 0.5f, 0, 10f)); // spawn at altitude: no previous height
+		b.Commit();
+		AssertThat(b.Current.TryGet(Id(5), out var spawned)).IsTrue();
+		AssertThat(spawned).IsEqual(new SnapshotEntity(3, 4, 0.5f, 1, 0.5f, 0, 10f));
+		AssertThat(b.Current.PrevHeight[5]).IsEqual(10f);
+		AssertThat(b.Current.Interpolate(5, 0f).Height).IsEqual(10f);
+
+		b.BeginTick();
+		b.Set(Id(5), new SnapshotEntity(3, 4, 0.5f, 1, 0.5f, 0, 14f)); // only the height changes
+		b.Commit();
+		var v = b.Current;
+		AssertThat(v.ChangedIds.ToArray()).IsEqual(new[] { Id(5).Packed });
+		AssertThat(v.Height[5]).IsEqual(14f);
+		AssertThat(v.PrevHeight[5]).IsEqual(10f);
+		AssertThat(v.Interpolate(5, 0.25f)).IsEqual((3f, 4f, 11f));
+
+		b.BeginTick(); // nothing written: the height is kept and interpolates in place
+		b.Commit();
+		AssertThat(b.Current.Height[5]).IsEqual(14f);
+		AssertThat(b.Current.Interpolate(5, 0.5f).Height).IsEqual(14f);
+
+		b.BeginTick();
+		b.Remove(Id(5));
+		b.Commit();
+		AssertThat(b.Current.Height[5]).IsEqual(0f);
+		AssertThat(b.Current.PrevHeight[5]).IsEqual(0f);
+	}
+
+	[TestCase]
 	public void CopyCostIsMeasuredAt1000And5000Units()
 	{
-		foreach (var n in new[] { 1000, 5000 })
+		foreach (var n in new[] { 1000, 2000, 5000 })
 		{
 			var r = SnapshotBenchmark.Run(n, 100);
 			AssertThat(r.BeginCopyMs > 0).IsTrue();

@@ -69,6 +69,55 @@ public class SimulationDeterminismTest
 		AssertThat(live.SequenceEqual(replayed)).IsTrue();
 	}
 
+	/// <summary>A grid whose elevation rises with x (0.5 per column), so ground heights change as units wander.</summary>
+	private static SimulationConfig Terrain(ulong seed)
+	{
+		var nav = new Navigation.Grid.NavigationWorld(64, 64, 1f, 16);
+		for (var y = 0; y < 64; y++)
+		{
+			for (var x = 0; x < 64; x++)
+			{
+				nav.SetElevation(new Navigation.Grid.CellCoord(x, y), x * 0.5f);
+			}
+		}
+		return new SimulationConfig { Seed = seed, Navigation = nav };
+	}
+
+	/// <summary>Every third unit flies (altitude 9 + its index), the others are ground or water.</summary>
+	private static SimUnitProfile[] Profiles(int n) => Enumerable.Range(0, n)
+		.Select(i => i % 3 == 0 ? SimUnitProfile.Air(9f + i) : i % 3 == 1 ? SimUnitProfile.Ground : SimUnitProfile.Water).ToArray();
+
+	[TestCase]
+	public void ReplayWithHeightsGivesTheSameHashesAndHeights()
+	{
+		var world = new SimulationWorld(Terrain(11)) { Log = new CommandLog() };
+		var ids = world.CreateUnits(Units(24), Profiles(24));
+		var live = new ulong[40];
+		for (var t = 0; t < 40; t++)
+		{
+			if (t % 9 == 0)
+			{
+				world.SubmitCommands(ids.Select(id => SimCommand.Wander(id, new Vec2(30f, 30f), 20f)).ToArray());
+			}
+			world.Step();
+			live[t] = world.ComputeStateHash();
+		}
+		var parsed = CommandLog.Parse(world.Log!.Serialize());
+		var replayed = SimulationReplay.Run(Terrain(11), Units(24), Profiles(24), parsed, 40, out var again);
+		AssertThat(live.SequenceEqual(replayed)).IsTrue();
+		AssertThat(again.GetSnapshot().Heights.ToArray()).IsEqual(world.GetSnapshot().Heights.ToArray());
+		var heights = world.GetSnapshot().Heights;
+		var positions = world.GetSnapshot().Positions;
+		for (var i = 0; i < 24; i++)
+		{
+			var expected = i % 3 == 0 ? 9f + i : (int)MathF.Floor(positions[i].X) * 0.5f;
+			AssertThat(heights[i]).OverrideFailureMessage($"unit {i}").IsEqual(expected);
+		}
+		// The same run with ground units only differs: the hash covers height.
+		var flat = SimulationReplay.Run(Terrain(11), Units(24), parsed, 40, out _);
+		AssertThat(flat[^1] != live[^1]).OverrideFailureMessage("height is not in the replay hash").IsTrue();
+	}
+
 	[TestCase]
 	public void ADifferentSeedChangesARandomScenario()
 	{
@@ -141,7 +190,7 @@ public class SimulationDeterminismTest
 	}
 
 	[TestCase]
-	public void HashCoversPositionFacingAndLiveIds()
+	public void HashCoversPositionHeightFacingAndLiveIds()
 	{
 		var baseline = new SimulationWorld();
 		baseline.CreateUnits(Units(3));
@@ -171,6 +220,13 @@ public class SimulationDeterminismTest
 		var d = new SimulationWorld();
 		d.CreateUnits(Units(2));
 		AssertThat(WithFacing(c, new Vec2(0f, 1f))).OverrideFailureMessage("facing").IsNotEqual(WithFacing(d, new Vec2(1f, 0f)));
+
+		// Height: same tick, position and facing, one unit at altitude.
+		var ground = new SimulationWorld();
+		ground.CreateUnits(Units(2));
+		var air = new SimulationWorld();
+		air.CreateUnits(Units(2), new[] { SimUnitProfile.Ground, SimUnitProfile.Air(10f) });
+		AssertThat(air.ComputeStateHash()).OverrideFailureMessage("height").IsNotEqual(ground.ComputeStateHash());
 	}
 
 	private static ulong WithId(SimulationWorld world, int index, uint generation)

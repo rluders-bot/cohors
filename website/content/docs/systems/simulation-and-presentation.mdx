@@ -87,7 +87,7 @@ sentinel — the same rules as [EntityId](../architecture/entities-and-identity)
 <Diagram caption="Presentation never reads a half-written tick (ADR-019).">
   <Boundary title="SnapshotBuffer" columns={3}>
     <Box title="Buffer A — previous" tone="data" tech="read by presentation">
-      positions · facing · team · radius · visual state
+      positions · height · facing · team · radius · visual state
     </Box>
     <Box title="Buffer B — next" tone="data" tech="written by simulation">
       same fields, packed arrays
@@ -101,6 +101,20 @@ sentinel — the same rules as [EntityId](../architecture/entities-and-identity)
 At the end of a tick the buffers swap and the world emits `SimulationTicked` and `SnapshotReady` —
 **once per tick**, never per entity. Renderers get an interpolation alpha to smooth motion between
 ticks.
+
+### Height
+
+Positions live on the simulation plane (x, y in 2D; x, z in 3D), and each unit also has a **height**: its
+elevation above the plane. A unit's movement domain decides it, set when the unit is created
+(`create_units(positions, domain, altitude)`):
+
+- **ground** and **water** units follow the surface: the navigation grid's elevation under them, or 0
+  without a grid;
+- **air** units keep the constant `altitude` they were created with, whatever the ground below.
+
+The snapshot (schema v2) carries the height and its previous value, so it is interpolated like the
+position. 3D presentation places the unit at it (MultiMesh origin y, `Node3D.position.y` through
+`SnapshotBufferPresentation`); 2D ignores it. The state hash and command-log replay include it.
 
 ## Presentation (C-14)
 

@@ -24,7 +24,9 @@ using RTSFramework.Spatial;
 /// <item>Steering: path cursor per unit, neighbours from the spatial index (one batch query, no all-pairs
 /// loop), then desired velocity per unit by the C++ kernels (M3-05) when loaded, else the C#
 /// <see cref="SteeringPipeline"/> (C-09).</item>
-/// <item>Movement: integration of velocity and position (<see cref="MovementIntegrator"/>).</item>
+/// <item>Movement: integration of velocity and position (<see cref="MovementIntegrator"/>), then the height
+/// (#350): ground and water units take the navigation grid's elevation under them (0 without a grid or off it),
+/// air units keep the constant altitude of their <see cref="SimUnitProfile"/>.</item>
 /// <item>Post-step: arrival clean-up and the tick counter.</item>
 /// </list>
 /// Commands submitted during a step (or between steps) wait for the next step, so a batch is visible
@@ -49,6 +51,10 @@ public sealed class SimulationWorld
 		public bool PathFailed;
 		/// <summary>The owner: a team id, or -1 for neutral (M9-03). Not part of the state hash; no stage reads it.</summary>
 		public int Team;
+		/// <summary>How the unit keeps its height (#350); fixed at creation.</summary>
+		public SimUnitProfile Profile;
+		/// <summary>Elevation above the simulation plane (3D y), after the last movement stage.</summary>
+		public float Height;
 	}
 
 	private readonly SimulationConfig _config;
@@ -65,6 +71,7 @@ public sealed class SimulationWorld
 	private EntityId[] _ids = new EntityId[16];
 	private Vec2[] _positions = new Vec2[16];
 	private Vec2[] _velocities = new Vec2[16];
+	private float[] _heights = new float[16];
 	private Vec2[] _desired = new Vec2[16];
 	private SteeringNeighbor[] _neighbors = new SteeringNeighbor[64];
 	private readonly ISteeringKernel? _steeringKernel;
@@ -136,7 +143,7 @@ public sealed class SimulationWorld
 	/// </summary>
 	public SimRandom Random => _random;
 
-	/// <summary>A hash of position, facing and live ids at this tick (see <see cref="StateHasher"/>).</summary>
+	/// <summary>A hash of position, height, facing and live ids at this tick (see <see cref="StateHasher"/>).</summary>
 	public ulong ComputeStateHash()
 	{
 		var hasher = new StateHasher();
@@ -146,6 +153,7 @@ public sealed class SimulationWorld
 		{
 			hasher.Add(_ids[i].Packed);
 			hasher.Add(_units[i].Position);
+			hasher.Add(_units[i].Height);
 			hasher.Add(_units[i].Facing);
 		}
 		return hasher.Value;
@@ -222,12 +230,31 @@ public sealed class SimulationWorld
 	/// <summary>Per-stage time summed over every step.</summary>
 	public StageTimings TotalTimings => _totalTimings;
 
-	/// <summary>Creates one unit per position, standing still. Not allowed during a step.</summary>
-	public EntityId[] CreateUnits(ReadOnlySpan<Vec2> positions)
+	/// <summary>Creates one ground unit per position, standing still. Not allowed during a step.</summary>
+	public EntityId[] CreateUnits(ReadOnlySpan<Vec2> positions) => CreateUnits(positions, ReadOnlySpan<SimUnitProfile>.Empty);
+
+	/// <summary>
+	/// Creates one unit per position, standing still, with the height profile of the same index (#350); an empty
+	/// <paramref name="profiles"/> makes every unit ground. A ground or water unit starts at the surface height under
+	/// it, an air unit at its altitude. The batch is rejected whole when the sizes differ or a profile is invalid.
+	/// Not allowed during a step.
+	/// </summary>
+	public EntityId[] CreateUnits(ReadOnlySpan<Vec2> positions, ReadOnlySpan<SimUnitProfile> profiles)
 	{
 		if (_stepping)
 		{
 			throw new InvalidOperationException("units cannot be created during a step");
+		}
+		if (profiles.Length != 0 && profiles.Length != positions.Length)
+		{
+			throw new ArgumentException("profiles must be empty or hold one entry per position", nameof(profiles));
+		}
+		foreach (var profile in profiles)
+		{
+			if (!profile.IsValid)
+			{
+				throw new ArgumentException($"invalid unit profile {profile}", nameof(profiles));
+			}
 		}
 		// The last usable index is EntityId.MaxIndex (InvalidIndex is reserved): reject the whole batch up front.
 		if ((ulong)_firstIndex + (ulong)UnitCount + (ulong)positions.Length - 1UL > EntityId.MaxIndex && positions.Length > 0)
@@ -239,11 +266,18 @@ public sealed class SimulationWorld
 		for (var i = 0; i < positions.Length; i++)
 		{
 			var index = UnitCount++;
-			_units[index] = new Unit { Generation = EntityId.FirstGeneration, Position = positions[i], Facing = new Vec2(1f, 0f) };
+			var profile = profiles.Length == 0 ? SimUnitProfile.Ground : profiles[i];
+			var height = HeightAt(profile, positions[i]);
+			_units[index] = new Unit
+			{
+				Generation = EntityId.FirstGeneration, Position = positions[i], Facing = new Vec2(1f, 0f),
+				Profile = profile, Height = height,
+			};
 			created[i] = new EntityId(_firstIndex + (uint)index, EntityId.FirstGeneration);
 			_ids[index] = created[i];
 			_positions[index] = positions[i];
 			_velocities[index] = Vec2.Zero;
+			_heights[index] = height;
 		}
 		SyncSpatial(UnitCount - positions.Length);
 		return created;
@@ -284,7 +318,7 @@ public sealed class SimulationWorld
 	}
 
 	/// <summary>A temporary view of the current state; see <see cref="SimulationSnapshot"/>.</summary>
-	public SimulationSnapshot GetSnapshot() => new(Tick, UnitCount, _ids, _positions, _velocities);
+	public SimulationSnapshot GetSnapshot() => new(Tick, UnitCount, _ids, _positions, _velocities, _heights);
 
 	/// <summary>The current position of a unit, or false for an unknown or stale id.</summary>
 	public bool TryGetPosition(EntityId id, out Vec2 position)
@@ -295,6 +329,18 @@ public sealed class SimulationWorld
 			return true;
 		}
 		position = Vec2.Zero;
+		return false;
+	}
+
+	/// <summary>The current height of a unit (elevation above the plane, 3D y), or false for an unknown or stale id.</summary>
+	public bool TryGetHeight(EntityId id, out float height)
+	{
+		if (TrySlot(id, out var slot))
+		{
+			height = _units[slot].Height;
+			return true;
+		}
+		height = 0f;
 		return false;
 	}
 
@@ -814,7 +860,22 @@ public sealed class SimulationWorld
 			// A clamped unit's velocity is the step it really made (as MovementSystem does).
 			unit.Velocity = position == r.Position ? r.Velocity : (position - before) * (1f / dt);
 			unit.Facing = r.Facing;
+			if (unit.Profile.Domain != SimDomain.Air)
+			{
+				unit.Height = SurfaceHeight(position);
+			}
 		}
+	}
+
+	/// <summary>The height a unit of <paramref name="profile"/> has at <paramref name="position"/>.</summary>
+	private float HeightAt(SimUnitProfile profile, Vec2 position) =>
+		profile.Domain == SimDomain.Air ? profile.Altitude : SurfaceHeight(position);
+
+	/// <summary>The navigation grid's elevation under <paramref name="position"/>; 0 without a grid or outside it.</summary>
+	private float SurfaceHeight(Vec2 position)
+	{
+		var nav = _config.Navigation;
+		return nav == null ? 0f : nav.GetCell(nav.WorldToCell(position.X, position.Y)).Elevation;
 	}
 
 	/// <summary>
@@ -873,6 +934,7 @@ public sealed class SimulationWorld
 			}
 			_positions[i] = unit.Position;
 			_velocities[i] = unit.Velocity;
+			_heights[i] = unit.Height;
 		}
 		// Orders end after every unit has moved, in unit order. A started order has been planned by now
 		// (HasIntent is cleared), so no path means it either arrived or found no route.
@@ -906,6 +968,7 @@ public sealed class SimulationWorld
 		Array.Resize(ref _ids, size);
 		Array.Resize(ref _positions, size);
 		Array.Resize(ref _velocities, size);
+		Array.Resize(ref _heights, size);
 		Array.Resize(ref _desired, size);
 	}
 }

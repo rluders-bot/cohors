@@ -98,7 +98,7 @@ func _write_tick(ids: PackedInt64Array) -> void:
 		states.append(0)
 		_live[id] = true
 	feed.begin_tick()
-	feed.set_units(ids, positions, facing, teams, radii, states)
+	feed.set_units(ids, positions, facing, teams, radii, states, PackedFloat32Array())
 	feed.commit()
 
 

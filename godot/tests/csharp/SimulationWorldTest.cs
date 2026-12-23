@@ -165,6 +165,81 @@ public class SimulationWorldTest
 		AssertThat((world.GetSnapshot().Positions[0] - new Vec2(17.5f, 5.5f)).Length < 1f).IsTrue();
 	}
 
+	/// <summary>A 20 x 20 grid with a ridge (elevation 4) on columns 8-11 and a hollow (elevation -1) on columns 0-1.</summary>
+	private static NavigationWorld Ridge()
+	{
+		var nav = new NavigationWorld(20, 20, 1f, 8);
+		for (var y = 0; y < 20; y++)
+		{
+			for (var x = 8; x < 12; x++)
+			{
+				nav.SetElevation(new CellCoord(x, y), 4f);
+			}
+			nav.SetElevation(new CellCoord(0, y), -1f);
+			nav.SetElevation(new CellCoord(1, y), -1f);
+		}
+		return nav;
+	}
+
+	[TestCase]
+	public void AirUnitsKeepTheirAltitudeAndSurfaceUnitsFollowTheGround()
+	{
+		var world = new SimulationWorld(new SimulationConfig { Navigation = Ridge() });
+		var ids = world.CreateUnits(new[] { new Vec2(2.5f, 5.5f), new Vec2(2.5f, 10.5f), new Vec2(2.5f, 15.5f) },
+			new[] { SimUnitProfile.Ground, SimUnitProfile.Water, SimUnitProfile.Air(12f) });
+		AssertThat(world.GetSnapshot().Heights.ToArray()).IsEqual(new[] { 0f, 0f, 12f });
+		world.SubmitCommands(new[]
+		{
+			SimCommand.Move(ids[0], new Vec2(17.5f, 5.5f)),
+			SimCommand.Move(ids[1], new Vec2(0.5f, 10.5f)),
+			SimCommand.Move(ids[2], new Vec2(17.5f, 15.5f)),
+		});
+		var groundOnRidge = false;
+		for (var i = 0; i < 400; i++)
+		{
+			world.Step();
+			var snapshot = world.GetSnapshot();
+			var ground = snapshot.Positions[0];
+			var onRidge = ground.X >= 8f && ground.X < 12f;
+			groundOnRidge |= onRidge;
+			AssertThat(snapshot.Heights[0]).OverrideFailureMessage($"ground height at x={ground.X}").IsEqual(onRidge ? 4f : 0f);
+			AssertThat(snapshot.Heights[2]).OverrideFailureMessage("air altitude").IsEqual(12f);
+		}
+		AssertThat(groundOnRidge).OverrideFailureMessage("the ground unit never crossed the ridge").IsTrue();
+		AssertThat(world.TryGetPosition(ids[2], out var air) && air.X > 17f).OverrideFailureMessage("the aircraft did not arrive").IsTrue();
+		AssertThat(world.TryGetHeight(ids[1], out var water)).IsTrue();
+		AssertThat(water).OverrideFailureMessage("water unit in the hollow").IsEqual(-1f);
+		AssertThat(world.TryGetHeight(ids[2], out var altitude) && altitude == 12f).IsTrue();
+		AssertThat(world.TryGetHeight(new EntityId(99, EntityId.FirstGeneration), out _)).IsFalse();
+	}
+
+	[TestCase]
+	public void UnitsWithoutAProfileAreGroundAndWithoutAGridStayAtZero()
+	{
+		var world = new SimulationWorld();
+		var ids = world.CreateUnits(Grid(3));
+		world.SubmitCommands(MoveAll(ids, new Vec2(30f, 30f)));
+		for (var i = 0; i < 10; i++)
+		{
+			world.Step();
+		}
+		AssertThat(world.GetSnapshot().Heights.ToArray()).IsEqual(new[] { 0f, 0f, 0f });
+	}
+
+	[TestCase]
+	public void AnInvalidProfileBatchIsRejectedWhole()
+	{
+		var world = new SimulationWorld();
+		AssertThrown(() => world.CreateUnits(Grid(2), new[] { SimUnitProfile.Air(5f) })).IsInstanceOf<ArgumentException>();
+		AssertThrown(() => world.CreateUnits(Grid(2), new[] { SimUnitProfile.Ground, SimUnitProfile.Air(float.NaN) }))
+			.IsInstanceOf<ArgumentException>();
+		AssertThrown(() => world.CreateUnits(Grid(1), new[] { new SimUnitProfile((SimDomain)7) })).IsInstanceOf<ArgumentException>();
+		AssertThat(world.UnitCount).IsEqual(0);
+		AssertThat(SimUnitProfile.DomainOf("air")).IsEqual(SimDomain.Air);
+		AssertThat(SimUnitProfile.DomainOf("water")).IsEqual(SimDomain.Water);
+		AssertThat(SimUnitProfile.DomainOf("hover")).IsEqual(SimDomain.Ground);
+	}
+
 	[TestCase]
 	public void CrowdAgainstAWallStaysOnWalkableGround()
 	{

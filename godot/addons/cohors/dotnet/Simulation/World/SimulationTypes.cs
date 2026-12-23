@@ -17,6 +17,45 @@ public enum SimCommandKind : byte
 }
 
 /// <summary>
+/// The movement domain of a simulated unit, as far as its height is concerned (#350). The values are the
+/// framework target-layer ids (<c>TargetLayer</c>, <c>TargetLayers</c> in GDScript): ground 0, water 1, air 2.
+/// </summary>
+public enum SimDomain : byte
+{
+	/// <summary>Stays on the surface: its height is the navigation grid's elevation under it (0 without one).</summary>
+	Ground = 0,
+	/// <summary>Stays on the water surface: like <see cref="Ground"/>, the grid elevation is the surface height.</summary>
+	Water = 1,
+	/// <summary>Flies at the constant altitude of its <see cref="SimUnitProfile"/>, whatever the ground below.</summary>
+	Air = 2,
+}
+
+/// <summary>
+/// How a unit keeps its height (#350): its <see cref="Domain"/> and, for air, the <see cref="Altitude"/> (elevation
+/// above the simulation plane, world units) it holds for its whole life. The default is a ground unit.
+/// </summary>
+public readonly record struct SimUnitProfile(SimDomain Domain = SimDomain.Ground, float Altitude = 0f)
+{
+	public static SimUnitProfile Ground => default;
+	public static SimUnitProfile Water => new(SimDomain.Water);
+	public static SimUnitProfile Air(float altitude) => new(SimDomain.Air, altitude);
+
+	/// <summary>
+	/// The domain of a movement domain id (<c>NavigationProfile.domain</c>): "water" and "air" map to their domain,
+	/// anything else is ground, as <c>TargetLayers.from_domain</c> does.
+	/// </summary>
+	public static SimDomain DomainOf(string? domainId) => domainId switch
+	{
+		"water" => SimDomain.Water,
+		"air" => SimDomain.Air,
+		_ => SimDomain.Ground,
+	};
+
+	/// <summary>True when the domain is known and the altitude is finite.</summary>
+	public bool IsValid => Domain <= SimDomain.Air && float.IsFinite(Altitude);
+}
+
+/// <summary>
 /// One order for a set of recipient units (C-12, M4-06). A selection-wide order carries every selected ID
 /// in <see cref="Recipients"/>; a per-slot formation order carries one. Each recipient is validated when
 /// the command is applied: a stale or unknown ID is rejected on its own (counted in
@@ -142,26 +181,29 @@ public sealed class StageTimings
 /// <summary>
 /// A temporary read-only view of the world after a step (M4-03 replaces it with the double-buffered
 /// snapshot). It aliases the world's arrays: valid only until the next <c>Step</c> or <c>CreateUnits</c>.
-/// Entries are in unit creation order.
+/// Entries are in unit creation order. <see cref="Heights"/> are elevations above the plane (3D y).
 /// </summary>
 public readonly struct SimulationSnapshot
 {
-	public SimulationSnapshot(ulong tick, int count, EntityId[] ids, Vec2[] positions, Vec2[] velocities)
+	public SimulationSnapshot(ulong tick, int count, EntityId[] ids, Vec2[] positions, Vec2[] velocities, float[] heights)
 	{
 		Tick = tick;
 		Count = count;
 		_ids = ids;
 		_positions = positions;
 		_velocities = velocities;
+		_heights = heights;
 	}
 
 	private readonly EntityId[] _ids;
 	private readonly Vec2[] _positions;
 	private readonly Vec2[] _velocities;
+	private readonly float[] _heights;
 
 	public ulong Tick { get; }
 	public int Count { get; }
 	public ReadOnlySpan<EntityId> Ids => _ids.AsSpan(0, Count);
 	public ReadOnlySpan<Vec2> Positions => _positions.AsSpan(0, Count);
 	public ReadOnlySpan<Vec2> Velocities => _velocities.AsSpan(0, Count);
+	public ReadOnlySpan<float> Heights => _heights.AsSpan(0, Count);
 }

@@ -43,7 +43,7 @@ func setup(root: Node, _seed: int) -> String:
 		var states := PackedInt32Array()
 		states.resize(count)
 		feed.begin_tick()
-		feed.set_units(ids, positions, zeros, teams, radii, states)
+		feed.set_units(ids, positions, zeros, teams, radii, states, PackedFloat32Array())
 		feed.commit()
 		var b3 := MultiMeshPresentation3D.new()
 		b3.setup(BoxMesh.new(), feed)
@@ -81,7 +81,7 @@ func tick() -> String:
 			states.append(0)
 		var started := Time.get_ticks_usec()
 		feed.begin_tick()
-		feed.set_units(ids, positions, zeros, teams, radii, states)
+		feed.set_units(ids, positions, zeros, teams, radii, states, PackedFloat32Array())
 		feed.commit()
 		_timings["snapshot_write_n%05d" % count] = Time.get_ticks_usec() - started
 		var n3: int = row["b3"].update(0.5)

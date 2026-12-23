@@ -31,11 +31,15 @@ public partial class MultiMeshFeed : RefCounted
 
 	public void commit() => _snapshots.Commit();
 
-	/// <summary>Writes (spawns or updates) units. Arrays are parallel: packed id, simulation (x, y), facing, team, radius, visual state.</summary>
-	public bool set_units(long[] ids, Vector2[] positions, float[] facing, int[] teams, float[] radii, int[] states)
+	/// <summary>
+	/// Writes (spawns or updates) units. Arrays are parallel: packed id, simulation (x, y), facing, team, radius,
+	/// visual state, height above the plane (3D y). An empty <paramref name="heights"/> puts every unit at height 0.
+	/// </summary>
+	public bool set_units(long[] ids, Vector2[] positions, float[] facing, int[] teams, float[] radii, int[] states, float[] heights)
 	{
 		var n = ids.Length;
-		if (positions.Length != n || facing.Length != n || teams.Length != n || radii.Length != n || states.Length != n)
+		if (positions.Length != n || facing.Length != n || teams.Length != n || radii.Length != n || states.Length != n
+			|| (heights.Length != 0 && heights.Length != n))
 		{
 			GD.PushError("MultiMeshFeed.set_units: parallel arrays differ in length");
 			return false;
@@ -43,13 +47,14 @@ public partial class MultiMeshFeed : RefCounted
 		for (var i = 0; i < n; i++)
 		{
 			_snapshots.Set(EntityId.FromGodot(ids[i]), new SnapshotEntity(
-				positions[i].X, positions[i].Y, facing[i], (ushort)teams[i], radii[i], (byte)states[i]));
+				positions[i].X, positions[i].Y, facing[i], (ushort)teams[i], radii[i], (byte)states[i],
+				heights.Length == 0 ? 0f : heights[i]));
 		}
 		return true;
 	}
 
 	/// <summary>
-	/// Writes the driver's whole world into the snapshot in one call (M4-09): position, facing from the
+	/// Writes the driver's whole world into the snapshot in one call (M4-09): position and height, facing from the
 	/// velocity (kept when the unit is nearly still), team by creation order modulo <paramref name="teams"/>,
 	/// a constant radius. <paramref name="facing_sign"/> is 1 for 2D and -1 for 3D (yaw turns the other way).
 	/// Brackets the write with begin_tick and commit. Returns the unit count. The snapshot is indexed by the
@@ -75,7 +80,7 @@ public partial class MultiMeshFeed : RefCounted
 				facing = previous.TryGet(id, out var old) ? old.Facing : 0f;
 			}
 			var p = world.Positions[i];
-			_snapshots.Set(id, new SnapshotEntity(p.X, p.Y, facing, (ushort)(i % teams), radius, 0));
+			_snapshots.Set(id, new SnapshotEntity(p.X, p.Y, facing, (ushort)(i % teams), radius, 0, world.Heights[i]));
 		}
 		_snapshots.Commit();
 		return world.Count;
@@ -89,6 +94,43 @@ public partial class MultiMeshFeed : RefCounted
 			if (_snapshots.Remove(EntityId.FromGodot(id))) removed++;
 		}
 		return removed;
+	}
+
+	/// <summary>
+	/// The committed tick for Node presentation adapters (#350), as one Dictionary of packed arrays in slot order:
+	/// <c>ids</c>, <c>positions</c> and <c>previous</c> (Vector3: simulation x, height, simulation y), <c>facings</c>
+	/// and <c>visual_states</c>. <c>SnapshotBufferPresentation.load_states</c> reads it, so the boundary is crossed
+	/// once per tick, not per entity.
+	/// </summary>
+	public Godot.Collections.Dictionary get_presentation_states()
+	{
+		var view = _snapshots.Current;
+		var ids = new long[view.LiveCount];
+		var positions = new Vector3[view.LiveCount];
+		var previous = new Vector3[view.LiveCount];
+		var facings = new float[view.LiveCount];
+		var states = new int[view.LiveCount];
+		var n = 0;
+		var slots = view.Ids;
+		for (var slot = 0; slot < slots.Length && n < ids.Length; slot++)
+		{
+			if (slots[slot] == 0) continue;
+			ids[n] = unchecked((long)slots[slot]);
+			positions[n] = new Vector3(view.X[slot], view.Height[slot], view.Y[slot]);
+			previous[n] = new Vector3(view.PrevX[slot], view.PrevHeight[slot], view.PrevY[slot]);
+			facings[n] = view.Facing[slot];
+			states[n] = view.VisualState[slot];
+			n++;
+		}
+		return new Godot.Collections.Dictionary
+		{
+			["tick"] = (long)view.Tick,
+			["ids"] = ids,
+			["positions"] = positions,
+			["previous"] = previous,
+			["facings"] = facings,
+			["visual_states"] = states,
+		};
 	}
 
 	public int get_live_count() => _snapshots.Current.LiveCount;

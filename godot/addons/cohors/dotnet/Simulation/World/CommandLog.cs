@@ -115,13 +115,18 @@ public sealed class CommandLog
 public static class SimulationReplay
 {
 	/// <summary>
-	/// Creates a fresh world with <paramref name="config"/>, creates the units, then for each tick submits the
+	/// Creates a fresh world with <paramref name="config"/>, creates the (ground) units, then for each tick submits the
 	/// batches logged for that tick (as separate batches, in log order) and steps. Returns the hash after each step.
 	/// </summary>
-	public static ulong[] Run(SimulationConfig config, ReadOnlySpan<Vec2> units, CommandLog log, int ticks, out SimulationWorld world)
+	public static ulong[] Run(SimulationConfig config, ReadOnlySpan<Vec2> units, CommandLog log, int ticks, out SimulationWorld world) =>
+		Run(config, units, ReadOnlySpan<SimUnitProfile>.Empty, log, ticks, out world);
+
+	/// <summary>As <see cref="Run(SimulationConfig, ReadOnlySpan{Vec2}, CommandLog, int, out SimulationWorld)"/>, with one height profile per unit (#350).</summary>
+	public static ulong[] Run(SimulationConfig config, ReadOnlySpan<Vec2> units, ReadOnlySpan<SimUnitProfile> profiles, CommandLog log,
+		int ticks, out SimulationWorld world)
 	{
 		world = new SimulationWorld(config);
-		world.CreateUnits(units);
+		world.CreateUnits(units, profiles);
 		var hashes = new ulong[ticks];
 		var next = 0;
 		var batches = log.Batches;

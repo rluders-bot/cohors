@@ -47,6 +47,23 @@ public class MultiMeshBatchWriterTest
 	}
 
 	[TestCase]
+	public void HeightIsTheInterpolated3DOriginYAndIgnoredIn2D()
+	{
+		var b = new SnapshotBuffer(2);
+		b.BeginTick(); b.Set(Id(0), new SnapshotEntity(0, 0, 0, 0, 1, 0, 8f)); b.Commit();
+		b.BeginTick(); b.Set(Id(0), new SnapshotEntity(4, 6, 0, 0, 1, 0, 12f)); b.Commit();
+		var dst3 = new float[16];
+		MultiMeshBatchWriter.Write3D(b.Current, 0.5f, Palette, dst3, out _);
+		AssertThat(dst3[3]).IsEqual(2f);
+		AssertThat(dst3[7]).IsEqual(10f); // origin y = height
+		AssertThat(dst3[11]).IsEqual(3f);
+		var dst2 = new float[12];
+		MultiMeshBatchWriter.Write2D(b.Current, 0.5f, Palette, dst2, out _);
+		AssertThat(dst2[3]).IsEqual(2f);
+		AssertThat(dst2[7]).IsEqual(3f); // 2D origin is the plane position only
+	}
+
+	[TestCase]
 	public void InterpolatesBetweenPreviousAndCurrent()
 	{
 		var b = new SnapshotBuffer(2);
