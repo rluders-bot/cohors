@@ -136,7 +136,7 @@ boat and one aircraft (8 m) on a 40 × 30 grid with a ridge (top 3 m), a lake an
 | Direct LOS blocked / clear, Naval LOS | ridge and structure tops block direct fire near the ground, not to or from the aircraft at altitude | `test_domains_matrix.gd` (`LineOfFireBridge`; `AttackComponent` with `requires_line_of_fire`, 2D and 3D), `tests/csharp/DomainCombatTest.cs` (`AttackSystem`) |
 | Air-to-air, air-to-ground | `AttackSystem` hits at the entities' heights over ridge and structure, once | `DomainCombatTest.cs` |
 | Air target filter | only through the height rule: a weapon with `max_height_difference` 2 m cannot reach the aircraft | `test_domains_matrix.gd` (`AttackComponent`), `DomainCombatTest.cs` |
-| Vision height | `VisionGrid` with the height-aware policy and per-viewer eye heights: the aircraft sees the boat over the ridge, the tank does not; the ground right behind the ridge stays hidden | `test_domains_matrix.gd` |
+| Vision height | `VisionGrid` with the height-aware policy and per-viewer heights: the aircraft sees the boat over the ridge, the tank does not; the ground right behind the ridge stays hidden | `test_domains_matrix.gd`, `test_vision_height.gd` (through `VisionManager`) |
 
 The ground vehicle footprint, air collision, range boundary and indirect fire rows are covered by the
 navigation profile, steering, attack and projectile tests, not by this map.
@@ -152,10 +152,10 @@ Checkpoints, against the current source:
 4. Attack range, target validation and line of fire in 3D: **partly**. `AttackSystem` and `AttackComponent`
    (`requires_line_of_fire`, #351) test line of fire at the entities' heights with the same rule. There is
    no target-layer (domain) mask: a ground weapon is kept off aircraft only by `MaxHeightDifference`.
-5. Height-aware vision for aircraft: **partly**. The `VisionGrid` backend takes one eye height per viewer,
-   but `VisionManager` feeds every viewer the same `viewer_eye_height` and ignores the unit's altitude,
-   and targets are sampled at ground level, so an aircraft behind a ridge is hidden from a viewer that
-   would see it at altitude.
+5. Height-aware vision for aircraft: yes (#352). `VisionManager` gives each viewer its own height (a node
+   unit's `y`, a simulation unit's snapshot height) plus its `vision_eye_offset` or `viewer_eye_height`, and
+   sees each target at its own height, so an aircraft sees over a ridge and an aircraft behind a ridge is
+   visible from a viewer whose line to it clears the ridge.
 6. Projectiles against air and naval targets: **yes** (#353). `ProjectileSimulation` moves projectiles in
    3D and hits against the target's height: a shot climbs to an aircraft at altitude, a shot under it does not
    hit it, and an arcing shell hits where its simulated arc comes down. Projectiles carry the weapon's

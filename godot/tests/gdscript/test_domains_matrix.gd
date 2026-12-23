@@ -299,14 +299,15 @@ func test_aircraft_altitude_sees_over_the_ridge() -> void:
 	var grid := VisionGrid.new()
 	assert_bool(grid.configure(DEMO.WIDTH, DEMO.HEIGHT, 1.0, Vector2.ZERO, 2)).is_true()
 	assert_bool(grid.set_environment(_environment(demo))).is_true()
-	assert_bool(grid.enable_height_aware(2.0, 0.0)).is_true()
-	# Team 0: the tank; team 1: the aircraft. Eye heights are each unit's own height above its cell.
+	assert_bool(grid.enable_height_aware(2.0, 0.0, 0.0)).is_true()
+	# Team 0: the tank; team 1: the aircraft. Each viewer's height is its own y; the tank's eye is GROUND_EYE above it.
 	var viewers := [tank, aircraft]
 	var ids := PackedInt64Array(viewers.map(func(unit: Node) -> int: return unit.entity_id))
 	var positions := PackedVector2Array(viewers.map(func(unit: Node) -> Vector2: return _plane(unit)))
-	var eyes := PackedFloat32Array([tank.global_position.y + GROUND_EYE, aircraft.global_position.y])
+	var heights := PackedFloat32Array([tank.global_position.y, aircraft.global_position.y])
+	var eyes := PackedFloat32Array([GROUND_EYE, 0.0])
 	assert_int(grid.update_viewers_3d(ids, PackedInt32Array([0, 1]), positions, PackedFloat32Array([16.0, 16.0]),
-		PackedVector2Array([Vector2.ZERO, Vector2.ZERO]), PackedFloat32Array([0.0, 0.0]), eyes)).is_equal(2)
+		PackedVector2Array([Vector2.ZERO, Vector2.ZERO]), PackedFloat32Array([0.0, 0.0]), heights, eyes)).is_equal(2)
 	assert_int(grid.update_targets(PackedInt64Array([boat.entity_id]), PackedVector2Array([_plane(boat)]))).is_equal(1)
 	grid.compute(1)
 	assert_bool(grid.is_entity_visible(0, boat.entity_id)).override_failure_message("the tank saw through the ridge").is_false()

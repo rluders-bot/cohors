@@ -65,8 +65,9 @@ mapping of the grid is unchanged; cell mapping and negative/boundary rules are s
 |---|---|
 | ground elevation per cell | `EnvironmentCell.GroundElevation` of the shared environment snapshot (M8-10, absolute Y) |
 | occluder bit and top per cell | `EnvironmentCell.Occlusion` / `OccluderTopHeight` of the same snapshot (absolute Y); `Unknown` and `Open` cells occlude as terrain only; an occluder with unknown top uses `DefaultBlockerHeight` |
-| viewer eye | `VisionViewer.EyeHeight`: offset **above** the ground of the viewer's cell (absolute eye = ground + offset) |
-| target point | the target cell's occluder top if it has one above its ground (walls are seen by their top), else ground + `CellSampleHeight` |
+| viewer eye | `VisionViewer.Height`: the viewer's own absolute height (3D `y`, an aircraft's altitude), NaN for a viewer on the ground; `VisionViewer.EyeHeight`: the eye offset above that. Absolute eye = `max(ground, Height) + EyeHeight` (ground + offset for NaN) |
+| target point (cells) | the target cell's occluder top if it has one above its ground (walls are seen by their top), else ground + `CellSampleHeight` |
+| target point (entities) | `VisionTarget.Height`: the entity's own absolute height, NaN on the ground |
 
 A cell occludes up to `max(ground, explicit top)`; a blocked cell **without** an explicit top occludes up to
 `ground + DefaultBlockerHeight` (default 2). Missing height data is therefore a finite wall, never an
@@ -88,20 +89,35 @@ before.
 that one snapshot for the whole batch. A new snapshot (a host commit at the tick boundary: terrain, occluders, tops)
 replaces the old at the next `Compute`, which still emits one E-07 `VisionChanged` / `EntityRevealed` /
 `EntityHidden` per team with the existing ordering. Without a snapshot the height-aware policy stays `Flat`.
-Entities are revealed when their *cell* is visible, so entity reveal, fog and minimap consume the same state as before.
+Entities are revealed when their *cell* is visible. An entity with a `Height` above its cell's target point (an
+aircraft) is also revealed to a team when one of its viewers, in range and cone, has a clear ray from its eye to that
+height: an aircraft behind a ridge is seen from the ground while the ground under it stays fogged. Raising a ray's
+end only raises the ray, so an entity at or below its cell's target point needs no extra test. The Flat policy
+ignores every height.
+
+**Change detection (#352).** `UpdateViewers` / `UpdateTargets` keep an entry, and do not mark the grid dirty,
+while its cell (and its team, radius, facing and cone) is unchanged and, height-aware, its heights stay within
+`HeightAwareOptions.HeightBand` of the values last computed with (default 0: any change recomputes). A steady
+tick therefore costs one push and no recompute. Locally, at 2,000 node units (20 % aircraft, two teams, 40 × 40
+grid, a ridge) through `VisionManager`, a tick with no cell change took about 12 ms instead of 82 ms before;
+a tick where every unit changes cell took about 97 ms (82 ms before, when every eye was the same 1.6 m and
+no entity heights were tested). These are local numbers, not a CI baseline.
 
 **Limitations (2.5D).** One ground height and one occluder top per cell: no overhangs, tunnels, bridges
 with a walkable layer below, or several vertical surfaces per cell. A cell is sampled at its centre, so a
-ridge narrower than two cells is softened by the terrain interpolation (use an occluder top for a sharp wall). Targets are looked at as
-cells (not at an individual entity height); viewers in the same team do not share eye heights.
+ridge narrower than two cells is softened by the terrain interpolation (use an occluder top for a sharp wall). Cells are
+looked at at their target point, entities at their own height; viewers in the same team do not share eye heights.
 
 **Debug.** `GridVisionBackend.TraceRay` (`VisionGrid.trace_ray`, `VisionManager.trace_ray`) returns every
 sampled cell with ray height, occluder top and the first blocking cell, from the same kernel as `Compute`.
 `VisionRayDebug3D.show_trace` draws it: blue eye-to-target line, green bar where the ray clears a cell,
 red where it is occluded, yellow cross on the first blocker.
 
-Manager: `height_aware`, `default_blocker_height`, `cell_sample_height`, `viewer_eye_height`;
-`environment` (an `EnvironmentGeometryRuntime`). Tests: `tests/csharp/GridVisionHeightTest.cs`,
+Manager: `height_aware`, `default_blocker_height`, `cell_sample_height`, `viewer_eye_height`, `height_band`;
+`environment` (an `EnvironmentGeometryRuntime`). The manager gives each viewer its own height (a 3D node's
+`global_position.y`, or a simulation unit's snapshot height from `get_heights()`; 2D nodes stand on the ground) and its eye offset: the entity's optional
+`vision_eye_offset`, else `viewer_eye_height`. Targets get their own height the same way. `height_band` (default
+0.25) is the backend's `HeightBand`. Tests: `tests/csharp/GridVisionHeightTest.cs`,
 `tests/gdscript/test_vision_height.gd`.
 
 ## Native backend (M5-02)

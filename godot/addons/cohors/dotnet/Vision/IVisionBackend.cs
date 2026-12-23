@@ -10,8 +10,10 @@ namespace RTSFramework.Vision;
 /// <see cref="Radius"/> is the sight radius in world units. The facing cone is optional: with a
 /// <see cref="ConeAngle"/> of 0 (or 2π and above) the viewer sees all around, otherwise it sees only
 /// cells whose direction is within ConeAngle / 2 of (<see cref="FacingX"/>, <see cref="FacingY"/>).
-/// <see cref="EyeHeight"/> is the eye's offset in world units above the ground elevation of the viewer's cell;
-/// only the opt-in height-aware policy of <see cref="GridVisionBackend"/> reads it.
+/// <see cref="Height"/> is the viewer's own absolute world height (3D: y; an aircraft's altitude), or NaN for a
+/// viewer standing on the ground of its cell; <see cref="EyeHeight"/> is the eye's offset in world units above that
+/// (the eye is at max(ground, Height) + EyeHeight). Only the opt-in height-aware policy of
+/// <see cref="GridVisionBackend"/> reads them.
 /// </summary>
 public readonly record struct VisionViewer(
 	EntityId Id,
@@ -22,10 +24,16 @@ public readonly record struct VisionViewer(
 	float FacingX = 0f,
 	float FacingY = 0f,
 	float ConeAngle = 0f,
-	float EyeHeight = 0f);
+	float EyeHeight = 0f,
+	float Height = float.NaN);
 
-/// <summary>An entity whose visibility is tracked: it is revealed to a team when its cell is visible to it.</summary>
-public readonly record struct VisionTarget(EntityId Id, float X, float Y);
+/// <summary>
+/// An entity whose visibility is tracked: it is revealed to a team when its cell is visible to it. Under the
+/// height-aware policy a target with a finite absolute world <see cref="Height"/> (3D: y) above its cell's sample
+/// height is also revealed when a viewer of the team has a clear line from its eye to that height (an aircraft
+/// behind a ridge); NaN means a target on the ground. The Flat policy ignores the height.
+/// </summary>
+public readonly record struct VisionTarget(EntityId Id, float X, float Y, float Height = float.NaN);
 
 /// <summary>E-07 <c>VisionChanged</c>: the cells one team gained or lost sight of in a tick (cell index = y * width + x).</summary>
 public sealed record VisionChanged(ulong Tick, ushort Team, int[] RevealedCells, int[] HiddenCells, int NewlyExploredCount);

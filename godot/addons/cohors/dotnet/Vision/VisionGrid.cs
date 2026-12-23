@@ -20,6 +20,9 @@ public partial class VisionGrid : RefCounted
 	private readonly GridVisionBackend _backend = new();
 	private NavigationWorld? _world;
 	private EnvironmentGeometryRuntime? _environmentRuntime;
+	// Reused every push so a steady tick allocates no per-entity arrays here.
+	private VisionViewer[] _viewerBuffer = Array.Empty<VisionViewer>();
+	private VisionTarget[] _targetBuffer = Array.Empty<VisionTarget>();
 
 	public int width_cells => _backend.WidthCells;
 	public int height_cells => _backend.HeightCells;
@@ -70,31 +73,38 @@ public partial class VisionGrid : RefCounted
 	/// a cone of 0 sees all around (M5-05, so the overlay and the parity tests can use cones).
 	/// </summary>
 	public int update_viewers_cone(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones) =>
-		PushViewers(ids, teams, positions, radii, facings, cones, null);
+		PushViewers(ids, teams, positions, radii, facings, cones, null, null);
 
 	/// <summary>
-	/// <see cref="update_viewers_cone"/> plus one eye height per viewer (world units above the ground elevation of
-	/// its cell); only the height-aware policy reads it. A size mismatch accepts none.
+	/// <see cref="update_viewers_cone"/> plus, per viewer, its own absolute world height (3D: y, an aircraft's
+	/// altitude; NaN for a viewer on the ground of its cell) and its eye offset above that: the eye is at
+	/// max(ground, height) + eye offset. Only the height-aware policy reads them. A size mismatch accepts none.
 	/// </summary>
-	public int update_viewers_3d(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones, float[] eye_heights) =>
-		eye_heights.Length != ids.Length ? 0 : PushViewers(ids, teams, positions, radii, facings, cones, eye_heights);
+	public int update_viewers_3d(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones,
+		float[] heights, float[] eye_offsets) =>
+		heights.Length != ids.Length || eye_offsets.Length != ids.Length
+			? 0 : PushViewers(ids, teams, positions, radii, facings, cones, heights, eye_offsets);
 
-	private int PushViewers(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones, float[]? eyeHeights)
+	private int PushViewers(long[] ids, int[] teams, Vector2[] positions, float[] radii, Vector2[] facings, float[] cones,
+		float[]? heights, float[]? eyeOffsets)
 	{
 		if (_world == null || ids.Length != teams.Length || ids.Length != positions.Length || ids.Length != radii.Length
 			|| ids.Length != facings.Length || ids.Length != cones.Length)
 		{
 			return 0;
 		}
-		var viewers = new VisionViewer[ids.Length];
+		if (_viewerBuffer.Length < ids.Length)
+		{
+			_viewerBuffer = new VisionViewer[Math.Max(ids.Length, _viewerBuffer.Length * 2)];
+		}
 		for (var i = 0; i < ids.Length; i++)
 		{
 			// A negative team maps to ushort.MaxValue, which the backend rejects.
 			var team = teams[i] < 0 ? ushort.MaxValue : (ushort)Math.Min(teams[i], ushort.MaxValue);
-			viewers[i] = new VisionViewer(EntityId.FromGodot(ids[i]), team, positions[i].X, positions[i].Y, radii[i],
-				facings[i].X, facings[i].Y, cones[i], EyeHeight: eyeHeights?[i] ?? 0f);
+			_viewerBuffer[i] = new VisionViewer(EntityId.FromGodot(ids[i]), team, positions[i].X, positions[i].Y, radii[i],
+				facings[i].X, facings[i].Y, cones[i], EyeHeight: eyeOffsets?[i] ?? 0f, Height: heights?[i] ?? float.NaN);
 		}
-		return _backend.UpdateViewers(viewers);
+		return _backend.UpdateViewers(_viewerBuffer.AsSpan(0, ids.Length));
 	}
 
 	/// <summary>True when the cell is a sight blocker (a wall); false outside the grid.</summary>
@@ -102,14 +112,19 @@ public partial class VisionGrid : RefCounted
 		_world != null && cell.X >= 0 && cell.Y >= 0 && cell.X < _world.WidthCells && cell.Y < _world.HeightCells
 		&& _world.GetCell(new CellCoord(cell.X, cell.Y)).Blocked;
 
-	/// <summary>Opts in to the height-aware 2.5D policy (M8-07); false on a negative or non-finite height or before configure.</summary>
-	public bool enable_height_aware(float default_blocker_height, float cell_sample_height)
+	/// <summary>
+	/// Opts in to the height-aware 2.5D policy (M8-07); false on a negative or non-finite height or band or before
+	/// configure. <paramref name="height_band"/>: how far a viewer's or target's height may drift in the same cell
+	/// before visibility is recomputed (<see cref="HeightAwareOptions.HeightBand"/>).
+	/// </summary>
+	public bool enable_height_aware(float default_blocker_height, float cell_sample_height, float height_band)
 	{
-		if (_world == null || !float.IsFinite(default_blocker_height) || default_blocker_height < 0f || !float.IsFinite(cell_sample_height))
+		if (_world == null || !float.IsFinite(default_blocker_height) || default_blocker_height < 0f || !float.IsFinite(cell_sample_height)
+			|| !float.IsFinite(height_band) || height_band < 0f)
 		{
 			return false;
 		}
-		_backend.EnableHeightAware(new HeightAwareOptions(default_blocker_height, cell_sample_height));
+		_backend.EnableHeightAware(new HeightAwareOptions(default_blocker_height, cell_sample_height, height_band));
 		return true;
 	}
 
@@ -214,18 +229,31 @@ public partial class VisionGrid : RefCounted
 	}
 
 	/// <summary>Adds or updates tracked entities (their reveal and hide is reported per team); returns how many were accepted.</summary>
-	public int update_targets(long[] ids, Vector2[] positions)
+	public int update_targets(long[] ids, Vector2[] positions) => PushTargets(ids, positions, null);
+
+	/// <summary>
+	/// <see cref="update_targets"/> plus each target's absolute world height (3D: y; NaN on the ground). Under the
+	/// height-aware policy a target above its cell is also seen when a viewer's line to that height is clear. A size
+	/// mismatch accepts none.
+	/// </summary>
+	public int update_targets_3d(long[] ids, Vector2[] positions, float[] heights) =>
+		heights.Length != ids.Length ? 0 : PushTargets(ids, positions, heights);
+
+	private int PushTargets(long[] ids, Vector2[] positions, float[]? heights)
 	{
 		if (_world == null || ids.Length != positions.Length)
 		{
 			return 0;
 		}
-		var targets = new VisionTarget[ids.Length];
+		if (_targetBuffer.Length < ids.Length)
+		{
+			_targetBuffer = new VisionTarget[Math.Max(ids.Length, _targetBuffer.Length * 2)];
+		}
 		for (var i = 0; i < ids.Length; i++)
 		{
-			targets[i] = new VisionTarget(EntityId.FromGodot(ids[i]), positions[i].X, positions[i].Y);
+			_targetBuffer[i] = new VisionTarget(EntityId.FromGodot(ids[i]), positions[i].X, positions[i].Y, heights?[i] ?? float.NaN);
 		}
-		return _backend.UpdateTargets(targets);
+		return _backend.UpdateTargets(_targetBuffer.AsSpan(0, ids.Length));
 	}
 
 	public void remove_targets(long[] ids)
