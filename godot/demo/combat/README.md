@@ -2,7 +2,7 @@
 
 | Scene | What it shows |
 | --- | --- |
-| `combat_2d.tscn` | two blue squads form up, take one attack order each, and destroy a guarded red target with melee strikes, projectiles and an ability; `Node2D` visuals and a canvas debug overlay |
+| `combat_2d.tscn` | two blue squads form up, take one attack order each, and destroy a guarded red target with melee strikes, projectiles (one an arcing shell with splash) and an ability; `Node2D` visuals and a canvas debug overlay |
 | `combat_3d.tscn` | the same with `Node3D` visuals, range circles and target lines as 3D lines, and `Label3D` texts; same scripts, same modules. Rocks, wrecks and a barrier line from the demo model kit (`demo/common/assets/models/`) dress the edges, outside the arena; they have no collision and the units move in straight lines, so they change nothing in the scenario |
 
 The launcher entry is "Combat and squads". The scene plays itself; there are no controls.
@@ -29,10 +29,17 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
    Alpha's blades (5) land as 3, Bravo's kinetic arrows (4) as 3 and the energy bolt (20) as 30 (half-up
    rounding, at least 1). The guards and the blue units are `light` and take raw damage. Melee strikes, the
    projectile sink and the bolt handler pass the damage type and source kind to `apply_damage`.
-6. **Destroyed target.** The target's `DamageableComponent` emits `ENTITY_DESTROYED` (E-04) once; the demo
+6. **Area damage (#341).** Bravo's last unit fires an arcing shell instead of arrows (`ProjectileData` with
+   `blast_radius` 4.5 and a linear falloff, kinetic, 8 damage). On impact `ProjectileSimulationBridge` hands the
+   hit to an `AreaDamageBridge` (`set_area_damage`), which reads the same live units (`set_targets` with ground
+   positions, teams and layers) and damages every red unit within 4.5 of the target, in `EntityId` order, through
+   its own sink (`DamageableComponent.apply_damage` with `DamageSource.AREA`): the target takes the full 8
+   (6 after heavy armor), the guards about 2.8 away take 3. Alpha's melee units stand inside the blast but are
+   blue, and an enemies-only blast spares them.
+7. **Destroyed target.** The target's `DamageableComponent` emits `ENTITY_DESTROYED` (E-04) once; the demo
    hides it and the scenario ends (`scenario_completed`). A fallen blue unit leaves its squad through
    `SquadRegistryBridge.notify_destroyed`.
-7. **Match end (#345).** A `MatchRulesBridge` holds the match: blue (alliance 0) is defeated by elimination, red
+8. **Match end (#345).** A `MatchRulesBridge` holds the match: blue (alliance 0) is defeated by elimination, red
    (alliance 1) when its key entity, the target tagged `hq`, is destroyed. Every `ENTITY_DESTROYED` is reported
    and one `commit` per step checks the teams that lost a unit. When the target falls a centered banner reads
    **VICTORY**; if every blue unit fell first it would read **DEFEAT**. No menus.
@@ -42,7 +49,8 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
 The debug overlay draws, for every live unit: a health bar and `hp` text, the attack cooldown (`atk`), the
 attack range as a circle, and a line to its current target (`-> UnitN`). Bravo's leader also shows the bolt
 cooldown. The top label shows the phase, squad sizes, the target's health and the damage dealt by each path
-(melee, projectile, ability) with the multiplier each type has against the heavy target.
+(melee, projectile, ability) with the multiplier each type has against the heavy target, and the health the
+shell's splash removed.
 
 `combat_demo.gd` holds no squad list and does no combat arithmetic: membership and leaders come from the
 squad registry, and every range, cooldown, health and death rule from the C# bridges. `combat_unit.gd` is
@@ -70,8 +78,8 @@ Cover, suppression, morale, directional armour, shields, damage over time and AI
 
 ## Smoke test
 
-`tests/gdscript/test_combat_demo.gd` runs the scenario headless in 2D and 3D: squad orders, all three damage
-paths, the heavy target's damage multipliers, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target, the victory banner, and a defeat when every blue unit is destroyed.
+`tests/gdscript/test_combat_demo.gd` runs the scenario headless in 2D and 3D: squad orders, all four damage
+paths (the shell's splash hits the target and both guards and no blue unit), the heavy target's damage multipliers, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target, the victory banner, and a defeat when every blue unit is destroyed.
 `tests/gdscript/test_genre_demos.gd` checks that the scripts here touch no private framework member.
 
 The projectile demo (M6-03) lives in `demo/projectiles/`; the line-of-fire demo (M8-08) lives in `demo/line_of_fire/`.

@@ -1,0 +1,219 @@
+namespace RTSFramework.Combat;
+
+using Godot;
+using Godot.Collections;
+using RTSFramework.Core;
+using RTSFramework.Movement;
+
+/// <summary>
+/// GDScript-facing handle on one <see cref="AreaDamage"/> (#341). The host pushes the target table as data
+/// (<see cref="set_targets"/>, usually once per tick) and calls <see cref="apply"/>; damage leaves through the
+/// <c>damage_sink</c> callable, the same shape as the projectile one:
+/// <c>func(target: int, amount: int, source: int, damage_type: StringName) -> int</c> returning the health
+/// removed (a <c>DamageableComponent.apply_damage</c> with <c>DamageSource.AREA</c>). Nothing here holds a Node.
+/// </summary>
+/// <remarks>
+/// The area dictionary (<see cref="apply"/>, <c>ProjectileData</c> blasts): <c>radius</c> (float, required),
+/// <c>falloff</c> (<c>"none"</c>, <c>"linear"</c> or <c>"curve"</c>; default none), <c>curve</c>
+/// (<c>PackedFloat32Array</c> of multipliers from the centre to the edge, for <c>"curve"</c>), <c>teams</c>
+/// (<c>"enemies"</c> or <c>"all"</c>; default enemies), <c>target_layers</c> (int mask, default all) and
+/// <c>max_targets</c> (int, 0 = unlimited). An invalid dictionary is reported with <c>push_error</c> and hits nothing.
+/// Calling <see cref="apply"/> from inside the damage sink is refused (<c>push_error</c>): defer chained explosions.
+/// </remarks>
+[GlobalClass]
+public partial class AreaDamageBridge : RefCounted
+{
+	private sealed class CallableSink : IProjectileDamageSink
+	{
+		public Callable Callable;
+		public bool IsSet;
+		public readonly System.Collections.Generic.List<StringName> TypeNames = new() { new StringName("") };
+
+		public int Apply(in DamageRequest request)
+		{
+			if (!IsSet)
+			{
+				return 0;
+			}
+			return Callable.Call(request.Target.ToGodot(), request.Amount, request.Attacker.ToGodot(),
+				TypeNames[request.Type.Value]).AsInt32();
+		}
+	}
+
+	private readonly AreaTargetTable _targets = new();
+	private readonly CallableSink _sink = new();
+	private readonly AreaDamage _area;
+	private readonly System.Collections.Generic.Dictionary<StringName, DamageTypeId> _typeIds = new();
+	private bool _applying;
+
+	public AreaDamageBridge()
+	{
+		_area = new AreaDamage(_targets, _sink);
+	}
+
+	/// <summary>Live targets in the table.</summary>
+	public int count => _targets.Count;
+
+	public void set_damage_sink(Callable sink)
+	{
+		_sink.Callable = sink;
+		_sink.IsSet = true;
+	}
+
+	/// <summary>
+	/// Replaces the target table: parallel arrays of ids, ground positions (2D x,y; 3D x,z), teams and
+	/// <c>TargetLayers</c> ids. A missing team is -1 and a missing layer ground; an id not in the table is not hit.
+	/// </summary>
+	public void set_targets(long[] ids, Vector2[] ground, int[] teams, int[] layers)
+	{
+		_targets.Clear();
+		int n = System.Math.Min(ids.Length, ground.Length);
+		for (int i = 0; i < n; i++)
+		{
+			var team = i < teams.Length ? teams[i] : AreaDamage.NoTeam;
+			var layer = i < layers.Length ? TargetLayer.FromGodot(layers[i]) : TargetLayer.Ground;
+			_targets.Set(EntityId.FromGodot(ids[i]), new TargetState(new Vec2(ground[i].X, ground[i].Y), 0f, team, true, true, layer));
+		}
+	}
+
+	/// <summary>
+	/// Applies <paramref name="damage"/> raw damage of <paramref name="damageType"/> (&amp;"" = untyped) around
+	/// <paramref name="center"/>, shaped by <paramref name="area"/> (see the class remarks). Returns the hits in
+	/// application order (<see cref="EntityId"/> order): dictionaries with <c>target</c>, <c>distance</c>,
+	/// <c>raw</c> (after falloff) and <c>applied</c>.
+	/// </summary>
+	public Array<Dictionary> apply(long source, int sourceTeam, Vector2 center, int damage, StringName damageType, Dictionary area)
+	{
+		if (!TryParseArea(area, out var effect))
+		{
+			return new Array<Dictionary>();
+		}
+		return Apply(new AreaDamageRequest(EntityId.FromGodot(source), sourceTeam, new Vec2(center.X, center.Y), damage,
+			TypeIdOf(damageType), effect));
+	}
+
+	/// <summary>The projectile bridge's blasts: <paramref name="request"/> with its damage type given by name.</summary>
+	internal AreaDamageResult ApplyNamed(in AreaDamageRequest request, StringName damageType)
+	{
+		var hits = Apply(request with { DamageType = TypeIdOf(damageType) });
+		int total = 0;
+		foreach (var hit in hits)
+		{
+			total += hit["applied"].AsInt32();
+		}
+		return new AreaDamageResult(hits.Count, total);
+	}
+
+	private Array<Dictionary> Apply(in AreaDamageRequest request)
+	{
+		var result = new Array<Dictionary>();
+		if (_applying)
+		{
+			// The hits of a nested call would interleave with this one's; a sink that chains an explosion defers it.
+			GD.PushError("AreaDamageBridge: apply was called from its own damage sink; defer chained area damage (call_deferred).");
+			return result;
+		}
+		_applying = true;
+		try
+		{
+			_area.Apply(request);
+			foreach (var hit in _area.HitEvents)
+			{
+				result.Add(new Dictionary
+				{
+					["target"] = hit.Target.ToGodot(),
+					["distance"] = hit.Distance,
+					["raw"] = hit.Raw,
+					["applied"] = hit.Applied,
+				});
+			}
+		}
+		finally
+		{
+			_area.ClearEvents();
+			_applying = false;
+		}
+		return result;
+	}
+
+	/// <summary>Reads an area dictionary; reports a bad one with <c>push_error</c>.</summary>
+	internal static bool TryParseArea(Dictionary area, out AreaEffect effect)
+	{
+		effect = default;
+		if (area == null || !area.TryGetValue("radius", out var radiusValue)
+			|| radiusValue.VariantType is not (Variant.Type.Float or Variant.Type.Int))
+		{
+			GD.PushError("AreaDamageBridge: the area needs a numeric \"radius\".");
+			return false;
+		}
+		var falloff = Get(area, "falloff", "none").AsString() switch
+		{
+			"none" => (AreaFalloff?)AreaFalloff.None,
+			"linear" => AreaFalloff.Linear,
+			"curve" => AreaFalloff.Curve,
+			_ => null,
+		};
+		if (falloff == null)
+		{
+			GD.PushError($"AreaDamageBridge: unknown falloff \"{area["falloff"]}\" (none, linear, curve).");
+			return false;
+		}
+		AreaFalloffCurve? curve = null;
+		if (falloff == AreaFalloff.Curve)
+		{
+			var samples = Get(area, "curve", new float[0]).AsFloat32Array();
+			try
+			{
+				curve = new AreaFalloffCurve(samples);
+			}
+			catch (System.ArgumentException e)
+			{
+				GD.PushError($"AreaDamageBridge: bad falloff curve: {e.Message}");
+				return false;
+			}
+		}
+		var teams = Get(area, "teams", "enemies").AsString() switch
+		{
+			"enemies" => (AreaTeamFilter?)AreaTeamFilter.EnemiesOnly,
+			"all" => AreaTeamFilter.All,
+			_ => null,
+		};
+		if (teams == null)
+		{
+			GD.PushError($"AreaDamageBridge: unknown teams \"{area["teams"]}\" (enemies, all).");
+			return false;
+		}
+		effect = new AreaEffect(
+			radiusValue.AsSingle(),
+			falloff.Value,
+			curve,
+			teams.Value,
+			TargetLayer.MaskFromGodot(Get(area, "target_layers", (long)TargetLayerMask.All).AsInt64()),
+			Get(area, "max_targets", 0).AsInt32());
+		return true;
+	}
+
+	private static Variant Get(Dictionary dictionary, string key, Variant fallback) =>
+		dictionary.TryGetValue(key, out var value) ? value : fallback;
+
+	// Names become small ids in first-seen order; the sink maps them back. Only this bridge reads them.
+	private DamageTypeId TypeIdOf(StringName name)
+	{
+		if (name == null || name.IsEmpty)
+		{
+			return DamageTypeId.Untyped;
+		}
+		if (!_typeIds.TryGetValue(name, out var id))
+		{
+			if (_sink.TypeNames.Count > ushort.MaxValue)
+			{
+				GD.PushWarning($"AreaDamageBridge: too many damage type names; \"{name}\" is untyped.");
+				return DamageTypeId.Untyped;
+			}
+			id = new DamageTypeId((ushort)_sink.TypeNames.Count);
+			_sink.TypeNames.Add(name);
+			_typeIds[name] = id;
+		}
+		return id;
+	}
+}

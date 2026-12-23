@@ -161,9 +161,11 @@ A Resource that defines a projectile: motion (instant, travelling, or arcing), s
 
 Extends `Resource`. Contracts and events: C-16. Source: `addons/cohors/features/combat/projectile_data.gd`.
 
-- **Exports:** `motion`, `speed`, `hit_radius`, `lifetime`, `damage`, `damage_type` (handed to the damage sink with each hit), `arc_height`
+- **Exports:** `motion`, `speed`, `hit_radius`, `lifetime`, `damage`, `damage_type` (handed to the damage sink with each hit), `arc_height`; blast group: `blast_radius` (above 0, the hit is area damage around the target), `blast_falloff` (`NONE`, `LINEAR`, `CURVE`), `blast_curve` (multipliers from the centre to the edge), `blast_friendly_fire`, `blast_target_layers`, `blast_max_targets` (0 = unlimited)
 
-- **Methods:** `spawn(simulation, source, target, start) -> int`
+- **Enums:** `Motion` (`INSTANT`, `TRAVELLING`, `ARCING`), `BlastFalloff` (`NONE`, `LINEAR`, `CURVE`)
+
+- **Methods:** `spawn(simulation, source, target, start, source_team = -1) -> int` (`source_team` is the team a blast spares), `blast_area() -> Dictionary`
 
 ### `ProjectilePresenter`
 
@@ -231,6 +233,14 @@ Source: `addons/cohors/dotnet/Gameplay/AbilityRuntimeBridge.cs`. Contracts and e
 - **Definition keys:** `id`, `target_kind` (0 none, 1 self, 2 entity, 3 ground point), `target_rule` (0 hostile, 1 friendly, 2 any), `target_layers` (a target-layer mask; all by default), `range`, `cooldown_ticks`, `cast_ticks`, `max_charges`, `charge_recharge_ticks`, `passive`, `cost`, `payload`.
 - **Handler:** `func(owner: int, target_kind: int, target: int, x: float, y: float, tick: int, payload) -> Dictionary`, returning `{ok: bool, reason: String, payload: Variant}`.
 
+#### `AreaDamageBridge`
+
+Area damage for GDScript (#341): the entities within a radius of a point, filtered by team and target layer, with a falloff and a target cap, each damaged once in `EntityId` order through a sink callable.
+Source: `addons/cohors/dotnet/Combat/AreaDamageBridge.cs`. Contracts and events: C-16.
+
+- **Methods:** `set_damage_sink(sink: Callable)` (`func(target, amount, source, damage_type: StringName) -> int`, usually `DamageableComponent.apply_damage(..., DamageSource.AREA)`), `set_targets(ids, ground: PackedVector2Array, teams, layers)` (replaces the table; layers are `TargetLayers` ids), `apply(source, sourceTeam, center: Vector2, damage, damageType, area: Dictionary) -> Array[Dictionary]` (`target`, `distance`, `raw`, `applied`), `count`
+- **Area keys:** `radius` (required; the edge is inside), `falloff` (`"none"`, `"linear"`: 0 at the edge, `"curve"`), `curve` (`PackedFloat32Array` of multipliers from the centre to the edge), `teams` (`"enemies"` by default, `"all"` for friendly fire), `target_layers` (a mask; all by default), `max_targets` (the nearest ones; 0 = unlimited). A bad dictionary is a `push_error` and hits nothing.
+
 #### `AttackBridge`
 
 The GDScript-facing handle on the attack rules for simulation or Node entities.
@@ -293,7 +303,7 @@ Source: `addons/cohors/dotnet/Production/ProductionModel.cs`. Contracts and even
 The GDScript-facing handle on the projectile simulation: spawn projectiles and read their states.
 Source: `addons/cohors/dotnet/Combat/ProjectileSimulationBridge.cs`.
 
-- **Methods:** `set_damage_sink(sink: Callable)` (`func(target, amount, source, damage_type: StringName) -> int`), `set_targets(ids, positions)`, `spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int` (untyped), `spawn_typed(..., arcHeight, damageType) -> int`, `cancel(id) -> bool`, `step(dt)`, `get_states() -> Dictionary`, `drain_events() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `set_damage_sink`.
+- **Methods:** `set_damage_sink(sink: Callable)` (`func(target, amount, source, damage_type: StringName) -> int`), `set_targets(ids, positions)`, `spawn(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight) -> int` (untyped), `spawn_typed(..., arcHeight, damageType) -> int`, `set_area_damage(area: AreaDamageBridge)`, `spawn_blast(source, sourceTeam, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight, damageType, blast: Dictionary) -> int` (on impact the damage is area damage around the target through the `AreaDamageBridge`; refused without one), `cancel(id) -> bool`, `step(dt)`, `get_states() -> Dictionary`, `drain_events() -> Array[Dictionary]`. Projectile hits apply no damage until the host wires a sink with `set_damage_sink`.
 
 #### `BuildingDefinition`
 
@@ -403,6 +413,17 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `AttackCompleted` | record struct | An attack finished and its damage went through the damage model (which emits E-04 itself). | E-04 |
 | `AttackFailed` | record struct | E-03 OrderFailed for an attack: Reason is AttackRules.Reason. | E-03 |
 | `AttackFailure` | enum | Why an attack was refused: no target, target missing or dead, friendly target, target layer, out of range, height out of range, or on cooldown. Each has an E-03 reason string. | C-16, E-03 |
+| `AreaDamage` | class | Area damage: `Apply(in AreaDamageRequest)` damages the live entities in a circle (edge inclusive) that pass the team and layer filters, with a falloff and an optional cap on the nearest targets, in `EntityId` order, one `Area` `DamageRequest` each; `HitEvents` for presentation. | C-16, E-04 |
+| `AreaDamageEffect` | class | An `IAbilityEffect` that applies `AbilityDefinition.Amount` of its `DamageType` as area damage around the ability's target, sparing the caster's team. | C-16 |
+| `AreaDamageHit` | record struct | One target hit by area damage: attacker, target, distance from the centre, raw amount after falloff, health removed. | C-16 |
+| `AreaDamageRequest` | record struct | One area damage application: attacker, attacker team, centre, raw damage, `DamageTypeId` and an `AreaEffect`. | C-16 |
+| `AreaDamageResult` | record struct | What one `AreaDamage.Apply` did: targets hit and total health removed. | C-16 |
+| `AreaEffect` | record struct | The shape and filters of an area effect: `Radius` (0 = none), `Shape`, `Falloff`, `Curve`, `Teams`, `TargetLayers`, `MaxTargets`. Also `ProjectileSpec.Blast`. | C-16 |
+| `AreaFalloff` | enum | How area damage drops with distance: `None`, `Linear` (0 at the edge), `Curve`. | C-16 |
+| `AreaFalloffCurve` | class | Falloff multipliers evenly spaced from the centre to the edge, linearly interpolated. | C-16 |
+| `AreaShape` | enum | The shape of an area effect: `Circle`. | C-16 |
+| `AreaTargetTable` | class | A plain `IAreaTargetSource`: a table of target states with a linear-scan circle query. | C-16 |
+| `AreaTeamFilter` | enum | Which teams an area effect damages: `EnemiesOnly` (default) or `All` (friendly fire). | C-16 |
 | `AttackModel` | class | The cooldown of one attacker. |  |
 | `AttackProfile` | record struct | Tunable numbers of one attacker, including the `DamageType` of its hits (untyped by default) and the `TargetLayers` it may engage (all by default). |  |
 | `AttackRules` | class | The pure attack checks, shared by the simulation path (AttackSystem) and the Node path (AttackBridge). | C-16 |
@@ -426,6 +447,8 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `EntityDestroyed` | record struct | E-04 EntityDestroyed: emitted once, by the application that took health to zero. | E-04 |
 | `IAbility` | interface | An ability bound to one caster slot: definition, cooldown, target rule and effect hook. | C-19 |
 | `IAbilityEffect` | interface | The extension point for game-specific abilities: implement it with public contracts only (damage, economy, commands) and register it by id with AbilityLibrary. |  |
+| `IAreaDamageSink` | interface | Where an area effect goes (`AreaDamage` is one); a projectile with a blast calls it on impact. | C-16 |
+| `IAreaTargetSource` | interface | Where area damage finds its targets: a broad-phase `CollectInCircle` plus `ITargetSource` for the state of each candidate. | C-16 |
 | `IArmorClassSource` | interface | Where a resolver reads a target's armor class (`DamageSystem` is one). | C-16 |
 | `IDamageResolver` | interface | The one seam between raw damage and the damage model: `Resolve(in DamageRequest) -> int`, called once per request by `DamageSystem`. | C-16 |
 | `IProjectileDamageSink` | interface | Where a hit goes: the damage model, as one `Projectile` `DamageRequest`. | C-16 |
@@ -445,8 +468,8 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `ProjectileEvent` | record struct | An effect for presentation: a projectile ended at Position (hit, timeout or lost). |  |
 | `ProjectileMotion` | enum | How a projectile travels: instant (resolves on its first step), travelling (homes on the target), or arcing (travelling with a parabolic height). |  |
 | `ProjectileOutcome` | enum | How a projectile ended: hit, timed out, or lost its target. |  |
-| `ProjectileSimulation` | class | The projectile simulation: spawn, travel, hit test, timeout and resolution through the damage sink. | C-16 |
-| `ProjectileSpec` | record struct | The data that defines a projectile. | C-16 |
+| `ProjectileSimulation` | class | The projectile simulation: spawn, travel, hit test, timeout and resolution through the damage sink (the area damage sink for a blast). | C-16 |
+| `ProjectileSpec` | record struct | The data that defines a projectile, including an optional `Blast` (`AreaEffect`) applied on impact. | C-16 |
 | `ProjectileState` | record struct | One live projectile as presentation reads it: this tick and the previous one, for interpolation. |  |
 | `EarliestJoinLeaderPolicy` | class | The default leader policy: the earliest surviving join. | C-19 |
 | `EmptySquadPolicy` | enum | What a squad does when its last member leaves: stay empty (`Keep`) or dissolve at once. | C-19 |

@@ -44,8 +44,8 @@ Types are in `addons/cohors/dotnet/Combat/DamageResolution.cs`.
   like everything else. `DamageBoltEffect` sends an `Ability` request of `AbilityDefinition.DamageType` (the runtime's
   `AbilityEffectHandler` uses the same definition). GDScript gets the id as the last argument of
   `AbilityLibraryBridge.effect_requested`; `DamageTypeMatrixResource.get_damage_type_id(name)` and
-  `get_damage_type_name(id)` convert between names and ids. Area damage is game code:
-  send one `Area` request per entity in the area.
+  `get_damage_type_name(id)` convert between names and ids. `AreaDamage` sends one `Area` request per
+  target in the area (next section).
 - **Armor class:** stored in the damage registry, next to the health: `DamageSystem.Register(id, maxHealth,
   isRepairable, armor)`, `SetArmorClass`, `ArmorClassOf` (`IArmorClassSource`). `ArmorClassId.None` (0) is
   the default. It is not an attribute (M10-01): a game that wants armor modifiers calls `SetArmorClass`.
@@ -74,6 +74,56 @@ Types are in `addons/cohors/dotnet/Combat/DamageResolution.cs`.
 
 Out of scope: shields and damage over time. Tests: `tests/csharp/DamageResolverTest.cs`,
 `tests/gdscript/test_damage_types.gd`. Demo: the combat demo's red target is heavily armored.
+
+## Area damage (#341)
+
+Explosions, siege impacts and ground-target abilities share one path: find the entities in a shape, filter
+them, apply a falloff, resolve damage for each, in a fixed order. Types are in
+`addons/cohors/dotnet/Combat/AreaDamage.cs`; no Godot types, deterministic.
+
+- **Request:** `AreaDamage.Apply(in AreaDamageRequest)`: attacker, attacker team, centre (ground plane: 2D
+  x,y; 3D x,z), raw damage, `DamageTypeId`, and an `AreaEffect`. `AreaEffect` is the reusable part a
+  projectile spec or an ability holds: `Radius` (0 = no area), `Shape` (`Circle`, the only one so far),
+  `Falloff` (`None`, `Linear`, `Curve` with an `AreaFalloffCurve`), `Teams` (`EnemiesOnly` by default, or
+  `All` for friendly fire), `TargetLayers` (a `TargetLayerMask`, all by default) and `MaxTargets` (0 = unlimited).
+- **Targets:** an `IAreaTargetSource` gives the candidates (`CollectInCircle`, a broad phase that may
+  over-report, for example a spatial index or `SimulationWorld.QueryCircle`) and their `TargetState`
+  (`ITargetSource`), which decides. `AreaTargetTable` is the plain table form (a linear scan; small worlds,
+  bridges and tests). A candidate counts when it is a live entity target, passes the team filter (`EnemiesOnly`
+  spares every target whose team equals the attacker's team, the attacker included), is on an accepted layer, and its ground distance
+  `d` satisfies `d² <= Radius²`: the edge is inside. Height is ignored, as for projectile hits.
+- **Falloff and rounding:** the raw amount for a target is `Damage × multiplier(d / Radius)`, rounded half
+  away from zero once (a `decimal` product with the multiplier read to 7 significant digits, like
+  `DamageTypeMatrix`). `Linear` is `1 - d / Radius` (full at the centre, 0 at the edge); a curve holds
+  multipliers evenly spaced from the centre (first) to the edge (last), linearly interpolated, finite and
+  >= 0. A target whose amount rounds to 0 is not hit. The resolver then rounds once for armor: falloff gives
+  the raw damage, the resolver its effect on the target (as with attribute-evaluated attack damage).
+- **Cap and order:** with `MaxTargets`, the nearest targets are kept (equal distances by `EntityId`). The
+  kept targets are damaged in `EntityId` order, whatever order the source reported them in (duplicates once),
+  each through one `DamageRequest` of kind `Area` to the `IProjectileDamageSink` the `AreaDamage` was built
+  with: a `DamageSystem`, so `DamageSystem.Resolver` runs once per target and E-04 events follow.
+- **Events:** `Apply` returns `AreaDamageResult(Hits, Applied)` and appends one `AreaDamageHit` (attacker,
+  target, distance, raw, applied) per target to `HitEvents`, for presentation; drain with `ClearEvents`.
+  A damage sink may apply area damage again (a chained explosion): nested calls are safe in C#.
+- **Projectiles:** `ProjectileSpec.Blast` is an `AreaEffect`. A projectile with a blast hands its hit to the
+  simulation's `IAreaDamageSink` (an `AreaDamage`; `new ProjectileSimulation(targets, damage, area)`): area
+  damage around the target's ground position, sparing the team given to `Spawn(..., sourceTeam)`. Spawning
+  a blast without an area sink throws. See [projectiles.md](projectiles.md).
+- **Abilities:** `AreaDamageEffect(area, targets, shape)` is an `IAbilityEffect` that applies
+  `AbilityDefinition.Amount` of `DamageType` around the ability's target, sparing the caster's team. Build its
+  `AreaDamage` over the same `DamageSystem`. Any other effect handler can call `AreaDamage.Apply` itself.
+- **GDScript:** `AreaDamageBridge` holds an `AreaDamage` over a target table (`set_targets(ids, ground,
+  teams, layers)`) and a damage sink callable (`func(target, amount, source, damage_type: StringName) -> int`,
+  usually `DamageableComponent.apply_damage(..., DamageSource.AREA)`). `apply(source, source_team, center,
+  damage, damage_type, area)` returns the hits (`target`, `distance`, `raw`, `applied`). The area dictionary
+  has `radius`, `falloff` (`"none"`, `"linear"`, `"curve"`), `curve` (`PackedFloat32Array`), `teams`
+  (`"enemies"`, `"all"`), `target_layers` and `max_targets`; a bad one is a `push_error` and hits nothing.
+  Calling `apply` from its own sink is refused: defer chained explosions. `ProjectileData.blast_*` exports
+  describe a blast; `ProjectileSimulationBridge.set_area_damage(bridge)` routes blast hits to it.
+
+Out of scope: shapes other than a circle, line of fire or cover between the centre and a target, and damage
+over time. Tests: `tests/csharp/AreaDamageTest.cs`, `tests/gdscript/test_area_damage_bridge.gd`. Demo: the
+combat demo's arcing shell splashes the target and its guards and spares the blue units beside them.
 
 # Attack, targeting, and range (C-16, M6-02)
 

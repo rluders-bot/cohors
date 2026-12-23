@@ -71,6 +71,16 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   placement adapter). A selected `BuildingEntity` takes its rally from the `command` action (right-click)
   through `CommandManager`; `RouteMarkers.set_rally` draws it with the waypoint marker. The base-builder demo
   spawns on the exit cell and sends units to the rally. See `docs/production.md`.
+- Area damage (#341): `AreaDamage.Apply(in AreaDamageRequest)` damages the entities in a circle around a
+  point (edge inclusive) with a falloff (`None`, `Linear`, or an `AreaFalloffCurve`), a team filter
+  (`EnemiesOnly` / `All`), target layers and a maximum number of targets (the nearest). Targets are damaged
+  in `EntityId` order, each through one `Area` `DamageRequest` (so the damage resolver runs once per target),
+  and the hits are returned as `AreaDamageHit` events. Candidates come from an `IAreaTargetSource`
+  (`AreaTargetTable` is the plain form). `ProjectileSpec.Blast` makes a projectile splash on impact through
+  the simulation's `IAreaDamageSink` (`ProjectileSimulation(targets, damage, area)`, `Spawn(..., sourceTeam)`);
+  `AreaDamageEffect` is the ability effect. GDScript: `AreaDamageBridge`, `ProjectileData.blast_*`,
+  `ProjectileSimulationBridge.set_area_damage` / `spawn_blast`. The combat demo fires an arcing shell with
+  splash. See `docs/combat.md`.
 
 ### Changed
 

@@ -24,6 +24,10 @@ public enum ProjectileMotion
 /// <param name="Damage">Raw amount handed to the damage sink on a hit.</param>
 /// <param name="ArcHeight">Peak height above the straight line for <see cref="ProjectileMotion.Arcing"/>; presentation only.</param>
 /// <param name="DamageType">Damage type of the hit (#337); untyped by default.</param>
+/// <param name="Blast">
+/// Splash on impact (#341). With an area (<see cref="AreaEffect.IsArea"/>) the hit applies <see cref="Damage"/>
+/// as area damage around the target's ground position instead of to the target alone; the default has none.
+/// </param>
 public readonly record struct ProjectileSpec(
 	ProjectileMotion Motion,
 	float Speed,
@@ -31,4 +35,5 @@ public readonly record struct ProjectileSpec(
 	float Lifetime,
 	int Damage,
 	float ArcHeight = 0f,
-	DamageTypeId DamageType = default);
+	DamageTypeId DamageType = default,
+	AreaEffect Blast = default);

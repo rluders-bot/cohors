@@ -12,7 +12,9 @@ using NumVector3 = System.Numerics.Vector3;
 /// <c>damage_sink</c> callable: <c>func(target: int, amount: int, source: int, damage_type: StringName) -> int</c>
 /// returning the health removed (a <c>DamageableComponent</c>, which resolves the damage type, or a C#
 /// <c>DamageSystem</c> behind it). <c>amount</c> is the raw damage; the damage type is the name given to
-/// <see cref="spawn_typed"/> (&amp;"" for untyped), carried by the bridge as an opaque id.
+/// <see cref="spawn_typed"/> (&amp;"" for untyped), carried by the bridge as an opaque id. A blast projectile
+/// (<see cref="spawn_blast"/>, #341) hands its hit to an <see cref="AreaDamageBridge"/> instead
+/// (<see cref="set_area_damage"/>), which damages every target in the area through its own sink.
 /// </summary>
 [GlobalClass]
 public partial class ProjectileSimulationBridge : RefCounted
@@ -42,15 +44,30 @@ public partial class ProjectileSimulationBridge : RefCounted
 		}
 	}
 
+	// Blasts go to the AreaDamageBridge with the damage type name, which it maps to its own ids.
+	private sealed class AreaSink : IAreaDamageSink
+	{
+		public AreaDamageBridge? Area;
+		public System.Collections.Generic.List<StringName> TypeNames = null!;
+
+		public AreaDamageResult Apply(in AreaDamageRequest request) =>
+			Area == null ? default : Area.ApplyNamed(request, TypeNames[request.DamageType.Value]);
+	}
+
 	private readonly TargetTable _targets = new();
 	private readonly CallableSink _sink = new();
+	private readonly AreaSink _area = new();
 	private readonly ProjectileSimulation _sim;
 	private readonly System.Collections.Generic.Dictionary<StringName, DamageTypeId> _typeIds = new();
 
 	public ProjectileSimulationBridge()
 	{
-		_sim = new ProjectileSimulation(_targets, _sink);
+		_area.TypeNames = _sink.TypeNames;
+		_sim = new ProjectileSimulation(_targets, _sink, _area);
 	}
+
+	/// <summary>The area damage blasts go to (#341); null refuses <see cref="spawn_blast"/>.</summary>
+	public void set_area_damage(AreaDamageBridge area) => _area.Area = area;
 
 	public int count => _sim.Count;
 
@@ -92,6 +109,35 @@ public partial class ProjectileSimulationBridge : RefCounted
 		var spec = new ProjectileSpec((ProjectileMotion)motion, speed, hitRadius, lifetime, damage, arcHeight,
 			TypeIdOf(damageType));
 		return _sim.Spawn(spec, new NumVector3(start.X, start.Y, start.Z), targetId, EntityId.FromGodot(source)).ToGodot();
+	}
+
+	/// <summary>
+	/// <see cref="spawn_typed"/> with a blast (#341): on impact, <paramref name="damage"/> is applied as area
+	/// damage around the target's ground position (x, z), shaped by <paramref name="blast"/> (the
+	/// <see cref="AreaDamageBridge"/> area dictionary). <paramref name="sourceTeam"/> is the team an
+	/// <c>"enemies"</c> blast spares. Returns <c>EntityId.INVALID</c> (with <c>push_error</c>) for an invalid
+	/// target or blast, or without <see cref="set_area_damage"/>.
+	/// </summary>
+	public long spawn_blast(long source, int sourceTeam, long target, Vector3 start, int motion, float speed,
+		float hitRadius, float lifetime, int damage, float arcHeight, StringName damageType, Dictionary blast)
+	{
+		var targetId = EntityId.FromGodot(target);
+		if (!targetId.IsValid)
+		{
+			return EntityId.Invalid.ToGodot();
+		}
+		if (_area.Area == null)
+		{
+			GD.PushError("ProjectileSimulationBridge: spawn_blast needs set_area_damage first.");
+			return EntityId.Invalid.ToGodot();
+		}
+		if (!AreaDamageBridge.TryParseArea(blast, out var effect))
+		{
+			return EntityId.Invalid.ToGodot();
+		}
+		var spec = new ProjectileSpec((ProjectileMotion)motion, speed, hitRadius, lifetime, damage, arcHeight,
+			TypeIdOf(damageType), effect);
+		return _sim.Spawn(spec, new NumVector3(start.X, start.Y, start.Z), targetId, EntityId.FromGodot(source), sourceTeam).ToGodot();
 	}
 
 	// Names become small ids in first-seen order; the sink maps them back. Only this bridge reads them.
