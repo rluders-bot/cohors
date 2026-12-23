@@ -13,12 +13,16 @@ no Godot types and no Node references. A projectile is data, `ProjectileSpec`:
 | `Motion` | `Instant` resolves on its first step; `Travelling` homes on the target at `Speed`; `Arcing` travels the same way with a parabolic height of `ArcHeight` |
 | `Speed`, `HitRadius`, `Lifetime`, `Damage` | ground-plane units per second, hit distance, seconds before timeout (0 = never), amount sent to the damage model |
 | `DamageType` | the `DamageTypeId` sent with the hit (#337); untyped by default |
+| `Blast` | an `AreaEffect` (#341): with a radius above 0 the hit is area damage around the target; none by default |
 
 There is one class for all three kinds. Rules, applied each `Step(dt)` in spawn order:
 
 1. If the target is no longer in the `IProjectileTargetView`, the projectile ends as `TargetLost`. No damage.
 2. If the ground-plane distance to the target is at most `HitRadius + step`, the projectile snaps onto the
    target and ends as `Hit`, handing `Damage` to the `IProjectileDamageSink`. A fast projectile cannot tunnel.
+   With a `Blast`, the hit goes to the `IAreaDamageSink` instead: area damage centred on the target's ground
+   position, sparing the `sourceTeam` given to `Spawn` (unless the blast hits all teams). The event's
+   `Applied` is the total over every target. See [combat.md](combat.md#area-damage-341).
 3. Otherwise it moves; if its age reached `Lifetime` it ends as `Timeout`. No damage.
 
 Hits use the ground plane (`X`, `Z`) only. Height (`Y`) is presentation, so a 2D and a 3D world resolve
@@ -49,13 +53,15 @@ spawns a direct-fire projectile. Presentation never calls it and never applies d
 ## Presentation
 
 `ProjectileSimulationBridge` exposes the simulation to GDScript (`spawn`, `step`, `set_targets`,
-`set_damage_sink`, `get_states`, `drain_events`); the sink is `func(target, amount, source, damage_type: StringName) -> int`
+`set_damage_sink`, `get_states`, `drain_events`, and for blasts `set_area_damage` and `spawn_blast`); the sink is `func(target, amount, source, damage_type: StringName) -> int`
 and receives the damage type name given to `spawn_typed` (`ProjectileData.damage_type`; `spawn` and `&""` are untyped). `ProjectilePresenter`
 (`features/combat/presentation/projectile_presenter.gd`) reads states through `ProjectileSnapshot`, binds one
 visual per projectile with `PresentationBindings`, and re-emits `effect(outcome, position, event)`. The 2D
 (`ProjectileAdapter2D`) and 3D (`ProjectileAdapter3D`) adapters are the only difference; both take an optional
 visual scene (sprite or mesh) and none of them touches damage. `ProjectileData` is the data resource;
-`ProjectileData.spawn(...)` spawns it, and `ProjectileAttackComponent.launch(...)` spawns from a unit.
+`ProjectileData.spawn(..., source_team)` spawns it (a blast when `blast_radius` > 0, through the
+`AreaDamageBridge` given to `set_area_damage`), and `ProjectileAttackComponent.launch(...)` spawns from a unit
+with the owner's team.
 
 Demo: `demo/projectiles/projectile_2d.tscn`, `projectile_3d.tscn`. Tests: `tests/csharp/ProjectileSimulationTest.cs`,
 `tests/gdscript/test_projectile_presentation.gd`.

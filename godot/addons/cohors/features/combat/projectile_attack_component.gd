@@ -15,7 +15,8 @@ signal projectile_launched(projectile_id: int)
 ## only spawns; hit resolution and damage belong to the simulation (M6-03). When `target` is given, it is
 ## validated (range, team, cooldown) through the shared attack rules first, and the cooldown starts.
 ## A target handle must hold a unit: its ID replaces `target_id`, so the validated entity is the one that is
-## hit. A point handle is refused (`target_missing`) because a point cannot be damaged.
+## hit. A point handle is refused (`target_missing`) because a point cannot be damaged. A blast projectile
+## (`ProjectileData.blast_radius`, #341) spares the owner's team.
 func launch(simulation: ProjectileSimulationBridge, target_id: int, target: AttackTarget = null) -> bool:
 	if simulation == null or owner == null or projectile == null:
 		return false
@@ -31,7 +32,7 @@ func launch(simulation: ProjectileSimulationBridge, target_id: int, target: Atta
 			return false
 		target_id = unit.entity_id
 	var source: int = BaseComponent.entity_id_of(owner)
-	var id: int = projectile.spawn(simulation, source, target_id, _start_position())
+	var id: int = projectile.spawn(simulation, source, target_id, _start_position(), _team_of(owner))
 	if not EntityId.is_valid(id):
 		return false
 	if target != null:

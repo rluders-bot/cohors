@@ -13,6 +13,9 @@ extends Node
 ##   heavily armored, so blades and arrows do less to it and the energy bolt more.
 ## - ProjectileSimulationBridge + ProjectilePresenter (M6-03): ranged hits; damage arrives through one
 ##   sink callable, the visuals only follow.
+## - AreaDamageBridge (#341): Bravo's last unit fires an arcing shell with a blast. On impact the area
+##   damage hits every enemy within SHELL_RADIUS of the target, less with distance (linear falloff), in
+##   EntityId order through its own sink; blue units in the blast are spared (no friendly fire).
 ## - AbilityLibraryBridge / AbilityBridge (C-19): the "bolt" ability, its range and its cooldown.
 ## - MatchRulesBridge (#345): the match state. Blue is defeated when every blue unit is destroyed, red
 ##   when its headquarters (the target, tagged "hq") is; the banner shows victory or defeat from blue's side.
@@ -34,6 +37,8 @@ const ALPHA_SIZE := 4
 const BRAVO_SIZE := 3
 const BOLT_COOLDOWN := 3.0
 const BOLT_EFFECT := "bolt_damage"
+## Blast radius of the shell (#341): it reaches the guards beside the target.
+const SHELL_RADIUS := 4.5
 ## Damage types of the three paths and the armor classes of the units (#337).
 const BLADE := &"blade"
 const KINETIC := &"kinetic"
@@ -61,6 +66,8 @@ var alpha: SquadBridge
 var bravo: SquadBridge
 var layout := FormationLayout.new()
 var projectiles := ProjectileSimulationBridge.new()
+## Where the shell's blast goes (#341); it reads the same live units as the projectiles.
+var area := AreaDamageBridge.new()
 var presenter: ProjectilePresenter
 ## CombatFx2D or CombatFx3D, or null when `effects` is off.
 var fx: Node
@@ -75,8 +82,10 @@ var phase := Phase.FORMING
 var ticks := 0
 ## The damage type table every unit's DamageableComponent resolves hits with.
 var damage_types := DamageTypeMatrixResource.new()
-## Health removed per damage path: melee, projectile, ability.
-var damage_by_kind := {"melee": 0, "projectile": 0, "ability": 0}
+## Health removed per damage path: melee, projectile, ability, area (the shell's blast).
+var damage_by_kind := {"melee": 0, "projectile": 0, "ability": 0, "area": 0}
+## Health removed by blasts, per EntityId.
+var area_damage_by_target: Dictionary = {}
 ## The tick of every accepted bolt, and the bridge's refusals by reason.
 var bolt_ticks: Array[int] = []
 var bolt_refusals: Dictionary = {}
@@ -95,6 +104,7 @@ var _overlay: CombatOverlay
 # The projectile root; the 2D one maps world units to pixels, so the effects sit under it too.
 var _world_root: Node
 var _arrow := ProjectileData.new()
+var _shell := ProjectileData.new()
 var _next := 1
 var _acc := 0.0
 var _label := Label.new()
@@ -130,7 +140,7 @@ func _ready() -> void:
 		batch.append({"op": "add", "squad": alpha.get_squad(), "member": member})
 	for i in BRAVO_SIZE:
 		var id := _spawn(BLUE, Vector2(-11, 2 + i * 1.5), 30, 7.0, 4, 1.0, Color(0.35, 0.85, 0.75))
-		(units[id] as CombatUnit).projectile = _arrow
+		(units[id] as CombatUnit).projectile = _shell if i == BRAVO_SIZE - 1 else _arrow
 		batch.append({"op": "add", "squad": bravo.get_squad(), "member": id})
 	var failures := squads.apply(batch)
 	assert(failures.is_empty(), "squad setup failed: %s" % [failures])
@@ -285,7 +295,7 @@ func _try_attack(unit: CombatUnit) -> void:
 		return
 	unit.attack.start()
 	if unit.is_ranged():
-		unit.projectile.spawn(projectiles, unit.entity_id, enemy.entity_id, Vector3(unit.pos.x, 0.5, unit.pos.y))
+		unit.projectile.spawn(projectiles, unit.entity_id, enemy.entity_id, Vector3(unit.pos.x, 0.5, unit.pos.y), unit.team)
 		if fx != null:
 			fx.on_attack(unit.entity_id, enemy.entity_id, false)
 	else:
@@ -304,15 +314,22 @@ func _try_bolt() -> void:
 			{"ground": target.pos, "team": target.team, "alive": target.is_alive()})
 
 
-## The projectile simulation sees every live unit at its ground position.
+## The projectile simulation and the area damage see every live unit at its ground position.
 func _publish_targets() -> void:
 	var ids := PackedInt64Array()
 	var positions := PackedVector3Array()
+	var ground := PackedVector2Array()
+	var teams := PackedInt32Array()
+	var layers := PackedInt32Array()
 	for unit: CombatUnit in units.values():
 		if unit.is_alive():
 			ids.append(unit.entity_id)
 			positions.append(Vector3(unit.pos.x, 0.5, unit.pos.y))
+			ground.append(unit.pos)
+			teams.append(unit.team)
+			layers.append(TargetLayers.GROUND)
 	projectiles.set_targets(ids, positions)
+	area.set_targets(ids, ground, teams, layers)
 
 
 ## The projectile simulation's damage sink: the only way a projectile changes health.
@@ -322,6 +339,17 @@ func _apply_projectile_damage(target: int, amount: int, source: int, damage_type
 	var applied := (units[target] as CombatUnit).health.apply_damage(amount, source, damage_type,
 			DamageableComponent.DamageSource.PROJECTILE)
 	damage_by_kind["projectile"] += applied
+	return applied
+
+
+## The area damage sink: every target of a blast, once each, in EntityId order.
+func _apply_area_damage(target: int, amount: int, source: int, damage_type: StringName) -> int:
+	if not is_alive(target):
+		return 0
+	var applied := (units[target] as CombatUnit).health.apply_damage(amount, source, damage_type,
+			DamageableComponent.DamageSource.AREA)
+	damage_by_kind["area"] += applied
+	area_damage_by_target[target] = area_damage_by_target.get(target, 0) + applied
 	return applied
 
 
@@ -368,6 +396,16 @@ func _setup_projectiles() -> void:
 	_arrow.hit_radius = 0.5
 	_arrow.lifetime = 2.0
 	_arrow.damage = 4
+	# The shell arcs over the melee line and splashes: full damage at the target, none at the blast's edge.
+	_shell.damage_type = KINETIC
+	_shell.motion = ProjectileData.Motion.ARCING
+	_shell.arc_height = 2.5
+	_shell.speed = 8.0
+	_shell.hit_radius = 0.5
+	_shell.lifetime = 3.0
+	_shell.damage = 8
+	_shell.blast_radius = SHELL_RADIUS
+	_shell.blast_falloff = ProjectileData.BlastFalloff.LINEAR
 	var root: Node
 	var factory: Callable
 	if dimension == 3:
@@ -390,6 +428,8 @@ func _setup_projectiles() -> void:
 	_world_root = root
 	presenter = ProjectilePresenter.new(projectiles, factory, root)
 	projectiles.set_damage_sink(_apply_projectile_damage)
+	projectiles.set_area_damage(area)
+	area.set_damage_sink(_apply_area_damage)
 
 
 # The effects read units by ID from `units` and place them at their ground position, half a unit up.
@@ -465,7 +505,7 @@ func _spawn(team: int, pos: Vector2, hp: int, reach: float, dmg: int, cooldown: 
 
 
 func _refresh() -> void:
-	_label.text = "%s | Alpha %d (melee) | Bravo %d (ranged) | target %d hp, heavy armor | bolt %s\ndamage: melee %d (blade x0.5), projectile %d (kinetic x0.75), ability %d (energy x1.5)" % [
+	_label.text = "%s | Alpha %d (melee) | Bravo %d (ranged) | target %d hp, heavy armor | bolt %s\ndamage: melee %d (blade x0.5), projectile %d (kinetic x0.75), ability %d (energy x1.5), shell splash %d" % [
 		["forming up", "attacking", "target destroyed"][phase], alpha.get_size(), bravo.get_size(),
 		health_of(target_id), "ready" if bolt.get_cooldown_remaining() <= 0.0 else "%.1f s" % bolt.get_cooldown_remaining(),
-		damage_by_kind["melee"], damage_by_kind["projectile"], damage_by_kind["ability"]]
+		damage_by_kind["melee"], damage_by_kind["projectile"], damage_by_kind["ability"], damage_by_kind["area"]]

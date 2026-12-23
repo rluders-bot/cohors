@@ -49,6 +49,12 @@ flowchart LR
   and armor class, rounded once (half-up by default). A positive typed hit removes at least `MinimumDamage`
   (1 by default; 0 allows immunity); untyped damage, unlisted ids and amounts `<= 0` pass through unchanged.
   Abilities carry their type in `AbilityDefinition.DamageType`. Without a resolver, damage is raw.
+- **Area damage** (`AreaDamage`, `AreaDamageBridge` for GDScript) finds the entities within a radius of a
+  point (the edge is inside), keeps enemies only or every team (friendly fire), filters by target layer, scales
+  the damage with a falloff (none, linear to 0 at the edge, or a curve), optionally keeps only the nearest
+  targets, and resolves each once, in `EntityId` order, as an `Area` damage request. A projectile with a blast
+  (`ProjectileData.blast_radius`, `ProjectileSpec.Blast`) uses it on impact; an ability uses
+  `AreaDamageEffect` or calls it from its effect handler.
 - Range checks use simulation-plane distance, so they work in 2D and 3D.
 - **Hit resolution is simulation; the visible projectile is presentation.** A projectile node never
   applies damage.
@@ -372,7 +378,7 @@ The [Team modifiers demo](../demos) shows two teams with isolated doctrines in 2
 | Demo | Shows | Task |
 |---|---|---|
 | Economy | collectors drain a node, a building queues and completes items | M6-07 |
-| Combat | two squads in formation, melee and projectiles, damage, one ability | M6-08 |
+| Combat | two squads in formation, melee and projectiles, damage, one ability, an arcing shell with splash | M6-08, #341 |
 | Harvesting | three collectors as harvest tasks over several nodes and two drop-offs; cancel and reassign | M8-03 |
 | Team modifiers | two teams with a doctrine each: a passive modifier and a strategic ability, no commander entity | M10-04 |
 

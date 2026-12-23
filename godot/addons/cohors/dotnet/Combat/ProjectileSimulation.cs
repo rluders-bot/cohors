@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using RTSFramework.Core;
+using RTSFramework.Movement;
 using RTSFramework.Simulation;
 
 /// <summary>
@@ -30,7 +31,7 @@ public interface IProjectileDamageSink
 /// <summary>How a projectile ended.</summary>
 public enum ProjectileOutcome
 {
-	/// <summary>Reached the target; damage was handed to the sink.</summary>
+	/// <summary>Reached the target; damage was handed to the sink (the area sink for a blast).</summary>
 	Hit = 0,
 
 	/// <summary>Lifetime ran out before reaching the target; no damage.</summary>
@@ -40,7 +41,10 @@ public enum ProjectileOutcome
 	TargetLost = 2,
 }
 
-/// <summary>An effect for presentation: a projectile ended at <see cref="Position"/> (hit, timeout or lost).</summary>
+/// <summary>
+/// An effect for presentation: a projectile ended at <see cref="Position"/> (hit, timeout or lost).
+/// <see cref="Applied"/> is the health removed; for a blast, the total over every target it hit.
+/// </summary>
 public readonly record struct ProjectileEvent(
 	ProjectileOutcome Outcome,
 	EntityId Projectile,
@@ -64,7 +68,9 @@ public readonly record struct ProjectileState(
 /// visual only follows <see cref="States"/>. Hit resolution uses the ground plane (X, Z) only; height is
 /// presentation, so a 2D and a 3D world resolve identically. Deterministic: no clocks, no randomness.
 /// Any number of projectiles may share one target <see cref="EntityId"/>; the target is only a key into
-/// the <see cref="IProjectileTargetView"/>.
+/// the <see cref="IProjectileTargetView"/>. A projectile whose spec has a <see cref="ProjectileSpec.Blast"/>
+/// hands its hit to the <see cref="IAreaDamageSink"/> (#341) instead: area damage centred on the target's
+/// ground position, sparing the source's team unless the blast hits all teams.
 /// </summary>
 public sealed class ProjectileSimulation
 {
@@ -72,6 +78,7 @@ public sealed class ProjectileSimulation
 	{
 		public EntityId Id;
 		public EntityId Source;
+		public int SourceTeam;
 		public EntityId Target;
 		public ProjectileSpec Spec;
 		public Vector3 Position;
@@ -90,11 +97,14 @@ public sealed class ProjectileSimulation
 	private readonly List<ProjectileState> _states = new();
 	private readonly IProjectileTargetView _targets;
 	private readonly IProjectileDamageSink _damage;
+	private readonly IAreaDamageSink? _area;
 
-	public ProjectileSimulation(IProjectileTargetView targets, IProjectileDamageSink damage)
+	/// <param name="area">Where blasts go (#341), usually an <see cref="AreaDamage"/> over the same damage sink; null refuses blast specs.</param>
+	public ProjectileSimulation(IProjectileTargetView targets, IProjectileDamageSink damage, IAreaDamageSink? area = null)
 	{
 		_targets = targets ?? throw new ArgumentNullException(nameof(targets));
 		_damage = damage ?? throw new ArgumentNullException(nameof(damage));
+		_area = area;
 	}
 
 	public int Count => _live.Count;
@@ -107,13 +117,22 @@ public sealed class ProjectileSimulation
 
 	public void ClearEvents() => _events.Clear();
 
-	/// <summary>Starts a projectile at <paramref name="start"/> aimed at <paramref name="target"/>. Returns its ID.</summary>
-	public EntityId Spawn(in ProjectileSpec spec, Vector3 start, EntityId target, EntityId source)
+	/// <summary>
+	/// Starts a projectile at <paramref name="start"/> aimed at <paramref name="target"/>. Returns its ID.
+	/// <paramref name="sourceTeam"/> is the team a blast spares (<see cref="AreaTeamFilter.EnemiesOnly"/>).
+	/// </summary>
+	/// <exception cref="InvalidOperationException">The spec has a blast and the simulation has no area sink.</exception>
+	public EntityId Spawn(in ProjectileSpec spec, Vector3 start, EntityId target, EntityId source, int sourceTeam = AreaDamage.NoTeam)
 	{
+		if (spec.Blast.IsArea && _area == null)
+		{
+			throw new InvalidOperationException("a projectile with a blast needs an IAreaDamageSink");
+		}
 		var live = new Live
 		{
 			Id = _ids.Allocate(),
 			Source = source,
+			SourceTeam = sourceTeam,
 			Target = target,
 			Spec = spec,
 			Position = start,
@@ -192,7 +211,10 @@ public sealed class ProjectileSimulation
 			// Reached (or would pass) the target this step: snap onto it so a fast projectile cannot tunnel.
 			p.Position = new Vector3(target.X, target.Y, target.Z);
 			p.Facing = MathF.Atan2(dx, dz);
-			applied = _damage.Apply(new DamageRequest(p.Source, p.Target, p.Spec.Damage, p.Spec.DamageType, DamageSourceKind.Projectile));
+			applied = p.Spec.Blast.IsArea
+				? _area!.Apply(new AreaDamageRequest(p.Source, p.SourceTeam, new Vec2(target.X, target.Z), p.Spec.Damage,
+					p.Spec.DamageType, p.Spec.Blast)).Applied
+				: _damage.Apply(new DamageRequest(p.Source, p.Target, p.Spec.Damage, p.Spec.DamageType, DamageSourceKind.Projectile));
 			outcome = ProjectileOutcome.Hit;
 			return true;
 		}

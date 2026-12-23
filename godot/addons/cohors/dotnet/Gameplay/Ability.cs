@@ -159,3 +159,37 @@ public sealed class DamageBoltEffect : IAbilityEffect
 		context.Damage.Apply(new DamageRequest(context.Caster, context.Target, context.Definition.Amount,
 			context.Definition.GetDamageType(), DamageSourceKind.Ability));
 }
+
+/// <summary>
+/// An area effect (#341): applies <see cref="AbilityDefinition.Amount"/> of <see cref="AbilityDefinition.DamageType"/>
+/// as area damage centred on the target's ground position, shaped and filtered by <see cref="Area"/>. The caster's
+/// team (read from the same target source; <see cref="AreaDamage.NoTeam"/> when the caster is gone) is the one an
+/// <see cref="AreaTeamFilter.EnemiesOnly"/> area spares. Damage goes through the effect's <see cref="AreaDamage"/>
+/// (one <see cref="DamageSourceKind.Area"/> request per target), not through <see cref="AbilityContext.Damage"/>:
+/// build that <see cref="AreaDamage"/> over the same <see cref="DamageSystem"/>.
+/// </summary>
+public sealed class AreaDamageEffect : IAbilityEffect
+{
+	private readonly AreaDamage _area;
+	private readonly IAreaTargetSource _targets;
+
+	public AreaDamageEffect(AreaDamage area, IAreaTargetSource targets, AreaEffect shape)
+	{
+		_area = area ?? throw new ArgumentNullException(nameof(area));
+		_targets = targets ?? throw new ArgumentNullException(nameof(targets));
+		Area = shape;
+	}
+
+	public AreaEffect Area { get; }
+
+	public void Apply(in AbilityContext context)
+	{
+		if (!_targets.TryGetTarget(context.Target, out var target))
+		{
+			return;
+		}
+		var team = _targets.TryGetTarget(context.Caster, out var caster) ? caster.Team : AreaDamage.NoTeam;
+		_area.Apply(new AreaDamageRequest(context.Caster, team, target.Ground, context.Definition.Amount,
+			context.Definition.GetDamageType(), Area));
+	}
+}

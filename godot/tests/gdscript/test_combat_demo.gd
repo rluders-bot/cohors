@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## M6-08: the combat and squads demo plays its scripted scenario to the end, headless, in 2D and 3D:
-## two squads form up and attack through SquadBridge orders, melee, projectile and ability damage all
-## land, the ability respects its cooldown, and the target is destroyed. The match rules (#345) end the
+## two squads form up and attack through SquadBridge orders, melee, projectile, ability and area (#341)
+## damage all land, the ability respects its cooldown, and the target is destroyed. The match rules (#345) end the
 ## match with a victory when the red headquarters falls and a defeat when every blue unit does.
 
 const SCENES := {2: "res://demo/combat/combat_2d.tscn", 3: "res://demo/combat/combat_3d.tscn"}
@@ -44,8 +44,12 @@ func test_scenario_completes(dimension: int, _name: String, test_parameters := [
 	assert_int(ended.size()).is_equal(1)
 	assert_int(ended[0]["tick"]).is_equal(demo.ticks)
 	# Every damage path landed, through DamageableComponent, and E-04 says so.
-	for kind in ["melee", "projectile", "ability"]:
+	for kind in ["melee", "projectile", "ability", "area"]:
 		assert_int(demo.damage_by_kind[kind]).override_failure_message("no %s damage" % kind).is_greater(0)
+	# #341: the shell's blast reached the target and both guards beside it, and never a blue unit.
+	var splashed: Array = demo.area_damage_by_target.keys()
+	assert_int(splashed.filter(func(id: int) -> bool: return demo.units[id].team == demo.RED).size()).is_equal(3)
+	assert_array(splashed.filter(func(id: int) -> bool: return demo.units[id].team == demo.BLUE)).is_empty()
 	assert_array(demo.log_combat).contains([GameEvents.DAMAGE_APPLIED, GameEvents.ENTITY_DESTROYED])
 	# The guards hit back: damage was taken on both sides.
 	var blue_hurt := false
