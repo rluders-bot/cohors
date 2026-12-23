@@ -129,19 +129,10 @@ public sealed class AttackSystem
 	// cooldown starts, so a blocked attempt costs nothing.
 	private AttackFailure CheckLineOfFire(EntityId attackerId, in AttackerState attacker, in TargetState target, EntityId targetId)
 	{
-		if (Geometry == null)
-		{
-			return AttackFailure.LineOfFireUnavailable;
-		}
 		var query = new LineOfFireQuery(attacker.Ground, attacker.Height, target.Ground, target.Height, attackerId, targetId);
-		var answer = LineOfFire.Query(Geometry, query, LineOfFirePolicy.Default);
+		var failure = AttackRules.CheckLineOfFire(Geometry, query, out var answer);
 		LastLineOfFire = answer;
-		return answer.Outcome switch
-		{
-			LineOfFireOutcome.Clear => AttackFailure.None,
-			LineOfFireOutcome.Blocked => AttackFailure.LineOfFireBlocked,
-			_ => AttackFailure.LineOfFireUnavailable,
-		};
+		return failure;
 	}
 
 	// The damage model is the authority on death: an entity without a model cannot be attacked.

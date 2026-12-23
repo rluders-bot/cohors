@@ -430,9 +430,14 @@ inputs. Melee and other weapons leave the option off and are unchanged.
   `line_of_fire_blocked`. Neither starts the cooldown or applies damage. `AttackSystem.LastLineOfFire` holds the blocking cell of the latest attempt.
 - `LineOfFire.QueryBatch` answers many segments against one snapshot with no per-query allocation; GDScript uses
   `LineOfFireBridge.query_batch` with `Vector3(x, height, z)` points.
-- **Projectile launches are not checked for you.** `AttackSystem` runs the query, but `ProjectileAttackComponent.launch`
-  and `AttackBridge.check` do not, and a clear answer at launch is not an impact rule: call `LineOfFire` yourself before
-  launching a direct-fire projectile. Hit and damage still come from projectile simulation only.
+- **Node units:** `AttackComponent.requires_line_of_fire` runs the same check (`AttackBridge.check`) against
+  `AttackComponent.line_of_fire_geometry`, a `LineOfFireBridge` or an `EnvironmentGeometryRuntime`, with the same reasons.
+  No geometry bound fails closed with `line_of_fire_unavailable`. 3D uses the attacker's and the target's `y`; 2D has
+  no height axis, so both ends lie on the weapon's `line_of_fire_plane_height` (an aircraft's weapon above a ridge
+  fires over it, a ground weapon does not, and a ground weapon cannot fire over the ridge at the aircraft either).
+- **Launch-time only.** `ProjectileAttackComponent.launch` checks an `AttackTarget` through the same rules, so a
+  direct-fire weapon is refused at launch, but a clear answer at launch is not an impact rule: hit and damage still
+  come from projectile simulation only.
 
 See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md#direct-fire-line-of-fire-m8-08) for the full semantics.
 

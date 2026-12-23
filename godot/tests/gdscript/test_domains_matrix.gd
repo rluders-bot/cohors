@@ -165,28 +165,78 @@ func test_line_of_fire_uses_the_aircraft_altitude() -> void:
 	assert_int(demo.line_of_fire_between(boat, aircraft)).is_equal(CLEAR)
 
 
-## Gives a demo unit a team, health and a weapon. Components need their owner set before they enter the
-## tree, so the unit leaves it for that and comes back (its mover re-registers with the MovementSystem).
+## Sets a demo unit's team and the height rule of the direct-fire weapon the demo gave it.
 func _arm(unit: Node, team: int, max_height_difference: float) -> AttackComponent:
-	var parent := unit.get_parent()
-	parent.remove_child(unit)
 	unit.team = team
-	var components := Node.new()
-	components.name = "Components"
-	unit.add_child(components)
-	var health := DamageableComponent.new()
-	health.max_health = 100
-	components.add_child(health)
-	health.owner = unit
-	var attack := AttackComponent.new()
-	attack.attack_range = 30.0
-	attack.damage = 10
-	attack.cooldown = 1.0
+	var attack: AttackComponent = unit.get_parent().weapon_of(unit)
 	attack.max_height_difference = max_height_difference
-	components.add_child(attack)
-	attack.owner = unit
-	parent.add_child(unit)
 	return attack
+
+
+## #351: AttackComponent honours requires_line_of_fire through the same rule as AttackSystem. 3D: at the
+## units' heights, so the ridge blocks the tank and the boat from each other, not from the aircraft.
+func test_attack_line_of_fire_3d() -> void:
+	var demo := _boot(3)
+	var tank: Node3D = _unit(demo, MovementDomain.GROUND)
+	var boat: Node3D = _unit(demo, DEMO.WATER)
+	var aircraft: Node3D = _unit(demo, DEMO.AIR)
+	assert_int(_drive(demo, aircraft, Vector2(13.5, 12.5)).finished).is_equal(1)
+	var gun: AttackComponent = demo.weapon_of(tank)
+	assert_bool(gun.requires_line_of_fire).is_true()
+	var failures: Array[String] = []
+	gun.attack_failed.connect(func(reason: String) -> void: failures.append(reason))
+	assert_str(gun.check_target(boat)).is_equal("line_of_fire_blocked")
+	assert_int(gun.try_attack(boat)).is_equal(0)
+	assert_array(failures).is_equal(["line_of_fire_blocked"])
+	assert_float(gun.get_cooldown_remaining()).is_equal(0.0)
+	assert_str(demo.weapon_of(boat).check_target(tank)).is_equal("line_of_fire_blocked")
+	# Over the ridge from altitude, both ways.
+	assert_str(gun.check_target(aircraft)).is_empty()
+	assert_str(demo.weapon_of(aircraft).check_target(tank)).is_empty()
+	assert_int(demo.weapon_of(aircraft).try_attack(boat)).is_equal(10)
+	assert_str(demo.attack_check(tank, boat)).is_equal("line_of_fire_blocked")
+	# Landed east of the ridge, the aircraft is behind it for the tank.
+	aircraft.global_position.y = 0.0
+	assert_str(gun.check_target(aircraft)).is_equal("line_of_fire_blocked")
+	# The shared environment geometry (EnvironmentGeometryRuntime, M8-10) answers the same way.
+	gun.line_of_fire_geometry = _environment(demo)
+	assert_str(gun.check_target(aircraft)).is_equal("line_of_fire_blocked")
+	aircraft.global_position.y = DEMO.AIR_HEIGHT
+	assert_str(gun.check_target(aircraft)).is_empty()
+	# No geometry bound: fails closed, as AttackSystem does without a snapshot.
+	gun.line_of_fire_geometry = null
+	assert_str(gun.check_target(aircraft)).is_equal("line_of_fire_unavailable")
+	gun.requires_line_of_fire = false
+	assert_str(gun.check_target(boat)).is_empty()
+
+
+## #351 in 2D, which has no height axis: both ends of a shot lie on the weapon's plane height. The tank's
+## weapon (near the ground) is blocked by the ridge; the aircraft's (above the ridge top) fires over it.
+func test_attack_line_of_fire_2d() -> void:
+	var demo := _boot(2)
+	var tank: Node2D = _unit(demo, MovementDomain.GROUND)
+	var boat: Node2D = _unit(demo, DEMO.WATER)
+	var aircraft: Node2D = _unit(demo, DEMO.AIR)
+	assert_int(_drive(demo, aircraft, Vector2(13.5, 12.5)).finished).is_equal(1)
+	var gun: AttackComponent = demo.weapon_of(tank)
+	var air_gun: AttackComponent = demo.weapon_of(aircraft)
+	assert_float(gun.line_of_fire_plane_height).is_less(DEMO.RIDGE_TOP)
+	assert_float(air_gun.line_of_fire_plane_height).is_greater(DEMO.RIDGE_TOP)
+	assert_str(gun.check_target(boat)).is_equal("line_of_fire_blocked")
+	assert_int(gun.try_attack(boat)).is_equal(0)
+	assert_float(gun.get_cooldown_remaining()).is_equal(0.0)
+	assert_str(air_gun.check_target(tank)).is_empty()
+	assert_str(air_gun.check_target(boat)).is_empty()
+	assert_int(air_gun.try_attack(boat)).is_equal(10)
+	# The same weapon, off cooldown and lowered below the ridge top, is blocked.
+	air_gun.tick(1.0)
+	air_gun.line_of_fire_plane_height = 1.0
+	assert_str(demo.weapon_of(boat).check_target(tank)).is_equal("line_of_fire_blocked")
+	assert_str(air_gun.check_target(tank)).is_equal("line_of_fire_blocked")
+	assert_str(demo.attack_check(tank, boat)).is_equal("line_of_fire_blocked")
+	# No geometry bound: fails closed.
+	gun.line_of_fire_geometry = null
+	assert_str(gun.check_target(boat)).is_equal("line_of_fire_unavailable")
 
 
 ## Matrix "Air target filter" / "Air-to-ground" as far as the height rule goes: the attack reads the

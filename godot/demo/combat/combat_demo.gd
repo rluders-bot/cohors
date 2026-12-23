@@ -287,7 +287,7 @@ func _try_attack(unit: CombatUnit) -> void:
 	if enemy == null:
 		return
 	var reason: String = unit.attack.check(unit.pos, 0.0, unit.team, enemy.pos, 0.0, enemy.team, enemy.is_alive(), true,
-		TargetLayers.GROUND)
+		TargetLayers.GROUND, null)
 	if reason == "on_cooldown" or reason == "out_of_range":
 		return
 	if not reason.is_empty():
@@ -494,7 +494,7 @@ func _spawn(team: int, pos: Vector2, hp: int, reach: float, dmg: int, cooldown: 
 	_next += 1
 	unit.setup(id, team, pos, hp, combat_channel, damage_types, armor)
 	unit.mobile = team == BLUE
-	unit.attack.configure(reach, dmg, cooldown, -1.0, TargetLayers.ALL)
+	unit.attack.configure(reach, dmg, cooldown, -1.0, TargetLayers.ALL, false)
 	add_child(unit)
 	unit.visual = GenreDemoView.marker(dimension, unit, color, size)
 	GenreDemoView.place(dimension, unit.visual, pos)

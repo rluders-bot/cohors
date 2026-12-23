@@ -7,8 +7,9 @@ extends Node
 ## Left click: every unit moves to the point inside its own domain (the tank goes around the ridge and
 ## cannot enter the lake, the boat cannot go ashore, the aircraft flies straight over everything). The
 ## overlay draws the cheapest cross-domain route of the tank to the point (find_route), which crosses the
-## shore when the point is on the lake. In 3D the label also shows direct line of fire between the
-## units (LineOfFireBridge, M8-08) against the ridge and structure tops and the units' heights.
+## shore when the point is on the lake. The label also shows whether each unit's direct-fire weapon
+## (AttackComponent with requires_line_of_fire, #351) may fire at the others, against the ridge and
+## structure tops (LineOfFireBridge, M8-08): in 3D at the units' heights, in 2D on each weapon's plane height.
 
 const GRID_RESOURCE := "res://addons/cohors/dotnet/Navigation/NavigationGridResource.cs"
 const GRID_BACKEND := "res://addons/cohors/dotnet/Navigation/GridNavigationBackend.cs"
@@ -29,6 +30,10 @@ const AIR := &"air"
 const AIR_HEIGHT := 8.0
 ## Height above a unit's position at which its line of fire starts and ends.
 const AIM_HEIGHT := 0.5
+## Team of each domain's unit, so every weapon may target the other two.
+const TEAMS := {&"ground": 0, &"water": 1, &"air": 2}
+## Reach of the demo weapons: the whole map.
+const WEAPON_RANGE := 50.0
 const SHORE_GROUND := Vector2(14.5, 15.5)
 const SHORE_WATER := Vector2(17.5, 15.5)
 const PAD := Vector2(6.5, 6.5)
@@ -47,7 +52,7 @@ var navigation: DomainNavigation
 var units: Dictionary = {}
 ## The last route drawn (DomainNavigation legs).
 var route: Array = []
-## Direct line of fire over the ridge and structure tops (3D only; null in 2D).
+## Direct line of fire over the ridge and structure tops; the units' weapons read it.
 var line_of_fire: LineOfFireBridge
 
 var _profile: MovementProfile
@@ -81,13 +86,12 @@ func _ready() -> void:
 	movement = MovementSystem.new()
 	movement.domain_navigation = navigation
 	add_child(movement)
-	if dimension == SpatialDimension.DIM_3D:
-		line_of_fire = LineOfFireBridge.new()
-		line_of_fire.configure(WIDTH, HEIGHT, Vector2.ZERO, 1.0)
-		for area: Rect2i in [RIDGE, STRUCTURE]:
-			for cell in cells_in(area):
-				line_of_fire.set_occluder(cell.x, cell.y, RIDGE_TOP if area == RIDGE else STRUCTURE_TOP)
-		line_of_fire.commit()
+	line_of_fire = LineOfFireBridge.new()
+	line_of_fire.configure(WIDTH, HEIGHT, Vector2.ZERO, 1.0)
+	for area: Rect2i in [RIDGE, STRUCTURE]:
+		for cell in cells_in(area):
+			line_of_fire.set_occluder(cell.x, cell.y, RIDGE_TOP if area == RIDGE else STRUCTURE_TOP)
+	line_of_fire.commit()
 	_build_view()
 	for domain: StringName in STARTS:
 		units[domain] = []
@@ -97,8 +101,7 @@ func _ready() -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if line_of_fire != null:
-		_update_label()
+	_update_label()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -134,12 +137,24 @@ func is_ground_blocked(cell: Vector2i) -> bool:
 ## Direct line of fire from `from` to `to` (3D): LineOfFireBridge outcome (0 clear, 1 blocked, 2 invalid,
 ## 3 out of bounds) of the segment between the two units' positions, AIM_HEIGHT above each, so an
 ## aircraft's altitude counts. -1 in 2D, which has no height axis.
-func line_of_fire_between(from: Node3D, to: Node3D) -> int:
-	if line_of_fire == null:
+func line_of_fire_between(from: Node, to: Node) -> int:
+	if dimension != SpatialDimension.DIM_3D:
 		return -1
 	var up := Vector3(0, AIM_HEIGHT, 0)
 	return line_of_fire.query_batch(PackedVector3Array([from.global_position + up]),
 		PackedVector3Array([to.global_position + up]))[0]
+
+
+## The direct-fire weapon of a demo unit (AttackComponent, requires_line_of_fire).
+func weapon_of(unit: Node) -> AttackComponent:
+	return BaseComponent.find_on(unit, AttackComponent) as AttackComponent
+
+
+## "ok" when `from`'s weapon may fire at `to` now, otherwise the AttackComponent reason
+## (line_of_fire_blocked when the ridge or the structure is in the way).
+func attack_check(from: Node, to: Node) -> String:
+	var reason := weapon_of(from).check_target(to)
+	return "ok" if reason.is_empty() else reason
 
 
 ## The cells of `area`, row by row.
@@ -212,6 +227,8 @@ func _spawn(domain: StringName, start: Vector2) -> Node:
 		unit_3d.add_child(body)
 		unit = unit_3d
 	unit.name = "%s%d" % [String(domain).capitalize(), units[domain].size()]
+	unit.team = TEAMS[domain]
+	_arm(unit, domain)
 	unit.movement_profile = _profile
 	unit.navigation_profile = profile
 	add_child(unit)
@@ -219,6 +236,27 @@ func _spawn(domain: StringName, start: Vector2) -> Node:
 	unit.movement_failed.connect(func(reason: StringName) -> void: _on_unit_done("failed: %s" % reason, unit))
 	_status[unit] = "idle"
 	return unit
+
+
+## Health and a direct-fire weapon bound to the demo's line-of-fire geometry. In 2D, which has no height
+## axis, the aircraft's weapon fires on a plane above the ridge and the structure, the others near the ground.
+func _arm(unit: Node, domain: StringName) -> void:
+	var components := Node.new()
+	components.name = "Components"
+	unit.add_child(components)
+	var health := DamageableComponent.new()
+	health.max_health = 100
+	components.add_child(health)
+	health.owner = unit
+	var weapon := AttackComponent.new()
+	weapon.attack_range = WEAPON_RANGE
+	weapon.damage = 10
+	weapon.cooldown = 1.0
+	weapon.requires_line_of_fire = true
+	weapon.line_of_fire_geometry = line_of_fire
+	weapon.line_of_fire_plane_height = (AIR_HEIGHT if domain == AIR else 0.0) + AIM_HEIGHT
+	components.add_child(weapon)
+	weapon.owner = unit
 
 
 func _on_unit_done(text: String, unit: Node) -> void:
@@ -234,14 +272,13 @@ func _update_label() -> void:
 	for domain: StringName in units:
 		for unit: Node in units[domain]:
 			lines.append("%s [%s]: %s" % [unit.name, domain, _status.get(unit, "")])
-	if line_of_fire != null and units.size() == STARTS.size():
-		var outcomes := ["clear", "blocked", "invalid", "out of bounds"]
-		var tank: Node3D = units[MovementDomain.GROUND][0]
-		var boat: Node3D = units[WATER][0]
-		var aircraft: Node3D = units[AIR][0]
-		lines.append("Line of fire: tank-aircraft %s, tank-boat %s, boat-aircraft %s" % [
-			outcomes[line_of_fire_between(tank, aircraft)], outcomes[line_of_fire_between(tank, boat)],
-			outcomes[line_of_fire_between(boat, aircraft)]])
+	if units.size() == STARTS.size():
+		var tank: Node = units[MovementDomain.GROUND][0]
+		var boat: Node = units[WATER][0]
+		var aircraft: Node = units[AIR][0]
+		lines.append("Fire: tank->boat %s, tank->aircraft %s, boat->aircraft %s, aircraft->tank %s" % [
+			attack_check(tank, boat), attack_check(tank, aircraft), attack_check(boat, aircraft),
+			attack_check(aircraft, tank)])
 	_label.text = "\n".join(lines)
 
 

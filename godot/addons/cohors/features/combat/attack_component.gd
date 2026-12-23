@@ -10,6 +10,10 @@ class_name AttackComponent
 ## a target exactly at `attack_range` is in range. The 3D height rule: height is ignored unless
 ## `max_height_difference` is set (>= 0), then the vertical gap must not exceed it. Target layers (#338):
 ## an entity target's layer (TargetLayers.of) must be in `target_layers`, checked before range.
+## Line of fire (#351): with `requires_line_of_fire`, the straight segment from the owner to the target must
+## be clear in `line_of_fire_geometry` (AttackRules.CheckLineOfFire, the rule AttackSystem uses), checked
+## last, so a blocked shot never starts the cooldown. 3D uses the owner's and the target's `y`; 2D has no
+## height axis, so both ends lie on `line_of_fire_plane_height`. No geometry bound fails closed.
 
 ## Emitted after `try_attack` attacked `target` and removed `applied` health (presentation hooks, e.g.
 ## CombatFx3D.watch).
@@ -45,10 +49,23 @@ signal attack_failed(reason: String)
 	set(value):
 		target_layers = value
 		_configure()
+## Direct-fire weapon (M8-08): the shot must not cross an occluder whose top is above the segment. Fails
+## with "line_of_fire_blocked", or "line_of_fire_unavailable" when it cannot be checked (no geometry bound,
+## an endpoint off the grid, an occluder without a known top).
+@export var requires_line_of_fire: bool = false:
+	set(value):
+		requires_line_of_fire = value
+		_configure()
+## 2D only: the height of the plane both ends of the shot lie on, compared with occluder tops (an aircraft's
+## weapon flies above a ridge, a ground weapon below it). 3D ignores it and uses the entities' heights.
+@export var line_of_fire_plane_height: float = 0.0
 ## Optional channel that receives ORDER_FAILED for refused attacks (E-03).
 @export var event_channel: EventChannel
 ## A ContainmentBridge, optional (M9-02): a target inside a container cannot be attacked ("target_missing").
 var containment: RefCounted
+## The direct-fire geometry `requires_line_of_fire` reads: a LineOfFireBridge or an
+## EnvironmentGeometryRuntime (its committed snapshot). Null fails closed.
+var line_of_fire_geometry: Object
 
 var _bridge := AttackBridge.new()
 
@@ -86,7 +103,7 @@ func in_range(target_ground: Vector2) -> bool:
 
 ## "" when `target` (an entity node) can be attacked now, otherwise the reason: no_target,
 ## target_missing (also for a target inside a container), target_dead, target_friendly, target_layer,
-## out_of_range, height_out_of_range or on_cooldown.
+## out_of_range, height_out_of_range, on_cooldown, line_of_fire_blocked or line_of_fire_unavailable.
 func check_target(target: Node) -> String:
 	if target == null or not is_instance_valid(target):
 		return "no_target"
@@ -95,7 +112,7 @@ func check_target(target: Node) -> String:
 		return "target_missing"
 	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
 		_ground_of(target), _height_of(target), _team_of(target), damageable.is_alive(), true,
-		TargetLayers.of(target))
+		TargetLayers.of(target), line_of_fire_geometry)
 
 
 ## Like check_target, for a shared AttackTarget (entity or point).
@@ -106,7 +123,8 @@ func check_attack_target(target: AttackTarget) -> String:
 		return check_target(target.get_target_unit())
 	var point := target.get_target_position()
 	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
-		Vector2(point.x, point.z), point.y, -1, true, false, TargetLayers.GROUND)
+		Vector2(point.x, point.z), point.y if owner is Node3D else line_of_fire_plane_height, -1, true, false,
+		TargetLayers.GROUND, line_of_fire_geometry)
 
 
 ## Attacks `target` once if it is valid, in range and off cooldown. Returns the damage applied, or 0
@@ -125,7 +143,7 @@ func try_attack(target: Node) -> int:
 
 
 func _configure() -> void:
-	_bridge.configure(attack_range, damage, cooldown, max_height_difference, target_layers)
+	_bridge.configure(attack_range, damage, cooldown, max_height_difference, target_layers, requires_line_of_fire)
 
 
 func _fail(reason: String, target: Node) -> void:
@@ -145,8 +163,10 @@ static func _ground_of(node: Node) -> Vector2:
 	return Vector2.ZERO
 
 
-static func _height_of(node: Node) -> float:
-	return node.global_position.y if node is Node3D else 0.0
+## The height a check uses: `y` in 3D; in 2D (no height axis) the line-of-fire plane, the same for both
+## ends, so the height rule sees no gap.
+func _height_of(node: Node) -> float:
+	return node.global_position.y if node is Node3D else line_of_fire_plane_height
 
 
 static func _team_of(node: Node) -> int:

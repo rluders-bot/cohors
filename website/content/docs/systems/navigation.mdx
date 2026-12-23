@@ -127,8 +127,8 @@ backend to two domains on purpose, so a ground query never sees water or air-onl
   (ground without one). The `demo/domains/` scenes show a ground, a water and an air unit with a ridge, a
   lake, a structure, a shore and a landing pad.
 
-Altitude is the unit's own height: a 3D unit's `y`, which movement never changes. Line of fire and the
-attack height rule read it. Not covered yet: the simulation snapshot has no height, the `VisionManager`
+Altitude is the unit's own height: a 3D unit's `y`, which movement never changes. Line of fire (in
+`AttackSystem` and in `AttackComponent` with `requires_line_of_fire`) and the attack height rule read it. Not covered yet: the simulation snapshot has no height, the `VisionManager`
 gives every viewer the same eye height, attacks have no target-layer mask (use `max_height_difference`
 to keep a weapon off aircraft), and projectiles hit on the ground plane only.
 

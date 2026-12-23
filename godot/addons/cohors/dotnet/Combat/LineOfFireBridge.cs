@@ -40,6 +40,9 @@ public partial class LineOfFireBridge : RefCounted
 
 	public long get_revision() => (long)_publisher.Current.Generation;
 
+	/// <summary>The last committed snapshot (what <see cref="query_batch"/> and an <see cref="AttackBridge"/> check read).</summary>
+	internal EnvironmentGeometrySnapshot Snapshot => _publisher.Current;
+
 	/// <summary>One outcome per start/end pair, in input order, against the last committed snapshot.</summary>
 	public int[] query_batch(Vector3[] starts, Vector3[] ends)
 	{
