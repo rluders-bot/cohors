@@ -6,17 +6,22 @@ extends RefCounted
 ## integration, the walkability clamp, and the per-unit apply. The MovementSystem phases are reported
 ## as systems (MovementSystem.STEP_PHASES, ms per tick).
 ##
-## Options (configure): unit_count (default 1,000; 1..1,024), run_index (recorded only), steering
-## ("auto", "managed", or "native"; default auto, the comparison switch).
+## Options (configure): unit_count (default 1,000; 1..2,048: above 1,024 the map has two lanes, see
+## CrowdWorld), run_index (recorded only), steering ("auto", "managed", or "native"; default auto, the
+## comparison switch), variant ("unbound" or "bound"; default unbound): "bound" binds an AttributeBridge
+## and gives every unit a x1.0 movement_speed modifier, so every unit takes the attribute read path (#357).
 ##
 ## The route is part of the result: a deadlocked leg or a failed unit fails the tick, and so the run.
 ## The manifest records every finished leg (ticks and units that finished) and `route_complete`, true
 ## when at least one full leg ran. Run enough frames for one leg; the recommended command is in
 ## docs/performance/crowd/README.md.
 
+const VARIANTS: Array[String] = ["unbound", "bound"]
+
 var unit_count := 1000
 var run_index := 0
 var steering := MovementProfile.STEERING_AUTO
+var variant := "unbound"
 
 var _world: CrowdWorld
 var _timings := {}
@@ -53,6 +58,11 @@ func configure(options: Dictionary) -> String:
 		if index < 0:
 			return "steering must be one of %s (is '%s')" % [CrowdWorld.STEERING_NAMES, options["steering"]]
 		steering = index
+	if options.has("variant"):
+		var name := String(options["variant"])
+		if not name in VARIANTS:
+			return "variant must be one of %s (is '%s')" % [VARIANTS, name]
+		variant = name
 	return ""
 
 
@@ -67,6 +77,7 @@ func setup(root: Node, seed: int) -> String:
 	_world.unit_count = unit_count
 	_world.seed = seed
 	_world.steering_backend = steering
+	_world.bound_attributes = variant == "bound"
 	_world.auto_step = false
 	var windowed := DisplayServer.get_name() != "headless"
 	_world.visible_units = windowed
@@ -101,6 +112,7 @@ func get_load_ms() -> float:
 
 func get_manifest() -> Dictionary:
 	var world := _last_world if _world == null else _describe_world()
+	var lanes := CrowdWorld.lane_count(unit_count)
 	return {
 		"schema": "cohors.crowd_workload_manifest",
 		"version": CrowdWorld.WORKLOAD_VERSION,
@@ -108,14 +120,16 @@ func get_manifest() -> Dictionary:
 		"dimension": get_dimension(),
 		"unit_count": unit_count,
 		"run_index": run_index,
+		"variant": variant,
 		"steering_requested": CrowdWorld.STEERING_NAMES[steering],
 		"steering": world.get("steering", "unknown"),
 		"neighbor_index": world.get("neighbor_index", "unknown"),
 		"tick_hz": 30,
-		"map": {"cells": [CrowdWorld.WIDTH, CrowdWorld.HEIGHT], "cell_size": 1.0, "wall_x": CrowdWorld.WALL_X,
-			"wall_thickness": CrowdWorld.WALL_THICKNESS, "gap_width": CrowdWorld.GAP_WIDTH},
-		"orders": {"layout": "grid", "slot_spacing": CrowdWorld.SLOT_SPACING,
-			"ranks": CrowdWorld.spawn_rows(unit_count), "left_anchor": [CrowdWorld.LEFT_ANCHOR.x, CrowdWorld.LEFT_ANCHOR.y],
+		"map": {"cells": [CrowdWorld.WIDTH, CrowdWorld.map_height(lanes)], "cell_size": 1.0, "wall_x": CrowdWorld.WALL_X,
+			"wall_thickness": CrowdWorld.WALL_THICKNESS, "gap_width": CrowdWorld.GAP_WIDTH, "lanes": lanes,
+			"lane_cells": [CrowdWorld.WIDTH, CrowdWorld.HEIGHT], "divider": CrowdWorld.DIVIDER},
+		"orders": {"layout": "grid", "slot_spacing": CrowdWorld.SLOT_SPACING, "per_lane": true,
+			"ranks": CrowdWorld.spawn_rows(ceili(float(unit_count) / lanes)), "left_anchor": [CrowdWorld.LEFT_ANCHOR.x, CrowdWorld.LEFT_ANCHOR.y],
 			"right_anchor": [CrowdWorld.RIGHT_ANCHOR.x, CrowdWorld.RIGHT_ANCHOR.y], "pattern": "ping_pong"},
 		"leg_time_limit_s": CrowdWorld.LEG_TIME_LIMIT,
 		"legs": _legs.duplicate(),

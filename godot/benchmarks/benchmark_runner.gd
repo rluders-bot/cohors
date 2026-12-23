@@ -3,7 +3,8 @@ extends SceneTree
 ##
 ## godot --headless --path godot --script res://benchmarks/benchmark_runner.gd -- \
 ##     --scenario smoke_empty_ticks [--out DIR] [--seed N] [--warmup N] [--frames N] [--runs N]
-##     [--units N] [--run-index N] [--steering auto|managed|native] [--warmup-ms N] [--measure-ms N]
+##     [--units N] [--run-index N] [--steering auto|managed|native] [--variant unbound|bound]
+##     [--warmup-ms N] [--measure-ms N]
 ##     [--scenario-path res://path/to/scenario.gd]
 ## --scenario loads res://benchmarks/scenarios/<id>.gd. The default output directory is
 ## user://benchmarks/<id>/. Exit code: 0 when the scenario ran and the report is valid, 1 otherwise,
@@ -35,9 +36,11 @@ func _main() -> void:
 		options["run_index"] = int(args["run-index"])
 	if args.has("steering"):
 		options["steering"] = String(args["steering"])
+	if args.has("variant"):
+		options["variant"] = String(args["variant"])
 	if not options.is_empty():
 		if not scenario.has_method("configure"):
-			push_error("benchmark_runner: scenario does not accept --units, --run-index or --steering")
+			push_error("benchmark_runner: scenario does not accept --units, --run-index, --steering or --variant")
 			quit(2)
 			return
 		var configure_error: String = scenario.configure(options)
@@ -93,7 +96,7 @@ func _write_report(report: Dictionary, out_dir: String) -> String:
 
 
 static func _parse_args(user_args: PackedStringArray) -> Dictionary:
-	var known := ["scenario", "scenario-path", "out", "seed", "warmup", "frames", "runs", "units", "run-index", "warmup-ms", "measure-ms", "steering"]
+	var known := ["scenario", "scenario-path", "out", "seed", "warmup", "frames", "runs", "units", "run-index", "warmup-ms", "measure-ms", "steering", "variant"]
 	var numeric := ["seed", "warmup", "frames", "runs", "units", "run-index", "warmup-ms", "measure-ms"]
 	var result := {}
 	var index := 0

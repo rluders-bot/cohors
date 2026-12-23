@@ -16,6 +16,14 @@ extends Node
 ## A leg ends when every unit has emitted movement_finished or movement_failed. A leg that is not over
 ## after LEG_TIME_LIMIT simulated seconds is a deadlock: step() returns an error and the world stops.
 ## A failed unit is also an error. legs records every finished leg.
+## - Above LANE_UNITS units (one FormationLayout places at most that many), the map holds `lanes` copies
+##   of that lane, stacked on y and split by a DIVIDER-cell wall: each lane has its own wall, gap, spawn
+##   block, and group order, and the units are split evenly between the lanes (2,000 units are two
+##   reference lanes of 1,000). With one lane (up to LANE_UNITS units) the workload is exactly the
+##   version 1 one. Units of different lanes are never within separation range of each other.
+## - `bound_attributes` (#357) binds an AttributeBridge to the MovementSystem and gives every unit a x1.0
+##   movement_speed modifier: every unit then takes the attribute read path (MovementSystem
+##   bind_attributes) and moves exactly as unbound. It is the "bound" variant of the benchmark.
 ##
 ## step() advances the world one fixed tick of `tick_delta`; with `auto_step`, _physics_process does
 ## it with the same fixed delta.
@@ -37,12 +45,21 @@ const SPAWN_ORIGIN := Vector2(8.0, 36.0)
 const SPAWN_JITTER := 0.2
 const SLOT_SPACING := 1.1
 const LEG_TIME_LIMIT := 120.0
-## FormationLayout.HARD_SLOT_LIMIT: one group order places at most this many units.
-const MAX_UNITS := 1024
+## FormationLayout.HARD_SLOT_LIMIT: one group order, and so one lane, places at most this many units.
+const LANE_UNITS := 1024
+const MAX_LANES := 2
+const MAX_UNITS := LANE_UNITS * MAX_LANES
+## Blocked rows between two lanes.
+const DIVIDER := 2
+## The bound variant's attribute: AttributeBridge ID and key, and the modifier every unit gets.
+const MOVEMENT_SPEED := 0
+const MOVEMENT_SPEED_KEY := "movement_speed"
+const BOUND_FACTOR := 1.0
+const BOUND_SOURCE := 357
 const STEERING_NAMES: Array[String] = ["auto", "managed", "native"]
 
 @export_enum("2D:2", "3D:3") var dimension := 2
-@export_range(1, 1024) var unit_count := 1000
+@export_range(1, 2048) var unit_count := 1000
 @export var seed := 1
 ## MovementProfile.steering_backend for every unit: Auto (native when the extension is loaded),
 ## Managed (the C# stages and the C# spatial index), or Native (the C++ kernels and index).
@@ -53,6 +70,9 @@ const STEERING_NAMES: Array[String] = ["auto", "managed", "native"]
 @export var tick_delta := 1.0 / 30.0
 ## Simulated seconds a leg may take before it counts as a deadlock (tests lower it).
 @export var leg_time_limit := LEG_TIME_LIMIT
+## The bound variant: an AttributeBridge bound to the MovementSystem, a x1.0 movement_speed modifier on
+## every unit (#357).
+@export var bound_attributes := false
 
 var movement: MovementSystem
 var navigation: Node
@@ -60,6 +80,11 @@ var profile: MovementProfile
 var layout: FormationLayout
 var units: Array[Node] = []
 var registry: EntityRegistry
+## The bound variant's attribute set, or null.
+var attributes: AttributeBridge
+## Lanes of the map (1 up to LANE_UNITS units) and the first unit index of each lane, plus unit_count.
+var lanes := 1
+var _lane_starts := PackedInt32Array()
 ## Finished legs: {leg, ticks, seconds, finished, failed}.
 var legs: Array[Dictionary] = []
 var leg := 0
@@ -99,6 +124,11 @@ func build() -> String:
 	if not dimension in [SpatialDimension.DIM_2D, SpatialDimension.DIM_3D]:
 		return "dimension must be 2 or 3 (is %d)" % dimension
 	_built = true
+	lanes = lane_count(unit_count)
+	_lane_starts.clear()
+	for lane in lanes:
+		_lane_starts.append(floori(float(lane * unit_count) / lanes))
+	_lane_starts.append(unit_count)
 	registry = EntityRegistry.new()
 	add_child(registry)
 	var runtime := _build_grid()
@@ -113,21 +143,27 @@ func build() -> String:
 	movement.auto_step = false
 	add_child(movement)
 	profile = make_profile(steering_backend)
-	var rows := spawn_rows(unit_count)
+	var rows := spawn_rows(lane_size())
 	layout = FormationLayout.new()
 	layout.kind = FormationLayout.Kind.GRID
 	layout.spacing = SLOT_SPACING
 	layout.ranks = rows
-	layout.max_slots = MAX_UNITS
+	layout.max_slots = LANE_UNITS
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var shared_body: Resource = _body_resource()
-	for index in unit_count:
-		var cell := Vector2(floorf(float(index) / rows), index % rows)
-		var jitter := Vector2(rng.randf_range(-SPAWN_JITTER, SPAWN_JITTER), rng.randf_range(-SPAWN_JITTER, SPAWN_JITTER))
-		var start := SPAWN_ORIGIN + Vector2(cell.x + 0.5, cell.y - rows * 0.5 + 0.5) + jitter
-		units.append(_spawn(start, shared_body))
+	for lane in lanes:
+		var origin := SPAWN_ORIGIN + lane_offset(lane)
+		for index in _lane_starts[lane + 1] - _lane_starts[lane]:
+			var cell := Vector2(floorf(float(index) / rows), index % rows)
+			var jitter := Vector2(rng.randf_range(-SPAWN_JITTER, SPAWN_JITTER), rng.randf_range(-SPAWN_JITTER, SPAWN_JITTER))
+			var start := origin + Vector2(cell.x + 0.5, cell.y - rows * 0.5 + 0.5) + jitter
+			units.append(_spawn(start, shared_body))
 	_done.resize(unit_count)
+	if bound_attributes:
+		var bound := _bind_attributes()
+		if not bound.is_empty():
+			return bound
 	if visible_units:
 		_build_scenery()
 	_start_leg()
@@ -152,6 +188,26 @@ static func make_profile(steering: int) -> MovementProfile:
 ## Rows of the spawn block and ranks of the formation for `count` units: about 1.6 columns per row.
 static func spawn_rows(count: int) -> int:
 	return maxi(1, ceili(sqrt(count / 1.6)))
+
+
+## Lanes of the map for `count` units: one per LANE_UNITS.
+static func lane_count(count: int) -> int:
+	return maxi(1, ceili(float(count) / LANE_UNITS))
+
+
+## Rows of the map with `lane_total` lanes: HEIGHT per lane, DIVIDER between two lanes.
+static func map_height(lane_total: int) -> int:
+	return lane_total * HEIGHT + (lane_total - 1) * DIVIDER
+
+
+## Where lane `lane` starts on the simulation plane: lane 0 is the version 1 map.
+static func lane_offset(lane: int) -> Vector2:
+	return Vector2(0.0, lane * (HEIGHT + DIVIDER))
+
+
+## Units of the largest lane: what one spawn block and one group order hold.
+func lane_size() -> int:
+	return ceili(float(unit_count) / lanes)
 
 
 ## Advances one fixed tick. Returns "" or the error (deadlock or failed units); after an error the
@@ -188,18 +244,21 @@ func get_leg_result() -> Dictionary:
 func add_fixed_camera() -> void:
 	if dimension == SpatialDimension.DIM_2D:
 		var camera := Camera2D.new()
-		camera.position = Vector2(WIDTH, HEIGHT) * 0.5
+		var height := map_height(lanes)
+		camera.position = Vector2(WIDTH, height) * 0.5
 		var viewport := get_viewport().get_visible_rect().size
-		camera.zoom = Vector2.ONE * minf(viewport.x / WIDTH, viewport.y / HEIGHT)
+		camera.zoom = Vector2.ONE * minf(viewport.x / WIDTH, viewport.y / height)
 		add_child(camera)
 		camera.make_current()
 		return
+	# One lane: the version 1 view; each extra lane moves the camera back by the lane's depth.
+	var extra := map_height(lanes) - HEIGHT
 	var camera_3d := Camera3D.new()
-	camera_3d.position = Vector3(WIDTH * 0.5, 78.0, HEIGHT * 0.5 + 62.0)
+	camera_3d.position = Vector3(WIDTH * 0.5, 78.0 + extra, map_height(lanes) * 0.5 + 62.0 + extra)
 	camera_3d.fov = 45.0
-	camera_3d.far = 400.0
+	camera_3d.far = 400.0 + 2.0 * extra
 	add_child(camera_3d)
-	camera_3d.look_at(Vector3(WIDTH * 0.5, 0.0, HEIGHT * 0.5))
+	camera_3d.look_at(Vector3(WIDTH * 0.5, 0.0, map_height(lanes) * 0.5))
 	camera_3d.make_current()
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-60.0, 20.0, 0.0)
@@ -247,20 +306,43 @@ func _start_leg() -> void:
 	finished = 0
 	failed = 0
 	_done.fill(0)
-	var anchor := RIGHT_ANCHOR if leg % 2 == 1 else LEFT_ANCHOR
 	var facing := Vector2.RIGHT if leg % 2 == 1 else Vector2.LEFT
-	var ids: Array[int] = []
-	var by_id := {}
-	for index in units.size():
-		ids.append(units[index].entity_id)
-		by_id[units[index].entity_id] = index
 	var is_3d := dimension == SpatialDimension.DIM_3D
-	var plan := FormationAssignment.plan(layout, ids, registry.view(),
-		Vector3(anchor.x, 0.0, anchor.y) if is_3d else anchor, Vector3(facing.x, 0.0, facing.y) if is_3d else facing)
-	for id: int in plan.targets:
-		units[by_id[id]].move(plan.targets[id])
-	for id: int in plan.unassigned + plan.skipped:
-		_on_failed(&"unassigned", by_id.get(id, -1))
+	# One group order per lane, around that lane's anchor.
+	for lane in lanes:
+		var anchor := (RIGHT_ANCHOR if leg % 2 == 1 else LEFT_ANCHOR) + lane_offset(lane)
+		var ids: Array[int] = []
+		var by_id := {}
+		for index in range(_lane_starts[lane], _lane_starts[lane + 1]):
+			ids.append(units[index].entity_id)
+			by_id[units[index].entity_id] = index
+		var plan := FormationAssignment.plan(layout, ids, registry.view(),
+			Vector3(anchor.x, 0.0, anchor.y) if is_3d else anchor, Vector3(facing.x, 0.0, facing.y) if is_3d else facing)
+		for id: int in plan.targets:
+			units[by_id[id]].move(plan.targets[id])
+		for id: int in plan.unassigned + plan.skipped:
+			_on_failed(&"unassigned", by_id.get(id, -1))
+
+
+## The bound variant: one AttributeBridge with the movement_speed attribute, bound to the MovementSystem,
+## and a x1.0 multiply on every unit so every unit takes the full attribute read. Returns "" or the error.
+func _bind_attributes() -> String:
+	attributes = AttributeBridge.new()
+	var configured: String = attributes.configure([
+		{"id": MOVEMENT_SPEED, "key": MOVEMENT_SPEED_KEY, "unit": "cells/s", "default": 1.0, "min": 0.0, "max": 100.0},
+	])
+	if not configured.is_empty():
+		return "attributes: " + configured
+	var bound := movement.bind_attributes(attributes, MOVEMENT_SPEED_KEY)
+	if not bound.is_empty():
+		return "bind_attributes: " + bound
+	var entities := PackedInt64Array()
+	for unit in units:
+		entities.append(unit.entity_id)
+	var ids: PackedInt64Array = attributes.add_modifier_batch(entities, MOVEMENT_SPEED, 1, BOUND_FACTOR, BOUND_SOURCE, 0, 0, -1)
+	if ids.size() != units.size():
+		return "movement_speed modifiers: " + attributes.get_last_error()
+	return ""
 
 
 func _on_finished(index: int) -> void:
@@ -285,21 +367,28 @@ func _movement_backend() -> Node:
 
 
 func _build_grid() -> Node:
+	var height := map_height(lanes)
 	var cost := PackedInt32Array()
-	cost.resize(WIDTH * HEIGHT)
+	cost.resize(WIDTH * height)
 	cost.fill(100)
 	var blocked := PackedByteArray()
-	blocked.resize(WIDTH * HEIGHT)
+	blocked.resize(WIDTH * height)
 	var elevation := PackedFloat32Array()
-	elevation.resize(WIDTH * HEIGHT)
+	elevation.resize(WIDTH * height)
 	var gap_start := floori((HEIGHT - GAP_WIDTH) * 0.5)
-	for y in HEIGHT:
-		if y >= gap_start and y < gap_start + GAP_WIDTH:
-			continue
-		for x in range(WALL_X, WALL_X + WALL_THICKNESS):
-			blocked[y * WIDTH + x] = 1
+	for lane in lanes:
+		var top := int(lane_offset(lane).y)
+		for y in HEIGHT:
+			if y >= gap_start and y < gap_start + GAP_WIDTH:
+				continue
+			for x in range(WALL_X, WALL_X + WALL_THICKNESS):
+				blocked[(top + y) * WIDTH + x] = 1
+		if lane > 0:
+			for y in range(top - DIVIDER, top):
+				for x in WIDTH:
+					blocked[y * WIDTH + x] = 1
 	var grid: Resource = load(GRID_RESOURCE).new()
-	grid.set_cells(WIDTH, HEIGHT, 1.0, 8, Vector2.ZERO, cost, elevation, blocked)
+	grid.set_cells(WIDTH, height, 1.0, 8, Vector2.ZERO, cost, elevation, blocked)
 	var runtime: Node = load(RUNTIME).new()
 	runtime.set("Grid", grid)
 	add_child(runtime)
@@ -309,14 +398,18 @@ func _build_grid() -> Node:
 ## The floor and the two wall blocks around the gap, as primitive shapes (no art).
 func _build_scenery() -> void:
 	var gap_start := floori((HEIGHT - GAP_WIDTH) * 0.5)
-	var floor_rect := Rect2(0, 0, WIDTH, HEIGHT)
-	var walls: Array[Rect2] = [
-		Rect2(WALL_X, 0, WALL_THICKNESS, gap_start),
-		Rect2(WALL_X, gap_start + GAP_WIDTH, WALL_THICKNESS, HEIGHT - gap_start - GAP_WIDTH),
-	]
+	var height := map_height(lanes)
+	var floor_rect := Rect2(0, 0, WIDTH, height)
+	var walls: Array[Rect2] = []
+	for lane in lanes:
+		var top := lane_offset(lane).y
+		walls.append(Rect2(WALL_X, top, WALL_THICKNESS, gap_start))
+		walls.append(Rect2(WALL_X, top + gap_start + GAP_WIDTH, WALL_THICKNESS, HEIGHT - gap_start - GAP_WIDTH))
+		if lane > 0:
+			walls.append(Rect2(0, top - DIVIDER, WIDTH, DIVIDER))
 	if dimension == SpatialDimension.DIM_2D:
 		var ground := Polygon2D.new()
-		ground.polygon = PackedVector2Array([floor_rect.position, Vector2(WIDTH, 0), Vector2(WIDTH, HEIGHT), Vector2(0, HEIGHT)])
+		ground.polygon = PackedVector2Array([floor_rect.position, Vector2(WIDTH, 0), Vector2(WIDTH, height), Vector2(0, height)])
 		ground.color = Color(0.13, 0.15, 0.18)
 		ground.z_index = -2
 		add_child(ground)
@@ -329,9 +422,9 @@ func _build_scenery() -> void:
 		return
 	var ground_3d := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(WIDTH, HEIGHT)
+	plane.size = Vector2(WIDTH, height)
 	ground_3d.mesh = plane
-	ground_3d.position = Vector3(WIDTH * 0.5, 0.0, HEIGHT * 0.5)
+	ground_3d.position = Vector3(WIDTH * 0.5, 0.0, height * 0.5)
 	add_child(ground_3d)
 	for wall in walls:
 		var block_3d := MeshInstance3D.new()
