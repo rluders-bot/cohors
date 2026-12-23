@@ -89,6 +89,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   domain, altitude)`, `SimulationSnapshot.get_heights()` (GDScript), and `SnapshotBufferPresentation` (a
   `PresentationSnapshot` over `MultiMeshFeed.get_presentation_states()`) so Node adapters place 3D units at
   their height. See `docs/simulation.md` and `docs/simulation-snapshot.md`.
+- Projectiles hit in 3D (#353): a travelling projectile moves in a straight 3D line to the target and an
+  arcing shell keeps its arc in the simulation (launch height to target height, plus `ArcHeight`). A hit is
+  the step's path coming within `HitRadius` of the target's position, height included: shots climb to
+  aircraft at altitude, a shot under an aircraft does not hit it, and a shell hits where its arc comes down.
+  Projectiles carry the weapon's target-layer mask (`ProjectileSpec.TargetLayers`, #338); a target outside it
+  ends the flight as `ProjectileOutcome.TargetLayer` (`"target_layer"`) without damage. Area damage measures
+  distance in 3D (`AreaDamageRequest.Height`, `TargetState.Height`): a blast centres on the impact point, so
+  an air burst hits aircraft and a ground blast does not reach them. The projectiles demo adds an aircraft.
+  See `docs/projectiles.md`.
 
 ### Changed
 
@@ -118,6 +127,16 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   (`TargetLayers.of(target)`).
 - **Breaking:** `AbilityRuntimeBridge.set_target_states` takes six floats per target; the sixth is the
   target-layer id (`TargetLayers.of(node)`, `TargetLayers.GROUND` for the old behaviour).
+- **Breaking:** `IProjectileTargetView.TryGetPosition(id, out position)` is now
+  `TryGetTarget(id, out position, out layer)`; return `TargetLayer.Ground` for the old behaviour (#353).
+- **Breaking:** `ProjectileSimulationBridge.set_targets` takes a third argument, the `TargetLayers` ids
+  (`PackedInt32Array()` for all ground), and `spawn_typed` / `spawn_blast` a last one, the target-layer mask
+  (`TargetLayers.ALL` for the old behaviour). `ProjectileData.spawn` gains an optional `target_layers`.
+- **Breaking:** `AreaDamageBridge.set_targets` takes a fifth argument, the heights (`PackedFloat32Array()` for
+  all 0), and `apply` takes the centre's height after `center` (`0.0` in 2D) (#353).
+- `ProjectileSpec.Speed` is along the 3D path for travelling projectiles; `HitRadius` is a 3D distance. In 2D,
+  or a flat 3D world where launcher and target share one height, travelling projectiles resolve as before;
+  arcing shells now hit where their arc comes down instead of within `HitRadius` on the ground.
 - `ProductionQueue.IsProducing` (and `is_producing()`) is true only while the head item has started; a
   population-blocked queue holds items but is not producing. Without a population ledger nothing changes.
 

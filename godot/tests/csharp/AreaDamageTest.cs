@@ -12,7 +12,8 @@ using NumVector3 = System.Numerics.Vector3;
 /// <summary>
 /// #341: area damage. Radius edge, falloff (linear and curve), the friendly-fire filter, target layers, the
 /// target cap, determinism (EntityId order whatever the broad phase reports), one resolver call per target,
-/// projectile blasts on impact and the ability effect.
+/// projectile blasts on impact and the ability effect. #353: heights (an air burst reaches aircraft, a ground blast
+/// does not, a projectile blast at altitude).
 /// </summary>
 [TestSuite]
 [RequireGodotRuntime]
@@ -71,10 +72,11 @@ public class AreaDamageTest
 			Area = new AreaDamage(Targets, Damage);
 		}
 
-		public EntityId Unit(uint index, float x, float y, int team = Red, int health = 1000, TargetLayer layer = default)
+		public EntityId Unit(uint index, float x, float y, int team = Red, int health = 1000, TargetLayer layer = default,
+			float height = 0f)
 		{
 			var id = new EntityId(index, 1);
-			Targets.Add(id, new TargetState(new Vec2(x, y), 0f, team, true, true, layer));
+			Targets.Add(id, new TargetState(new Vec2(x, y), height, team, true, true, layer));
 			Damage.Register(id, health);
 			return id;
 		}
@@ -82,8 +84,43 @@ public class AreaDamageTest
 		public int Health(EntityId id) => Damage.TryGetModel(id, out var model) ? model.CurrentHealth : -1;
 	}
 
-	private static AreaDamageRequest Blast(int damage, AreaEffect area, float x = 0f, float y = 0f, int team = Blue) =>
-		new(Attacker, team, new Vec2(x, y), damage, DamageTypeId.Untyped, area);
+	private static AreaDamageRequest Blast(int damage, AreaEffect area, float x = 0f, float y = 0f, int team = Blue,
+		float height = 0f) =>
+		new(Attacker, team, new Vec2(x, y), damage, DamageTypeId.Untyped, area, height);
+
+	[TestCase]
+	public void GroundBlastDoesNotReachAnAircraftAboveIt()
+	{
+		var w = new World();
+		var tank = w.Unit(2, 1f, 0f);
+		var aircraft = w.Unit(3, 0f, 0f, layer: TargetLayer.Air, height: 8f);
+		var result = w.Area.Apply(Blast(10, new AreaEffect(5f)));
+		AssertThat(result.Hits).IsEqual(1);
+		AssertThat(w.Health(tank)).IsEqual(990);
+		AssertThat(w.Health(aircraft)).IsEqual(1000);
+	}
+
+	[TestCase]
+	public void AirBurstHitsAircraftAndNotTheGroundBelow()
+	{
+		var w = new World();
+		var tank = w.Unit(2, 0f, 0f);
+		var aircraft = w.Unit(3, 0f, 0f, layer: TargetLayer.Air, height: 8f);
+		var wingman = w.Unit(4, 3f, 0f, layer: TargetLayer.Air, height: 12f); // 5 away in 3D: × 0.5
+		w.Area.Apply(Blast(100, new AreaEffect(10f, AreaFalloff.Linear), height: 8f));
+		AssertThat(w.Health(aircraft)).IsEqual(900);
+		AssertThat(w.Health(wingman)).IsEqual(950);
+		AssertThat(w.Health(tank)).IsEqual(980); // 8 below the burst: × 0.2
+		AssertThat(w.Resolver.Calls.Count).IsEqual(3);
+
+		var tight = new World();
+		var below = tight.Unit(2, 0f, 0f);
+		var above = tight.Unit(3, 0f, 0f, layer: TargetLayer.Air, height: 8f);
+		AssertThat(tight.Area.Apply(Blast(10, new AreaEffect(3f), height: 8f)).Hits).IsEqual(1);
+		AssertThat(tight.Health(above)).IsEqual(990);
+		AssertThat(tight.Health(below)).IsEqual(1000);
+		AssertThat(tight.Area.Apply(Blast(10, new AreaEffect(3f), height: float.NaN)).Hits).IsEqual(0);
+	}
 
 	[TestCase]
 	public void RadiusEdgeIsInsideAndJustBeyondIsNot()
@@ -296,7 +333,11 @@ public class AreaDamageTest
 	{
 		public readonly Dictionary<EntityId, NumVector3> Live = new();
 
-		public bool TryGetPosition(EntityId target, out NumVector3 position) => Live.TryGetValue(target, out position);
+		public bool TryGetTarget(EntityId target, out NumVector3 position, out TargetLayer layer)
+		{
+			layer = TargetLayer.Ground;
+			return Live.TryGetValue(target, out position);
+		}
 	}
 
 	[TestCase]
@@ -327,6 +368,26 @@ public class AreaDamageTest
 		{
 			AssertThat(call.Source).IsEqual(DamageSourceKind.Area);
 		}
+	}
+
+	[TestCase]
+	public void ProjectileBlastAtAnAircraftBurstsAtItsHeight()
+	{
+		var w = new World();
+		var aimed = w.Unit(2, 10f, 0f, layer: TargetLayer.Air, height: 8f);
+		var wingman = w.Unit(3, 11f, 0f, layer: TargetLayer.Air, height: 8f);
+		var tank = w.Unit(4, 10f, 0f); // right under the aircraft
+		var positions = new Positions();
+		positions.Live[aimed] = new NumVector3(10f, 8f, 0f);
+		var sim = new ProjectileSimulation(positions, w.Damage, w.Area);
+		var flak = new ProjectileSpec(ProjectileMotion.Travelling, 40f, 0.5f, 5f, 40, Blast: new AreaEffect(2f));
+		sim.Spawn(flak, NumVector3.Zero, aimed, Attacker, Blue);
+		for (int i = 0; i < 5 && sim.Count > 0; i++) sim.Step(0.1f);
+		AssertThat(sim.Events[0].Outcome).IsEqual(ProjectileOutcome.Hit);
+		AssertThat(sim.Events[0].Position).IsEqual(new NumVector3(10f, 8f, 0f));
+		AssertThat(w.Health(aimed)).IsEqual(960);
+		AssertThat(w.Health(wingman)).IsEqual(960);
+		AssertThat(w.Health(tank)).IsEqual(1000);
 	}
 
 	[TestCase]

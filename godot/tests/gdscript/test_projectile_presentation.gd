@@ -31,7 +31,7 @@ func _sink(target: int, amount: int, source: int, _damage_type: StringName) -> i
 func _sim() -> ProjectileSimulationBridge:
 	var sim := ProjectileSimulationBridge.new()
 	sim.set_damage_sink(_sink)
-	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(10, 0, 0)]))
+	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(10, 0, 0)]), PackedInt32Array())
 	return sim
 
 
@@ -90,7 +90,7 @@ func test_target_gone_in_flight_reports_without_damage() -> void:
 	var sim := _sim()
 	_data().spawn(sim, _source, _target, Vector3.ZERO)
 	sim.step(0.1)
-	sim.set_targets(PackedInt64Array(), PackedVector3Array())
+	sim.set_targets(PackedInt64Array(), PackedVector3Array(), PackedInt32Array())
 	sim.step(0.1)
 	var events: Array = sim.drain_events()
 	assert_str(events[0]["outcome"]).is_equal("target_lost")
@@ -100,7 +100,7 @@ func test_target_gone_in_flight_reports_without_damage() -> void:
 
 func test_timeout_reports_without_damage() -> void:
 	var sim := _sim()
-	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(1000, 0, 0)]))
+	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(1000, 0, 0)]), PackedInt32Array())
 	var d := _data()
 	d.lifetime = 0.3
 	d.spawn(sim, _source, _target, Vector3.ZERO)
@@ -126,6 +126,43 @@ func test_projectiles_share_a_target_and_arcs_lift_the_visual() -> void:
 	for i in 6:
 		sim.step(0.1)
 	assert_int(_damage_calls.size()).is_equal(2)
+
+
+# #353: the simulation moves the projectile in 3D; the visuals only show the simulated height.
+func test_visuals_follow_the_simulated_climb_to_an_aircraft() -> void:
+	var sim := _sim()
+	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(10, 8, 0)]),
+		PackedInt32Array([TargetLayers.AIR]))
+	var presenters := _presenters(sim)
+	_data().spawn(sim, _source, _target, Vector3.ZERO)
+	for i in 5:
+		sim.step(0.1)
+	for p: ProjectilePresenter in presenters:
+		p.sync(1.0)
+	var height: float = (sim.get_states()["positions"] as PackedVector3Array)[0].y
+	assert_float(height).is_equal_approx(5.0 * 8.0 / Vector3(10, 8, 0).length(), 0.01)
+	var v2 := presenters[0].bindings.adapter_for(sim.get_states()["ids"][0]).visual() as Node2D
+	var v3 := presenters[1].bindings.adapter_for(sim.get_states()["ids"][0]).visual() as Node3D
+	assert_float(v3.position.y).is_equal_approx(height, 0.001)
+	assert_float(v2.position.y).is_equal_approx(-height, 0.001)
+	for i in 10:
+		sim.step(0.1)
+	var events: Array = sim.drain_events()
+	assert_str(events[0]["outcome"]).is_equal("hit")
+	assert_vector(events[0]["position"]).is_equal(Vector3(10, 8, 0))
+	assert_int(_damage_calls.size()).is_equal(1)
+
+
+func test_target_outside_the_projectile_layers_is_not_damaged() -> void:
+	var sim := _sim()
+	sim.set_targets(PackedInt64Array([_target]), PackedVector3Array([Vector3(10, 8, 0)]),
+		PackedInt32Array([TargetLayers.AIR]))
+	_data().spawn(sim, _source, _target, Vector3.ZERO, -1, TargetLayers.MASK_GROUND)
+	sim.step(0.1)
+	var events: Array = sim.drain_events()
+	assert_str(events[0]["outcome"]).is_equal("target_layer")
+	assert_int(_damage_calls.size()).is_equal(0)
+	assert_int(sim.count).is_equal(0)
 
 
 func test_invalid_target_spawns_nothing() -> void:

@@ -89,7 +89,7 @@ func test_projectiles_hand_their_damage_type_to_the_sink() -> void:
 	sim.set_damage_sink(_sink)
 	var target := EntityId.pack(2, 1)
 	var source := EntityId.pack(1, 1)
-	sim.set_targets(PackedInt64Array([target]), PackedVector3Array([Vector3.ZERO]))
+	sim.set_targets(PackedInt64Array([target]), PackedVector3Array([Vector3.ZERO]), PackedInt32Array())
 	var shell := ProjectileData.new()
 	shell.motion = ProjectileData.Motion.INSTANT
 	shell.damage = 9
@@ -111,7 +111,7 @@ func test_bridges_keep_their_untyped_call_forms() -> void:
 	var sim := ProjectileSimulationBridge.new()
 	sim.set_damage_sink(_sink)
 	var target := EntityId.pack(2, 1)
-	sim.set_targets(PackedInt64Array([target]), PackedVector3Array([Vector3.ZERO]))
+	sim.set_targets(PackedInt64Array([target]), PackedVector3Array([Vector3.ZERO]), PackedInt32Array())
 	sim.spawn(EntityId.INVALID, target, Vector3.ZERO, ProjectileData.Motion.INSTANT, 0.0, 0.5, 0.0, 6, 0.0)  # untyped form
 	sim.step(0.1)
 	assert_array(_sink_calls).contains_exactly([[target, 6, EntityId.INVALID, &""]])

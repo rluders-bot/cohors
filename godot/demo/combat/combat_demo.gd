@@ -314,13 +314,15 @@ func _try_bolt() -> void:
 			{"ground": target.pos, "team": target.team, "alive": target.is_alive()})
 
 
-## The projectile simulation and the area damage see every live unit at its ground position.
+## The projectile simulation and the area damage see every live unit at its position (0.5 m up, where
+## projectiles aim and blasts burst).
 func _publish_targets() -> void:
 	var ids := PackedInt64Array()
 	var positions := PackedVector3Array()
 	var ground := PackedVector2Array()
 	var teams := PackedInt32Array()
 	var layers := PackedInt32Array()
+	var heights := PackedFloat32Array()
 	for unit: CombatUnit in units.values():
 		if unit.is_alive():
 			ids.append(unit.entity_id)
@@ -328,8 +330,9 @@ func _publish_targets() -> void:
 			ground.append(unit.pos)
 			teams.append(unit.team)
 			layers.append(TargetLayers.GROUND)
-	projectiles.set_targets(ids, positions)
-	area.set_targets(ids, ground, teams, layers)
+			heights.append(0.5)
+	projectiles.set_targets(ids, positions, layers)
+	area.set_targets(ids, ground, teams, layers, heights)
 
 
 ## The projectile simulation's damage sink: the only way a projectile changes health.

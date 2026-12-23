@@ -97,7 +97,7 @@ func test_projectile_attack_publishes_node2d_source() -> void:
 	_enter([host])
 	var simulation := ProjectileSimulationBridge.new()
 	var target := EntityId.pack(2, 1)
-	simulation.set_targets(PackedInt64Array([target]), PackedVector3Array([Vector3(1, 0, 0)]))
+	simulation.set_targets(PackedInt64Array([target]), PackedVector3Array([Vector3(1, 0, 0)]), PackedInt32Array())
 	simulation.set_damage_sink(_sink)
 	assert_bool(attack.launch(simulation, target)).is_true()
 	simulation.step(0.1)

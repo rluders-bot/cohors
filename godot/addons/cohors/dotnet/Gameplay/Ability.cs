@@ -162,7 +162,7 @@ public sealed class DamageBoltEffect : IAbilityEffect
 
 /// <summary>
 /// An area effect (#341): applies <see cref="AbilityDefinition.Amount"/> of <see cref="AbilityDefinition.DamageType"/>
-/// as area damage centred on the target's ground position, shaped and filtered by <see cref="Area"/>. The caster's
+/// as area damage centred on the target's position (ground and height, #353), shaped and filtered by <see cref="Area"/>. The caster's
 /// team (read from the same target source; <see cref="AreaDamage.NoTeam"/> when the caster is gone) is the one an
 /// <see cref="AreaTeamFilter.EnemiesOnly"/> area spares. Damage goes through the effect's <see cref="AreaDamage"/>
 /// (one <see cref="DamageSourceKind.Area"/> request per target), not through <see cref="AbilityContext.Damage"/>:
@@ -190,6 +190,6 @@ public sealed class AreaDamageEffect : IAbilityEffect
 		}
 		var team = _targets.TryGetTarget(context.Caster, out var caster) ? caster.Team : AreaDamage.NoTeam;
 		_area.Apply(new AreaDamageRequest(context.Caster, team, target.Ground, context.Definition.Amount,
-			context.Definition.GetDamageType(), Area));
+			context.Definition.GetDamageType(), Area, target.Height));
 	}
 }

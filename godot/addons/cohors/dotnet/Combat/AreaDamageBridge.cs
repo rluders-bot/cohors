@@ -61,10 +61,11 @@ public partial class AreaDamageBridge : RefCounted
 	}
 
 	/// <summary>
-	/// Replaces the target table: parallel arrays of ids, ground positions (2D x,y; 3D x,z), teams and
-	/// <c>TargetLayers</c> ids. A missing team is -1 and a missing layer ground; an id not in the table is not hit.
+	/// Replaces the target table: parallel arrays of ids, ground positions (2D x,y; 3D x,z), teams,
+	/// <c>TargetLayers</c> ids and heights (3D y, #353). A missing team is -1, a missing layer ground and a missing
+	/// height 0 (2D passes an empty array); an id not in the table is not hit.
 	/// </summary>
-	public void set_targets(long[] ids, Vector2[] ground, int[] teams, int[] layers)
+	public void set_targets(long[] ids, Vector2[] ground, int[] teams, int[] layers, float[] heights)
 	{
 		_targets.Clear();
 		int n = System.Math.Min(ids.Length, ground.Length);
@@ -72,24 +73,27 @@ public partial class AreaDamageBridge : RefCounted
 		{
 			var team = i < teams.Length ? teams[i] : AreaDamage.NoTeam;
 			var layer = i < layers.Length ? TargetLayer.FromGodot(layers[i]) : TargetLayer.Ground;
-			_targets.Set(EntityId.FromGodot(ids[i]), new TargetState(new Vec2(ground[i].X, ground[i].Y), 0f, team, true, true, layer));
+			var height = i < heights.Length ? heights[i] : 0f;
+			_targets.Set(EntityId.FromGodot(ids[i]), new TargetState(new Vec2(ground[i].X, ground[i].Y), height, team, true, true, layer));
 		}
 	}
 
 	/// <summary>
 	/// Applies <paramref name="damage"/> raw damage of <paramref name="damageType"/> (&amp;"" = untyped) around
-	/// <paramref name="center"/>, shaped by <paramref name="area"/> (see the class remarks). Returns the hits in
+	/// <paramref name="center"/> at <paramref name="height"/> (3D y; 0 in 2D), shaped by <paramref name="area"/> (see the
+	/// class remarks); distances are 3D, so a blast at ground level does not reach a target high above it. Returns the hits in
 	/// application order (<see cref="EntityId"/> order): dictionaries with <c>target</c>, <c>distance</c>,
 	/// <c>raw</c> (after falloff) and <c>applied</c>.
 	/// </summary>
-	public Array<Dictionary> apply(long source, int sourceTeam, Vector2 center, int damage, StringName damageType, Dictionary area)
+	public Array<Dictionary> apply(long source, int sourceTeam, Vector2 center, float height, int damage, StringName damageType,
+		Dictionary area)
 	{
 		if (!TryParseArea(area, out var effect))
 		{
 			return new Array<Dictionary>();
 		}
 		return Apply(new AreaDamageRequest(EntityId.FromGodot(source), sourceTeam, new Vec2(center.X, center.Y), damage,
-			TypeIdOf(damageType), effect));
+			TypeIdOf(damageType), effect, height));
 	}
 
 	/// <summary>The projectile bridge's blasts: <paramref name="request"/> with its damage type given by name.</summary>

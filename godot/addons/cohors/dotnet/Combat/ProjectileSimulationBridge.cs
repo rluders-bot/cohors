@@ -7,7 +7,7 @@ using NumVector3 = System.Numerics.Vector3;
 
 /// <summary>
 /// GDScript-facing handle on one <see cref="ProjectileSimulation"/> (M6-03). The host pushes target
-/// positions as data (<see cref="set_targets"/>), steps it, and reads states and events as packed arrays:
+/// positions (height included, #353) and layers as data (<see cref="set_targets"/>), steps it, and reads states and events as packed arrays:
 /// nothing here holds a Node, and the visual never calls into damage. Damage leaves through the
 /// <c>damage_sink</c> callable: <c>func(target: int, amount: int, source: int, damage_type: StringName) -> int</c>
 /// returning the health removed (a <c>DamageableComponent</c>, which resolves the damage type, or a C#
@@ -21,10 +21,14 @@ public partial class ProjectileSimulationBridge : RefCounted
 {
 	private sealed class TargetTable : IProjectileTargetView
 	{
-		public readonly System.Collections.Generic.Dictionary<EntityId, NumVector3> Positions = new();
+		public readonly System.Collections.Generic.Dictionary<EntityId, (NumVector3 Position, TargetLayer Layer)> Entries = new();
 
-		public bool TryGetPosition(EntityId target, out NumVector3 position) =>
-			Positions.TryGetValue(target, out position);
+		public bool TryGetTarget(EntityId target, out NumVector3 position, out TargetLayer layer)
+		{
+			bool found = Entries.TryGetValue(target, out var entry);
+			(position, layer) = entry;
+			return found;
+		}
 	}
 
 	private sealed class CallableSink : IProjectileDamageSink
@@ -77,29 +81,39 @@ public partial class ProjectileSimulationBridge : RefCounted
 		_sink.IsSet = true;
 	}
 
-	/// <summary>Replaces the live target table. An ID missing from it counts as dead or gone.</summary>
-	public void set_targets(long[] ids, Vector3[] positions)
+	/// <summary>
+	/// Replaces the live target table: parallel arrays of ids, positions (x, z ground plane, y height; 2D passes
+	/// (x, 0, y)) and <c>TargetLayers</c> ids (#338). A missing layer is ground. An ID missing from the table counts
+	/// as dead or gone.
+	/// </summary>
+	public void set_targets(long[] ids, Vector3[] positions, int[] layers)
 	{
-		_targets.Positions.Clear();
+		_targets.Entries.Clear();
 		int n = System.Math.Min(ids.Length, positions.Length);
 		for (int i = 0; i < n; i++)
 		{
 			var p = positions[i];
-			_targets.Positions[EntityId.FromGodot(ids[i])] = new NumVector3(p.X, p.Y, p.Z);
+			var layer = i < layers.Length ? TargetLayer.FromGodot(layers[i]) : TargetLayer.Ground;
+			_targets.Entries[EntityId.FromGodot(ids[i])] = (new NumVector3(p.X, p.Y, p.Z), layer);
 		}
 	}
 
-	/// <summary>Spawns an untyped projectile and returns its ID, or <c>EntityId.INVALID</c> for an invalid target.</summary>
+	/// <summary>
+	/// Spawns an untyped projectile that may hit every layer and returns its ID, or <c>EntityId.INVALID</c> for an
+	/// invalid target.
+	/// </summary>
 	public long spawn(long source, long target, Vector3 start, int motion, float speed, float hitRadius,
 		float lifetime, int damage, float arcHeight) =>
-		spawn_typed(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight, new StringName(""));
+		spawn_typed(source, target, start, motion, speed, hitRadius, lifetime, damage, arcHeight, new StringName(""),
+			(long)TargetLayerMask.All);
 
 	/// <summary>
-	/// <see cref="spawn"/> with a damage type: <paramref name="damageType"/> is handed back to the damage sink
-	/// on a hit (&amp;"" = untyped).
+	/// <see cref="spawn"/> with a damage type and target layers: <paramref name="damageType"/> is handed back to the
+	/// damage sink on a hit (&amp;"" = untyped); <paramref name="targetLayers"/> is the <c>TargetLayers</c> mask the
+	/// projectile may hit (#338, -1 = every layer): a target outside it ends the flight as <c>"target_layer"</c>.
 	/// </summary>
 	public long spawn_typed(long source, long target, Vector3 start, int motion, float speed, float hitRadius,
-		float lifetime, int damage, float arcHeight, StringName damageType)
+		float lifetime, int damage, float arcHeight, StringName damageType, long targetLayers)
 	{
 		var targetId = EntityId.FromGodot(target);
 		if (!targetId.IsValid)
@@ -107,19 +121,20 @@ public partial class ProjectileSimulationBridge : RefCounted
 			return EntityId.Invalid.ToGodot();
 		}
 		var spec = new ProjectileSpec((ProjectileMotion)motion, speed, hitRadius, lifetime, damage, arcHeight,
-			TypeIdOf(damageType));
+			TypeIdOf(damageType), TargetLayers: TargetLayer.MaskFromGodot(targetLayers));
 		return _sim.Spawn(spec, new NumVector3(start.X, start.Y, start.Z), targetId, EntityId.FromGodot(source)).ToGodot();
 	}
 
 	/// <summary>
 	/// <see cref="spawn_typed"/> with a blast (#341): on impact, <paramref name="damage"/> is applied as area
-	/// damage around the target's ground position (x, z), shaped by <paramref name="blast"/> (the
+	/// damage around the impact point (the target's position, height included), shaped by <paramref name="blast"/> (the
 	/// <see cref="AreaDamageBridge"/> area dictionary). <paramref name="sourceTeam"/> is the team an
 	/// <c>"enemies"</c> blast spares. Returns <c>EntityId.INVALID</c> (with <c>push_error</c>) for an invalid
 	/// target or blast, or without <see cref="set_area_damage"/>.
 	/// </summary>
 	public long spawn_blast(long source, int sourceTeam, long target, Vector3 start, int motion, float speed,
-		float hitRadius, float lifetime, int damage, float arcHeight, StringName damageType, Dictionary blast)
+		float hitRadius, float lifetime, int damage, float arcHeight, StringName damageType, Dictionary blast,
+		long targetLayers)
 	{
 		var targetId = EntityId.FromGodot(target);
 		if (!targetId.IsValid)
@@ -136,7 +151,7 @@ public partial class ProjectileSimulationBridge : RefCounted
 			return EntityId.Invalid.ToGodot();
 		}
 		var spec = new ProjectileSpec((ProjectileMotion)motion, speed, hitRadius, lifetime, damage, arcHeight,
-			TypeIdOf(damageType), effect);
+			TypeIdOf(damageType), effect, TargetLayer.MaskFromGodot(targetLayers));
 		return _sim.Spawn(spec, new NumVector3(start.X, start.Y, start.Z), targetId, EntityId.FromGodot(source), sourceTeam).ToGodot();
 	}
 
@@ -188,7 +203,7 @@ public partial class ProjectileSimulationBridge : RefCounted
 	}
 
 	/// <summary>
-	/// Returns and clears the end-of-flight effects: <c>outcome</c> ("hit", "timeout", "target_lost"),
+	/// Returns and clears the end-of-flight effects: <c>outcome</c> ("hit", "timeout", "target_lost", "target_layer"),
 	/// <c>projectile</c>, <c>source</c>, <c>target</c>, <c>position</c>, <c>applied</c>.
 	/// </summary>
 	public Godot.Collections.Array<Dictionary> drain_events()
@@ -202,6 +217,7 @@ public partial class ProjectileSimulationBridge : RefCounted
 				{
 					ProjectileOutcome.Hit => "hit",
 					ProjectileOutcome.Timeout => "timeout",
+					ProjectileOutcome.TargetLayer => "target_layer",
 					_ => "target_lost",
 				},
 				["projectile"] = e.Projectile.ToGodot(),

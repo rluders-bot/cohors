@@ -46,9 +46,10 @@ public class DamageResolverTest
 			return id == Victim;
 		}
 
-		public bool TryGetPosition(EntityId target, out NumVector3 position)
+		public bool TryGetTarget(EntityId target, out NumVector3 position, out TargetLayer layer)
 		{
 			position = new NumVector3(1, 0, 0);
+			layer = TargetLayer.Ground;
 			return target == Victim;
 		}
 	}

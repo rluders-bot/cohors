@@ -1,6 +1,7 @@
 class_name ProjectileAdapter3D
 extends PresentationAdapter3D
-## Follows one projectile in 3D (position, height included, and yaw). Visual only: no damage here.
+## Follows one projectile in 3D (the simulated position, height and arc included, and yaw). Visual only: no
+## damage here, and no arc of its own.
 
 
 ## A factory for PresentationBindings. `visual_scene` may be null for a plain placeholder sphere.

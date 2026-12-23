@@ -2,11 +2,11 @@ class_name ProjectilePresenter
 extends RefCounted
 ## Makes projectile simulation state visible (M6-03). It reads states from a ProjectileSimulationBridge,
 ## binds one visual per projectile ID through PresentationBindings, and re-emits the end-of-flight
-## effects (hit, timeout, target_lost) for particles or sounds. It never steps the simulation and never
+## effects (hit, timeout, target_lost, target_layer) for particles or sounds. It never steps the simulation and never
 ## applies damage: the visual only follows. The same class serves 2D and 3D; only `factory` differs
 ## (ProjectileAdapter2D.factory(...) or ProjectileAdapter3D.factory(...)).
 
-## An effect for presentation. `outcome` is "hit", "timeout" or "target_lost"; `event` is the raw
+## An effect for presentation. `outcome` is "hit", "timeout", "target_lost" or "target_layer"; `event` is the raw
 ## bridge event (projectile, source, target, position, applied).
 signal effect(outcome: String, position: Vector3, event: Dictionary)
 
