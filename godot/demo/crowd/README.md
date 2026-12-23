@@ -21,4 +21,7 @@ not finish within 120 simulated seconds is reported as a deadlock. The measured 
 p50/p95/p99, per-phase cost, memory, both steering backends) comes from the benchmark scenarios
 `crowd_2d` and `crowd_3d`; see [docs/performance/crowd](../../../docs/performance/crowd/README.md).
 
-The world is `crowd_world.gd` (`CrowdWorld`); the benchmark scenarios reuse it.
+The world is `crowd_world.gd` (`CrowdWorld`); the benchmark scenarios reuse it. The benchmarks also use
+two options the demo scenes leave off: `bound_attributes` (every unit bound to an `AttributeBridge` with a
+×1.0 `movement_speed` modifier) and more than 1,024 units (the map then stacks a second copy of the lane;
+2,000 units are two lanes of 1,000), see #357.

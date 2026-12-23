@@ -1,0 +1,194 @@
+{
+  "schema": "cohors.benchmark_report",
+  "schema_version": 1,
+  "status": "ok",
+  "error": "",
+  "created_utc": "2026-12-23T13:14:01Z",
+  "engine": {
+    "version": "4.8-stable (official).mono",
+    "build": "6b1d9928daae3867beddb1110a99468b4b09cf34"
+  },
+  "git_commit": "unknown",
+  "scenario": {
+    "id": "crowd_2d",
+    "dimension": "2d",
+    "unit_count": 2000
+  },
+  "seed": 1,
+  "warmup_frames": 30,
+  "measured_frames": 2800,
+  "runs": 2,
+  "frame_ms": {
+    "p50": 32.867,
+    "p95": 39.846,
+    "p99": 45.67,
+    "max": 58.733,
+    "samples": 5600
+  },
+  "tick_ms": {
+    "p50": 32.734,
+    "p95": 39.688,
+    "p99": 45.511,
+    "max": 58.599,
+    "samples": 5600
+  },
+  "systems": {
+    "paths": {
+      "p50": 2.594,
+      "p95": 3.339,
+      "p99": 15.375,
+      "max": 23.658,
+      "samples": 5600
+    },
+    "gather": {
+      "p50": 10.287,
+      "p95": 12.173,
+      "p99": 13.908,
+      "max": 17.293,
+      "samples": 5600
+    },
+    "neighbors": {
+      "p50": 1.777,
+      "p95": 2.697,
+      "p99": 4.259,
+      "max": 5.554,
+      "samples": 5600
+    },
+    "steering": {
+      "p50": 0.212,
+      "p95": 0.379,
+      "p99": 0.578,
+      "max": 3.043,
+      "samples": 5600
+    },
+    "integrate": {
+      "p50": 0.696,
+      "p95": 0.794,
+      "p99": 1.429,
+      "max": 4.194,
+      "samples": 5600
+    },
+    "clamp": {
+      "p50": 2.603,
+      "p95": 3.172,
+      "p99": 3.742,
+      "max": 5.467,
+      "samples": 5600
+    },
+    "apply": {
+      "p50": 11.065,
+      "p95": 12.768,
+      "p99": 14.23,
+      "max": 22.233,
+      "samples": 5600
+    }
+  },
+  "memory": {
+    "static_bytes": 112551513,
+    "static_peak_bytes": 117495905,
+    "video_bytes": 0.0,
+    "node_count": 2008.0,
+    "object_count": 7635.0,
+    "rss_peak_bytes": 251498496,
+    "rss_bytes": 251498496
+  },
+  "environment": {
+    "cpu": "Intel Core Processor (Skylake, IBRS)",
+    "cpu_threads": 6,
+    "ram_bytes": 12524113920,
+    "os": "Fedora Linux 45 (Container Image)",
+    "gpu": "",
+    "gpu_vendor": "",
+    "graphics_api": "vulkan ",
+    "driver": "",
+    "display_server": "headless",
+    "headless": true,
+    "window": [
+      0,
+      0
+    ],
+    "window_mode": -1,
+    "vsync_mode": -1,
+    "screen_refresh_hz": -1.0,
+    "physics_ticks_per_second": 60,
+    "max_fps": 0
+  },
+  "notes": [],
+  "manifest": {
+    "schema": "cohors.crowd_workload_manifest",
+    "version": 1,
+    "scenario": "crowd_2d",
+    "dimension": "2d",
+    "unit_count": 2000,
+    "run_index": 0,
+    "variant": "bound",
+    "steering_requested": "native",
+    "steering": "native",
+    "neighbor_index": "native",
+    "tick_hz": 30,
+    "map": {
+      "cells": [
+        128,
+        146
+      ],
+      "cell_size": 1.0,
+      "wall_x": 63,
+      "wall_thickness": 2,
+      "gap_width": 8,
+      "lanes": 2,
+      "lane_cells": [
+        128,
+        72
+      ],
+      "divider": 2
+    },
+    "orders": {
+      "layout": "grid",
+      "slot_spacing": 1.1,
+      "per_lane": true,
+      "ranks": 25,
+      "left_anchor": [
+        30.0,
+        36.0
+      ],
+      "right_anchor": [
+        98.0,
+        36.0
+      ],
+      "pattern": "ping_pong"
+    },
+    "leg_time_limit_s": 120.0,
+    "legs": [
+      {
+        "leg": 1,
+        "ticks": 1226,
+        "seconds": 40.8666666666667,
+        "finished": 2000,
+        "failed": 0
+      },
+      {
+        "leg": 2,
+        "ticks": 1280,
+        "seconds": 42.6666666666667,
+        "finished": 2000,
+        "failed": 0
+      }
+    ],
+    "route_complete": true,
+    "current_leg": {
+      "leg": 3,
+      "ticks": 324,
+      "seconds": 10.8,
+      "finished": 0,
+      "failed": 0
+    },
+    "ticks": 2830,
+    "error": ""
+  },
+  "monitors_max_ms": {
+    "process": 188.721,
+    "physics_process": 512.617,
+    "navigation_process": 0.034
+  },
+  "load_ms": 188.76
+}

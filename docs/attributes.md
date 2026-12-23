@@ -83,8 +83,10 @@ floor at 0. An attacker the set does not know keeps its static profile.
 
 `MovementSystem.bind_attributes(bridge, "movement_speed", "movement_acceleration")` (the keys are the game's;
 the acceleration key is optional) makes slows, roots and buffs move units at another speed without the game
-touching movement. Each tick, one `MovementBackend.resolve_limits` batch per profile group reads every unit's
-limits through `MovementAttributes.Resolve`:
+touching movement. One `MovementBackend.resolve_limits` batch per profile group reads every unit's limits
+through `MovementAttributes.Resolve`; the system keeps them and reads them again only when something can have
+changed them (the set's `Revision`, a unit registering or unregistering, the group's units, a profile edit,
+`bind_attributes`; #357):
 
 - The unit's `MovementProfile` is the **base**: `max_speed` and `max_acceleration` go through the unit's
   modifiers with `AttributeSet.EvaluateOver` (add, multiply, override, clamp). There is nothing to seed, and a

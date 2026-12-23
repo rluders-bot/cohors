@@ -15,6 +15,8 @@ wide margin. The frame budget passes only as a headless number, which excludes r
 a verdict (see [Frame](#frame-and-the-headless-caveat)). Steering is not what costs the time: the
 per-unit GDScript layer (`gather` and `apply`) is 7.8–9.1 ms of p95. The follow-up that addresses it is
 M4-02 / M4-04 / M4-05 (see [Budget miss](#budget-miss-and-the-follow-up)).
+The bound attribute variant and the 2,000-unit crowd (#357) are under
+[Bound variant and 2,000 units](#bound-variant-and-2000-units-357).
 
 ## The workload
 
@@ -157,6 +159,82 @@ spatial index follows the steering backend (the C++ index when native). Together
 two backends produce the same crowd motion (the same leg lengths). Native is the one that matters at this
 density: the neighbour lists are now the third-largest cost, because rows are ordered by distance and
 the jam is dense.
+
+## Bound variant and 2,000 units (#357)
+
+The crowd scenarios take `--variant bound`: `CrowdWorld.bound_attributes` binds an `AttributeBridge` to the
+`MovementSystem` (#342) and gives every unit a ×1.0 `movement_speed` modifier, so every unit takes the
+attribute read path and the crowd moves exactly as unbound (the same leg lengths;
+`test_the_bound_variant_moves_exactly_as_unbound`). `--units` now goes up to 2,048. A `FormationLayout`
+places at most 1,024 slots and 2,000 units do not fit the 128 × 72 map, so above 1,024 units the map stacks
+a second copy of the reference lane on y, behind a 2-cell wall. Each lane has its own wall, gap, spawn block
+and group order, and the crowd is split evenly (2,000 units = two lanes of 1,000). The divider keeps the two
+lanes more than a separation radius apart. With one lane the workload is the unchanged version 1 workload:
+the 1k legs are 1,200 / 1,232 ticks, as above. The manifest records `variant`, `map.lanes` and the map size.
+
+**Method.** Native steering, seed 1, 30 warm-up and 2,800 measured frames, 2 runs per process (5,600 samples
+per series; two legs), 2D and 3D, headless on the shared 6-vCPU build VM (not the reference hardware;
+Godot 4.8-stable .NET, Debug C#, the native extension from `native/build`). "Before" is commit `c634a90`
+(the variant without the fix below), "after" is `c4dc98c`. Both trees were built side by side and run
+interleaved, one process at a time. The before reports say `git_commit: unknown` because they ran from a
+`git archive` copy. Raw reports: [`runs/bound-357/`](runs/bound-357/).
+
+```sh
+godot --headless --path godot --script res://benchmarks/benchmark_runner.gd -- \
+    --scenario crowd_2d --seed 1 --warmup 30 --frames 2800 --runs 2 \
+    --units 2000 --steering native --variant bound --out /tmp/crowd/2d_2000_bound
+```
+
+The VM was slower during this run than during the original report (the 1k unbound tick p50 is about
+14.5 ms here against 10.5 ms above). Compare rows within this table, not with the earlier tables.
+
+| Dim | Units | Variant | Tree | Tick p50 | Tick p95 | Tick p99 | Gather p50 | Gather p95 | Legs (ticks) |
+|---|---:|---|---|---:|---:|---:|---:|---:|---|
+| 2D | 1,000 | unbound | before | 14.40 | 25.42 | 33.41 | 3.37 | 6.31 | 1,200 / 1,232 |
+| 2D | 1,000 | unbound | after | 15.14 | 21.40 | 29.32 | 3.65 | 5.11 | 1,200 / 1,232 |
+| 2D | 1,000 | bound | before | 20.59 | 29.11 | 38.50 | **6.53** | 9.31 | 1,200 / 1,232 |
+| 2D | 1,000 | bound | after | 13.99 | 18.20 | 22.55 | **3.44** | 4.33 | 1,200 / 1,232 |
+| 2D | 2,000 | unbound | before | 29.95 | 35.27 | 41.17 | 7.18 | 8.31 | 1,226 / 1,280 |
+| 2D | 2,000 | unbound | after | 28.28 | 35.31 | 41.36 | 6.87 | 8.42 | 1,226 / 1,280 |
+| 2D | 2,000 | bound | before | 32.73 | 39.69 | 45.51 | **10.29** | 12.17 | 1,226 / 1,280 |
+| 2D | 2,000 | bound | after | 31.11 | 37.47 | 42.95 | **7.70** | 9.16 | 1,226 / 1,280 |
+| 3D | 1,000 | unbound | before | 14.61 | 17.95 | 23.43 | 3.17 | 3.83 | 1,200 / 1,232 |
+| 3D | 1,000 | unbound | after | 14.51 | 18.40 | 23.02 | 3.16 | 3.90 | 1,200 / 1,232 |
+| 3D | 1,000 | bound | before | 18.11 | 21.81 | 29.41 | **5.07** | 6.08 | 1,200 / 1,232 |
+| 3D | 1,000 | bound | after | 14.80 | 18.03 | 23.59 | **3.43** | 4.00 | 1,200 / 1,232 |
+| 3D | 2,000 | unbound | before | 32.20 | 37.80 | 44.25 | 7.10 | 8.27 | 1,226 / 1,280 |
+| 3D | 2,000 | unbound | after | 30.77 | 37.87 | 42.83 | 6.90 | 8.11 | 1,226 / 1,280 |
+| 3D | 2,000 | bound | before | 32.84 | 42.84 | 48.11 | **9.53** | 12.09 | 1,226 / 1,280 |
+| 3D | 2,000 | bound | after | 31.33 | 37.96 | 45.00 | **7.07** | 8.46 | 1,226 / 1,280 |
+
+Every run finished both legs with every unit, with no failure and no deadlock. RSS peak is 221–226 MiB at
+1k and 239–241 MiB at 2k.
+
+**Against the budgets** (plan/10; tick p95 8 ms at 1k, 16.6 ms at 2k; memory 512 MB / 1 GB):
+
+| Scale | Budget | Unbound (2D / 3D, after) | Bound (2D / 3D, after) | Verdict |
+|---|---|---|---|---|
+| 1k tick p95 | 8 ms | 21.40 / 18.40 | 18.20 / 18.03 | **miss**, bound and unbound alike (the known M3 miss above) |
+| 2k tick p95 | 16.6 ms | 35.31 / 37.87 | 37.47 / 37.96 | **miss**, about 2.2×, bound and unbound alike |
+| Memory | 512 MB / 1 GB | 225 / 223, 240 / 239 MiB | 222 / 221, 241 / 240 MiB | pass |
+
+**The bound cost, and the fix.** Before the fix, binding every unit cost 1.7–3.2 ms of `gather` p50 at 1k
+and 2.4–3.1 ms at 2k. That is every tick, though nothing changed: each tick packed every unit's `entity_id` in
+GDScript (`UnitMover.get_entity_id()`, a property read through the host) and made one `resolve_limits` call
+per group. The `MovementSystem` now keeps each group's resolved limits and per-unit scale. It reads them again
+only when the attribute set's revision changes, a unit registers or unregisters (the only way its entity ID
+changes), the group's units change, the profile is edited, or `bind_attributes` is called. The scale is
+applied in the existing per-unit adjust loop instead of a loop of its own. After the fix, bound `gather` is
+within 0.3 ms of unbound at 1k and 0.2–0.8 ms at 2k (the per-unit `max_speed` write and scale that remain).
+This is within the VM's run-to-run spread: the two unbound rows differ by up to 0.3 ms. A tick that changes
+a modifier still pays one full read for that tick.
+
+**The 2k budget miss is not the binding.** The unbound 2k crowd already misses 16.6 ms by about 2×. The time is
+the same per-unit GDScript layer as at 1k (`gather` about 7 ms and `apply` about 13 ms of p95 at 2k), and the
+follow-up is the one under [Budget miss and the follow-up](#budget-miss-and-the-follow-up) (M4-02 to M4-05).
+Binding attributes no longer adds a measurable share to it. A reference-hardware run is still needed for the
+budget verdict. Benchmarks never run in CI (M0.5-04); `test_crowd_world.gd` covers the bound variant and the
+two-lane build at smoke size.
 
 ## A deadlock this run found
 
