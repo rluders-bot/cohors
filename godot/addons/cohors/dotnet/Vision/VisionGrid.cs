@@ -28,6 +28,9 @@ public partial class VisionGrid : RefCounted
 	public int height_cells => _backend.HeightCells;
 	public int team_count => _backend.TeamCount;
 
+	/// <summary>The backend, for C# consumers that read visibility directly (target acquisition, #339).</summary>
+	internal IVisionBackend Backend => _backend;
+
 	/// <summary>Builds a width × height grid of <paramref name="cell_size"/> world units from <paramref name="origin"/>; clears all state. False on bad arguments.</summary>
 	public bool configure(int width, int height, float cell_size, Vector2 origin, int teams)
 	{

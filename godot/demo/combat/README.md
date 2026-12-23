@@ -2,7 +2,7 @@
 
 | Scene | What it shows |
 | --- | --- |
-| `combat_2d.tscn` | two blue squads form up, take one attack order each, and destroy a guarded red target with melee strikes, projectiles (one an arcing shell with splash) and an ability; `Node2D` visuals and a canvas debug overlay |
+| `combat_2d.tscn` | two blue squads form up, take one attack order each, and destroy a guarded red target with melee strikes, projectiles (one an arcing shell with splash) and an ability, while red's units pick their own targets by stance; `Node2D` visuals and a canvas debug overlay |
 | `combat_3d.tscn` | the same with `Node3D` visuals, range circles and target lines as 3D lines, and `Label3D` texts; same scripts, same modules. Rocks, wrecks and a barrier line from the demo model kit (`demo/common/assets/models/`) dress the edges, outside the arena; they have no collision and the units move in straight lines, so they change nothing in the scenario |
 
 The launcher entry is "Combat and squads". The scene plays itself; there are no controls.
@@ -18,7 +18,7 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
    cooldown) and the target's `DamageableComponent`. Bravo stays at range and fires travelling projectiles:
    `ProjectileSimulationBridge` resolves the hits at 30 Hz and applies them through one damage sink that calls
    the target's `DamageableComponent`; `ProjectilePresenter` only draws them. The two red guards hit back at
-   the nearest blue unit in their range (they do not move or choose targets beyond that: no AI).
+   the nearest blue unit in their range (they hold their post, see step 9).
 4. **Ability with a cooldown.** Bravo's current leader casts "bolt" (`AbilityLibraryBridge` +
    `AbilityBridge`, 20 damage, range 9, 3 s cooldown) whenever the bridge accepts it. The bridge refuses it
    with `out_of_range` while Bravo approaches and `on_cooldown` between casts; the effect reaches the target
@@ -43,11 +43,18 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
    (alliance 1) when its key entity, the target tagged `hq`, is destroyed. Every `ENTITY_DESTROYED` is reported
    and one `commit` per step checks the teams that lost a unit. When the target falls a centered banner reads
    **VICTORY**; if every blue unit fell first it would read **DEFEAT**. No menus.
+9. **Idle units respond (#339).** Red has no orders: a `TargetAcquisitionBridge` picks its targets. The demo
+   pushes the live units with `set_targets` (the same table as the area damage) and calls `step` once per tick.
+   The two guards stand in the `hold` stance: they fire at the nearest blue unit in weapon range and never move.
+   A sentry (pink) stands `aggressive` at (3, 6) with a 6-unit acquisition radius and a 4-unit leash: when Bravo
+   comes within reach it acquires the nearest Bravo unit, chases it into range and hits it, keeps that target while
+   it is valid, and walks back to its post when the blue units leave its leash after the target falls. Every hit on
+   a red unit is reported with `notify_attacked` (return fire). The demo has no fog, so it calls `reveal_all`.
 
 ## What to look at
 
 The debug overlay draws, for every live unit: a health bar and `hp` text, the attack cooldown (`atk`), the
-attack range as a circle, and a line to its current target (`-> UnitN`). Bravo's leader also shows the bolt
+attack range as a circle, red's stance (`hold`, `aggressive`), and a line to its current target (`-> UnitN`). Bravo's leader also shows the bolt
 cooldown. The top label shows the phase, squad sizes, the target's health and the damage dealt by each path
 (melee, projectile, ability) with the multiplier each type has against the heavy target, and the health the
 shell's splash removed.
@@ -79,7 +86,7 @@ Cover, suppression, morale, directional armour, shields, damage over time and AI
 ## Smoke test
 
 `tests/gdscript/test_combat_demo.gd` runs the scenario headless in 2D and 3D: squad orders, all four damage
-paths (the shell's splash hits the target and both guards and no blue unit), the heavy target's damage multipliers, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target, the victory banner, and a defeat when every blue unit is destroyed.
+paths (the shell's splash hits the target and both guards and no blue unit), the heavy target's damage multipliers, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target, the victory banner, a defeat when every blue unit is destroyed, and red's stances: the sentry acquires a blue unit, hits it, stays within its leash and returns to its post; the guards never move.
 `tests/gdscript/test_genre_demos.gd` checks that the scripts here touch no private framework member.
 
 The projectile demo (M6-03) lives in `demo/projectiles/`; the line-of-fire demo (M8-08) lives in `demo/line_of_fire/`.

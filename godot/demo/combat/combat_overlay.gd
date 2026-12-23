@@ -1,6 +1,6 @@
 extends Node
-## Debug overlay of the combat demo (M6-08): per live unit its health, attack cooldown, attack range
-## and current target, plus the bolt cooldown on Bravo's leader. It only reads the demo's public state
+## Debug overlay of the combat demo (M6-08): per live unit its health, attack cooldown, attack range,
+## stance (#339, red's units) and current target, plus the bolt cooldown on Bravo's leader. It only reads the demo's public state
 ## and the bridges' getters; refresh() redraws it. 2D draws on a canvas, 3D uses lines and Label3Ds.
 
 const CombatUnit := preload("res://demo/combat/combat_unit.gd")
@@ -53,6 +53,8 @@ func _text_of(unit: CombatUnit) -> String:
 	var lines := PackedStringArray(["%d/%d hp" % [unit.health.current_health, unit.health.max_health]])
 	if unit.attack.get_damage() > 0:
 		lines.append("atk %.1f s" % unit.attack.get_cooldown_remaining() if unit.attack.get_cooldown_remaining() > 0.0 else "atk ready")
+	if unit.stance >= 0:
+		lines.append(UnitStances.name_of(unit.stance))
 	if unit.entity_id == demo.bravo.get_leader():
 		var cd: float = demo.bolt.get_cooldown_remaining()
 		lines.append("bolt %.1f s" % cd if cd > 0.0 else "bolt ready")

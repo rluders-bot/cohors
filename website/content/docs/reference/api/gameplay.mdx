@@ -186,6 +186,15 @@ Contracts and events: C-16. Source: `addons/cohors/features/combat/target_layers
 
 - **Static methods:** `mask_of(id) -> int`, `accepts(mask, id) -> bool`, `from_domain(domain) -> int` (ground, water and air map to their layer; any other domain is ground), `of(entity) -> int` (the entity's `get_target_layer()`, or ground: `UnitEntity`/`UnitEntity2D` map their `NavigationProfile.domain`, `BuildingEntity` is `STRUCTURE`)
 
+### `UnitStances`
+
+Unit stances and acquisition actions (#339), the GDScript side of `UnitStance` / `StanceAction`, used with `TargetAcquisitionBridge`. The values are stable.
+
+Contracts and events: C-16. Source: `addons/cohors/features/combat/unit_stances.gd`.
+
+- **Enums:** `Stance` (`AGGRESSIVE` 0: scan the acquisition radius, chase within the leash; `DEFENSIVE` 1: scan the weapon range, return fire, chase within the shorter defensive leash; `HOLD` 2: fire only in weapon range, never move; `PASSIVE` 3: never acquire), `Action` (`IDLE` 0, `ATTACK` 1, `CHASE` 2, `RETURN` 3)
+- **Static methods:** `name_of(stance) -> String` (`"aggressive"`, ...; `""` for an unknown value)
+
 ### `ProjectileSnapshot`
 
 A `PresentationSnapshot` over the projectile simulation's states, so visuals follow projectiles by ID.
@@ -241,6 +250,14 @@ Source: `addons/cohors/dotnet/Combat/AreaDamageBridge.cs`. Contracts and events:
 
 - **Methods:** `set_damage_sink(sink: Callable)` (`func(target, amount, source, damage_type: StringName) -> int`, usually `DamageableComponent.apply_damage(..., DamageSource.AREA)`), `set_targets(ids, ground: PackedVector2Array, teams, layers, heights: PackedFloat32Array)` (replaces the table; layers are `TargetLayers` ids; an empty `heights` is all 0, as in 2D), `apply(source, sourceTeam, center: Vector2, height: float, damage, damageType, area: Dictionary) -> Array[Dictionary]` (`target`, `distance` in 3D, `raw`, `applied`), `count`. Distances include the height difference, so a ground blast does not reach an aircraft above it.
 - **Area keys:** `radius` (required; the edge is inside), `falloff` (`"none"`, `"linear"`: 0 at the edge, `"curve"`), `curve` (`PackedFloat32Array` of multipliers from the centre to the edge), `teams` (`"enemies"` by default, `"all"` for friendly fire), `target_layers` (a mask; all by default), `max_targets` (the nearest ones; 0 = unlimited). A bad dictionary is a `push_error` and hits nothing.
+
+#### `TargetAcquisitionBridge`
+
+Target acquisition and unit stances for GDScript (#339): one `step` per tick picks, keeps and follows a target for every unit it drives, in `EntityId` order, from a target table you push as data. Visibility fails closed: nothing is acquired until `reveal_all()` or `set_vision(grid)`.
+Source: `addons/cohors/dotnet/Combat/TargetAcquisitionBridge.cs`. Contracts and events: C-16.
+
+- **Methods:** `set_targets(ids, ground: PackedVector2Array, teams, layers)` (the live entities, the same table as `AreaDamageBridge`; units read their own position and team from it), `set_vision(vision: VisionGrid)`, `reveal_all()`, `set_unit(id, settings: Dictionary) -> bool`, `remove_unit(id) -> bool`, `has_unit(id) -> bool`, `set_stance(id, stance) -> bool`, `get_stance(id) -> int` (-1 for an unknown unit), `set_anchor(id, ground)`, `get_anchor(id) -> Vector2`, `notify_attacked(id, attacker) -> bool` (return fire on the next step), `clear_target(id) -> bool`, `get_target(id) -> int`, `step(tick) -> Dictionary` (`ids`, `targets`, `actions` as `UnitStances.Action`, `move_to`), `get_scan_count() -> int`, `scan_interval` (ticks between the scans of a unit without a target; 10 by default), `unit_count`
+- **Unit keys:** `range` (weapon range, required), `stance` (`UnitStances.Stance`; aggressive by default), `target_layers` (a mask; all by default), `acquisition_radius` (aggressive scan radius; 0 = weapon range), `leash`, `defensive_leash`, `return_tolerance` (0.5 by default). A bad dictionary is a `push_error` and returns false.
 
 #### `AttackBridge`
 
@@ -499,6 +516,24 @@ Plain C# types for gameplay code in the `RTSFramework` assembly.
 | `TargetLayer` | record struct | The layer a target is on: a stable id, `Ground` (0), `Water` (1), `Air` (2), `Structure` (3), game layers from `FirstGameLayer` (8) to 31. The default is ground. | C-16 |
 | `TargetLayerMask` | enum | The target layers a weapon or ability may engage, one bit per `TargetLayer` id; `All` (the default) accepts every layer. | C-16 |
 | `TargetState` | record struct | What a target looks like to the attack rules, read fresh on every check, including its `Layer`. |  |
+
+### Target acquisition (C#)
+
+Choosing a target for a unit without an order (#339): `TargetAcquisition` scans the spatial index, filters the candidates, ranks them, and applies the unit's stance. See [Gameplay modules](../../systems/gameplay#target-acquisition-and-stances) and `docs/combat.md` in the repository.
+
+| Type | Kind | What it is | Contracts and events |
+|---|---|---|---|
+| `TargetAcquisition` | class | `Acquire` scans an `ISpatialIndex` within a radius (edge inclusive, uncapped) and returns the best live enemy on a weapon layer that the attacker's team sees; `Update` keeps a valid target, re-scans on the unit's scan ticks only (`ScanIntervalTicks`, 10 by default) and returns a `StanceDecision`. Deterministic. | C-16, C-10, C-15 |
+| `UnitStanceState` | class | One unit's acquisition state: `Stance`, `AcquisitionRadius`, `Leash`, `DefensiveLeash`, `ReturnTolerance`, the anchor, the current target and the last attacker reported with `NotifyAttacked`. | C-16 |
+| `UnitStance` | enum | `Aggressive`, `Defensive`, `Hold`, `Passive`. | C-16 |
+| `StanceAction` | enum | What to do this tick: `Idle`, `Attack`, `Chase`, `Return`. | C-16 |
+| `StanceDecision` | record struct | One unit's decision: target, action and where to move. | C-16 |
+| `ITargetPriority` | interface | Your extension point for ranking candidates: a total order over `TargetCandidate`, ending in the `EntityId`. | C-16 |
+| `NearestTargetPriority` | class | The default priority: nearest on the ground plane, ties by packed `EntityId`. | C-16 |
+| `TargetCandidate` | record struct | A candidate that passed the filters: id, `TargetState` and squared distance. | C-16 |
+| `ITeamVisibility` | interface | What a team sees this tick; acquisition never picks or keeps a target its team cannot see. | C-15 |
+| `VisionBackendVisibility` | class | `ITeamVisibility` over an `IVisionBackend` (the state of its last `Compute`). | C-15 |
+| `TeamVisibility` | static class | `All` (no fog) and `None` (nothing visible). | C-15 |
 
 ### Construction (C#)
 

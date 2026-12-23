@@ -98,6 +98,17 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   distance in 3D (`AreaDamageRequest.Height`, `TargetState.Height`): a blast centres on the impact point, so
   an air burst hits aircraft and a ground blast does not reach them. The projectiles demo adds an aircraft.
   See `docs/projectiles.md`.
+- Target acquisition and unit stances (#339): `TargetAcquisition` picks a target for a unit without an order:
+  the live enemies within a radius from the spatial index (`ISpatialIndex.QueryRadius`, uncapped), on a layer of
+  the weapon's `TargetLayers`, that the unit's team sees (`ITeamVisibility`; `VisionBackendVisibility`,
+  `TeamVisibility.All`), ranked by an `ITargetPriority` (default `NearestTargetPriority`: nearest, ties by
+  `EntityId`). `UnitStanceState` holds a stance (`Aggressive`, `Defensive`, `Hold`, `Passive`), the acquisition
+  radius, leashes and an anchor; `Update` keeps a valid target, re-scans only on the unit's scan ticks
+  (`ScanIntervalTicks`, 10 by default), returns fire on `NotifyAttacked`, and returns a `StanceDecision`
+  (`Idle`, `Attack`, `Chase`, `Return`). GDScript: `TargetAcquisitionBridge` (one `step` per tick for every unit;
+  visibility fails closed until `reveal_all` or `set_vision`) and `UnitStances`. The combat demo's red guards
+  hold and a sentry acquires and chases Bravo. Local benchmark `target_acquisition` (2,000 units). See
+  `docs/combat.md`.
 
 ### Changed
 
