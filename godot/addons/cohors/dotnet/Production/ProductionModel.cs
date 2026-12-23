@@ -1,6 +1,7 @@
 #pragma warning disable IDE1006 // Contract method names are snake_case so GDScript can call them.
 using Godot;
 using RTSFramework.Core;
+using RTSFramework.Economy;
 
 namespace RTSFramework.Production;
 
@@ -17,8 +18,14 @@ public partial class ProductionModel : RefCounted
 	[Signal] public delegate void startedEventHandler(long handle);
 	[Signal] public delegate void progressEventHandler(long handle, double progress);
 	[Signal] public delegate void completedEventHandler(long handle);
+	/// <summary>The head item waits for population capacity (#343); <c>started</c> follows when it fits.</summary>
+	[Signal] public delegate void blockedEventHandler(long handle);
 
 	private ProductionQueue _queue;
+	private EntityId _producer = EntityId.Invalid;
+	private ProductionPolicy _policy = new();
+	private PopulationLedger? _population;
+	private int _team;
 
 	public ProductionModel()
 	{
@@ -34,21 +41,48 @@ public partial class ProductionModel : RefCounted
 			GD.PushWarning($"ProductionModel: {policy.Validate()}");
 			return false;
 		}
-		_queue = new ProductionQueue(EntityId.FromGodot(producer), policy, OnEvent);
+		_producer = EntityId.FromGodot(producer);
+		_policy = policy;
+		Rebuild();
+		return true;
+	}
+
+	/// <summary>
+	/// Makes items reserve from <paramref name="population"/> (a <c>PopulationModule</c>) for
+	/// <paramref name="team"/>; null removes the limit. Replaces any queued items, releasing what they held.
+	/// False (with a warning) when <paramref name="population"/> is not a PopulationModule.
+	/// </summary>
+	public bool use_population(GodotObject? population, int team)
+	{
+		if (population != null && population is not PopulationModule)
+		{
+			GD.PushWarning("ProductionModel: use_population needs a PopulationModule.");
+			return false;
+		}
+		_population = (population as PopulationModule)?.Ledger;
+		_team = team;
+		Rebuild();
 		return true;
 	}
 
 	/// <summary>Queues an item. False (with a warning) when the queue is full or the item is invalid.</summary>
-	public bool enqueue(long handle, string kind, double duration_seconds, long cost)
+	public bool enqueue(long handle, string kind, double duration_seconds, long cost) =>
+		enqueue_with_population(handle, kind, duration_seconds, cost, 0);
+
+	/// <summary>
+	/// Queues an item whose produced unit costs <paramref name="population"/> (checked when it would start,
+	/// see <see cref="use_population"/>). False (with a warning) when the queue is full or the item is invalid.
+	/// </summary>
+	public bool enqueue_with_population(long handle, string kind, double duration_seconds, long cost, int population)
 	{
-		var status = _queue.Enqueue(new ProductionItem((int)handle, kind, duration_seconds, cost));
+		var status = _queue.Enqueue(new ProductionItem((int)handle, kind, duration_seconds, cost, population));
 		switch (status)
 		{
 			case EnqueueStatus.Full:
 				GD.PushWarning("Production queue is full.");
 				return false;
 			case EnqueueStatus.InvalidItem:
-				GD.PushWarning("Production item has an invalid duration or cost.");
+				GD.PushWarning("Production item has an invalid duration, cost or population.");
 				return false;
 			default:
 				return true;
@@ -71,10 +105,20 @@ public partial class ProductionModel : RefCounted
 	public bool is_full() => _queue.IsFull;
 	public bool is_empty() => _queue.IsEmpty;
 	public bool is_producing() => _queue.IsProducing;
+	/// <summary>True while the head item waits for population capacity.</summary>
+	public bool is_population_blocked() => _queue.Status == ProductionStatus.PopulationBlocked;
+	/// <summary><see cref="ProductionStatus"/> as an int: 0 idle, 1 producing, 2 population blocked.</summary>
+	public int get_status() => (int)_queue.Status;
 	public double get_progress() => _queue.Progress;
 
 	/// <summary>Handle at <paramref name="index"/>, or -1.</summary>
 	public long get_handle(int index) => index >= 0 && index < _queue.Count ? _queue[index].Handle : -1;
+
+	private void Rebuild()
+	{
+		_queue.Clear();
+		_queue = new ProductionQueue(_producer, _policy, OnEvent, _population, _team);
+	}
 
 	private void OnEvent(in ProductionEvent e)
 	{
@@ -91,6 +135,9 @@ public partial class ProductionModel : RefCounted
 				break;
 			case ProductionEventKind.Completed:
 				EmitSignal(SignalName.completed, e.Item.Handle);
+				break;
+			case ProductionEventKind.Blocked:
+				EmitSignal(SignalName.blocked, e.Item.Handle);
 				break;
 		}
 	}

@@ -79,6 +79,12 @@ flowchart LR
   See `docs/production.md` in the repository for the contract.
 - The module reports completion; **your game decides what to spawn** — it never instantiates scenes by
   itself.
+- **Population capacity.** A `PopulationLedger` (`PopulationModule` in GDScript) counts, per team, the capacity
+  its buildings provide (capped at a hard maximum) and the population its units use. Production checks it when an
+  item would **start**, not when it is queued: an item that does not fit holds the queue as `PopulationBlocked`
+  until a provider is built or a unit dies. The item reserves on start and releases on cancel; your game calls
+  `add` when a unit spawns or construction completes and `remove` when it dies. `population_changed` reports
+  each change.
 
 ## Building placement and construction sites
 

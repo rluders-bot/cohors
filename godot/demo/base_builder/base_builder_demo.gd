@@ -3,7 +3,9 @@ extends Node
 ## One script for 2D and 3D; the scenes differ only in `dimension`.
 ##
 ## Built from public modules only: the economy (C-17: CollectableComponent + EconomyModule stock),
-## the production queue (C-18: ProductionComponent) and the event channels (E-05, E-06). The demo
+## the population ledger (#343: PopulationModule), the production queue (C-18: ProductionComponent)
+## and the event channels (E-05, E-06). The building provides BUILDING_POPULATION and each unit costs
+## UNIT_POPULATION, so the third unit waits (population blocked) until one is removed. The demo
 ## never reads a framework field that starts with an underscore. Time advances in step(), a fixed
 ## step, so a run is the same on every machine and tests call it directly.
 
@@ -13,6 +15,9 @@ const UNIT_COST := 40
 const UNIT_SECONDS := 2.0
 const HARVEST_AMOUNT := 10
 const HARVEST_EVERY := 0.5
+const TEAM := 0
+const BUILDING_POPULATION := 2
+const UNIT_POPULATION := 1
 
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## Steps itself from _process when true; tests turn it off and call step().
@@ -21,11 +26,13 @@ const HARVEST_EVERY := 0.5
 signal unit_produced(unit: Node)
 
 var economy: RefCounted
+var population: RefCounted
 var stock := -1
 var building: Node
 var production: ProductionComponent
 var mine: CollectableComponent
 var units: Array[Node] = []
+var unit_ids: Array[int] = []
 var economy_channel := EventChannel.new()
 var production_channel := EventChannel.new()
 var log_economy: Array[StringName] = []
@@ -44,6 +51,8 @@ func _ready() -> void:
 	GenreDemoView.camera(dimension, self)
 	economy = load("res://addons/cohors/dotnet/Economy/EconomyModule.cs").new()
 	stock = economy.create_stock(-1)
+	population = load("res://addons/cohors/dotnet/Economy/PopulationModule.cs").new()
+	population.population_changed.connect(_on_population_changed)
 	economy_channel.domain = &"economy"
 	production_channel.domain = &"production"
 	economy_channel.warn_without_listeners = false
@@ -79,6 +88,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				place_building(Vector2(-4, 0))
 			KEY_Q:
 				queue_unit()
+			KEY_K:
+				remove_unit()
 
 
 ## Puts the building down. False when there already is one.
@@ -96,7 +107,11 @@ func place_building(ground: Vector2) -> bool:
 	production.owner = host
 	production.set_physics_process(false)  # step() drives it
 	production.production_completed.connect(_on_produced)
+	production.production_blocked.connect(func(_scene: PackedScene) -> void: _refresh())
 	add_child(host)  # after the owner is set, so the queue configures with the building's EntityId
+	production.use_population(population, TEAM)
+	# Placement is instant here, so construction completes now: the building starts providing.
+	population.add(host.entity_id, TEAM, BUILDING_POPULATION, 0)
 	_refresh()
 	return true
 
@@ -106,7 +121,7 @@ func queue_unit() -> bool:
 	if production == null or production.is_full() or economy.stock_amount(stock, "gold") < UNIT_COST:
 		return false
 	economy.withdraw(stock, "gold", UNIT_COST)
-	if not production.request(_unit_scene, UNIT_SECONDS, UNIT_COST):
+	if not production.request(_unit_scene, UNIT_SECONDS, UNIT_COST, UNIT_POPULATION):
 		economy.deposit(stock, "gold", UNIT_COST)
 		return false
 	_refresh()
@@ -125,6 +140,16 @@ func cancel_unit() -> int:
 
 func gold() -> int:
 	return economy.stock_amount(stock, "gold")
+
+
+## Removes the oldest unit, as if it died: its population is freed and a blocked queue resumes.
+func remove_unit() -> bool:
+	if units.is_empty():
+		return false
+	population.remove(unit_ids.pop_front())
+	units.pop_front().queue_free()
+	_refresh()
+	return true
 
 
 ## One fixed step: the worker harvests on its timer and the queue advances.
@@ -176,16 +201,30 @@ func _on_produced(scene: PackedScene) -> void:
 	_next_unit_x += 1.2
 	GenreDemoView.place(dimension, unit, Vector2(-4 + _next_unit_x, 3))
 	units.append(unit)
+	# The unit takes the population its production reserved.
+	_next_entity += 1
+	var id := EntityId.pack(_next_entity, 1)
+	unit_ids.append(id)
+	population.add(id, TEAM, 0, UNIT_POPULATION)
 	unit_produced.emit(unit)
 	_refresh()
 
 
+func _on_population_changed(team: int, used: int, capacity: int) -> void:
+	economy_channel.emit(GameEvent.create(GameEvents.POPULATION_CHANGED, EntityId.INVALID, EntityId.INVALID, null,
+		{"team": team, "used": used, "capacity": capacity}))
+	_refresh()
+
+
 func _refresh() -> void:
-	_label.text = "gold %d | mine %d | building %s | queue %d (%.0f%%) | units %d\nB: place building  Q: queue a unit" % [
+	var blocked := production != null and production.is_population_blocked()
+	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d\nB: place building  Q: queue a unit  K: remove a unit" % [
 		gold() if stock >= 0 else 0, mine.resource_amount if mine != null else 0,
 		"yes" if building != null else "no",
+		population.used(TEAM) if population != null else 0, population.capacity(TEAM) if population != null else 0,
 		production.get_count() if production != null else 0,
-		(production.get_progress() * 100.0) if production != null else 0.0, units.size()]
+		(production.get_progress() * 100.0) if production != null else 0.0,
+		" population blocked" if blocked else "", units.size()]
 
 
 class HostNode2D extends Node2D:
