@@ -7,15 +7,24 @@ using RTSFramework.Combat;
 using RTSFramework.Core;
 using static GdUnit4.Assertions;
 
-/// <summary>M6-03: projectile simulation (C-16): hit, miss, target death, timeout, shared targets, 2D/3D parity.</summary>
+/// <summary>
+/// M6-03: projectile simulation (C-16): hit, miss, target death, timeout, shared targets, 2D/3D parity. #353: hits in
+/// 3D against the target's height (aircraft at altitude, a shot under it, an arcing shell at impact), target layers
+/// and determinism.
+/// </summary>
 [TestSuite]
 public class ProjectileSimulationTest
 {
 	private sealed class Targets : IProjectileTargetView
 	{
 		public readonly Dictionary<EntityId, Vector3> Live = new();
+		public readonly Dictionary<EntityId, TargetLayer> Layers = new();
 
-		public bool TryGetPosition(EntityId target, out Vector3 position) => Live.TryGetValue(target, out position);
+		public bool TryGetTarget(EntityId target, out Vector3 position, out TargetLayer layer)
+		{
+			layer = Layers.TryGetValue(target, out var l) ? l : TargetLayer.Ground;
+			return Live.TryGetValue(target, out position);
+		}
 	}
 
 	private sealed class Sink : IProjectileDamageSink
@@ -128,7 +137,7 @@ public class ProjectileSimulationTest
 	}
 
 	[TestCase]
-	public void ArcingProjectilePeaksMidFlightAndHitsLikeAFlatOne()
+	public void ArcingProjectilePeaksMidFlightAndLandsOnTheTarget()
 	{
 		var (sim, _, sink) = Make(new Vector3(10, 0, 0));
 		sim.Spawn(new ProjectileSpec(ProjectileMotion.Arcing, 10f, 0.5f, 5f, 7, ArcHeight: 4f), Vector3.Zero, Victim, Attacker);
@@ -221,7 +230,7 @@ public class ProjectileSimulationTest
 	[TestCase]
 	public void TwoDAndThreeDWorldsResolveIdentically()
 	{
-		// 2D: everything at height 0. 3D: the same ground-plane scenario at different heights.
+		// 2D: everything at height 0. 3D: the same scenario raised by one height, so only Y differs.
 		var log2 = Run(heightOffset: 0f);
 		var log3 = Run(heightOffset: 3.5f);
 		AssertThat(log3.Count).IsEqual(log2.Count);
@@ -233,6 +242,143 @@ public class ProjectileSimulationTest
 			AssertThat(log3[i].Position.Z).IsEqual(log2[i].Position.Z);
 		}
 		AssertThat(log2.Count).IsEqual(3);
+	}
+
+	[TestCase]
+	public void TravellingProjectileClimbsToHitAnAircraftAtAltitude()
+	{
+		var (sim, _, sink) = Make(new Vector3(10, 8, 0)); // 12.8 units away in 3D, 10 on the ground
+		sim.Spawn(Bolt, Vector3.Zero, Victim, Attacker);
+		for (int i = 0; i < 5; i++) sim.Step(0.1f);
+		AssertThat(sim.States[0].Position.Y).IsEqualApprox(5f * 8f / 12.806f, 0.01f); // moves along the 3D line
+		for (int i = 0; i < 7; i++) sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(0); // on the ground plane it would have hit at step 10
+		sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(1);
+		AssertThat(sim.Events[0].Outcome).IsEqual(ProjectileOutcome.Hit);
+		AssertThat(sim.Events[0].Position).IsEqual(new Vector3(10, 8, 0));
+	}
+
+	[TestCase]
+	public void ShotUnderAnAircraftDoesNotHitIt()
+	{
+		// The aircraft is 8 units up, within the hit radius on the ground plane: the shot is under it, not on it.
+		var (sim, _, sink) = Make(new Vector3(0.3f, 8, 0));
+		sim.Spawn(Bolt with { Lifetime = 0.5f }, Vector3.Zero, Victim, Attacker);
+		sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(0);
+		AssertThat(sim.Count).IsEqual(1);
+		for (int i = 0; i < 4; i++) sim.Step(0.1f); // climbs 5 of the 8 units before its lifetime runs out
+		AssertThat(sink.Calls.Count).IsEqual(0);
+		AssertThat(sim.Events.Count).IsEqual(1);
+		AssertThat(sim.Events[0].Outcome).IsEqual(ProjectileOutcome.Timeout);
+		AssertThat(sim.Events[0].Position.Y).IsEqualApprox(5f, 0.01f);
+
+		// The same shot at a ground target on that spot hits at once.
+		var (ground, _, groundSink) = Make(new Vector3(0.3f, 0, 0));
+		ground.Spawn(Bolt with { Lifetime = 0.5f }, Vector3.Zero, Victim, Attacker);
+		ground.Step(0.1f);
+		AssertThat(groundSink.Calls.Count).IsEqual(1);
+	}
+
+	[TestCase]
+	public void ArcingShellHitsOnlyAtImpact()
+	{
+		// A wide hit radius: on the ground plane the shell would hit on step 9, while it is still high on its arc.
+		var (sim, _, sink) = Make(new Vector3(10, 0, 0));
+		sim.Spawn(new ProjectileSpec(ProjectileMotion.Arcing, 10f, 1.5f, 5f, 7, ArcHeight: 5f), Vector3.Zero, Victim, Attacker);
+		for (int i = 0; i < 9; i++) sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(0);
+		AssertThat(sim.States[0].Position.X).IsEqualApprox(9f, 0.001f); // 1 unit out on the ground ...
+		AssertThat(sim.States[0].Position.Y).IsEqualApprox(1.8f, 0.01f); // ... but 2.06 away in 3D, outside the radius
+		sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(1);
+		AssertThat(sim.Events[0].Outcome).IsEqual(ProjectileOutcome.Hit);
+		AssertThat(sim.Events[0].Position).IsEqual(new Vector3(10, 0, 0));
+	}
+
+	[TestCase]
+	public void ArcingShellComesDownOnATargetAtItsHeight()
+	{
+		// Launched from a 6-unit cliff at a target 2 units up: the arc ends at the target's height.
+		var (sim, _, sink) = Make(new Vector3(10, 2, 0));
+		sim.Spawn(new ProjectileSpec(ProjectileMotion.Arcing, 10f, 0.5f, 5f, 7, ArcHeight: 4f), new Vector3(0, 6, 0), Victim, Attacker);
+		for (int i = 0; i < 5; i++) sim.Step(0.1f);
+		AssertThat(sim.States[0].Position.Y).IsEqualApprox(4f + 4f, 0.05f); // halfway down the line, plus the peak
+		for (int i = 0; i < 5; i++) sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(1);
+		AssertThat(sim.Events[0].Position.Y).IsEqual(2f);
+	}
+
+	[TestCase]
+	public void TargetOutsideTheProjectileLayersIsNotDamaged()
+	{
+		var (sim, targets, sink) = Make(new Vector3(5, 8, 0));
+		targets.Layers[Victim] = TargetLayer.Air;
+		var groundOnly = Bolt with { TargetLayers = TargetLayerMask.Ground | TargetLayerMask.Water };
+		sim.Spawn(groundOnly, Vector3.Zero, Victim, Attacker);
+		sim.Spawn(groundOnly with { Motion = ProjectileMotion.Instant }, Vector3.Zero, Victim, Attacker);
+		sim.Spawn(Bolt with { TargetLayers = TargetLayerMask.Air }, Vector3.Zero, Victim, Attacker);
+		sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(0);
+		AssertThat(sim.Events.Count).IsEqual(2);
+		AssertThat(sim.Events[0].Outcome).IsEqual(ProjectileOutcome.TargetLayer);
+		AssertThat(sim.Events[1].Outcome).IsEqual(ProjectileOutcome.TargetLayer);
+		AssertThat(sim.Count).IsEqual(1); // the anti-air one flies on
+		for (int i = 0; i < 10; i++) sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(1);
+	}
+
+	[TestCase]
+	public void TargetChangingLayerInFlightEndsTheProjectile()
+	{
+		var (sim, targets, sink) = Make(new Vector3(10, 0, 0));
+		sim.Spawn(Bolt with { TargetLayers = TargetLayerMask.Ground }, Vector3.Zero, Victim, Attacker);
+		sim.Step(0.1f);
+		targets.Layers[Victim] = TargetLayer.Air; // took off
+		targets.Live[Victim] = new Vector3(10, 4, 0);
+		sim.Step(0.1f);
+		AssertThat(sink.Calls.Count).IsEqual(0);
+		AssertThat(sim.Count).IsEqual(0);
+		AssertThat(sim.Events[0].Outcome).IsEqual(ProjectileOutcome.TargetLayer);
+		AssertThat(sim.Events[0].Applied).IsEqual(0);
+	}
+
+	[TestCase]
+	public void ThreeDResolutionIsDeterministic()
+	{
+		var first = RunInThreeD();
+		var second = RunInThreeD();
+		AssertThat(first.Count).IsGreater(0);
+		AssertThat(second.Count).IsEqual(first.Count);
+		for (int i = 0; i < first.Count; i++)
+		{
+			AssertThat(second[i].Equals(first[i])).IsTrue();
+		}
+	}
+
+	// A climbing aircraft, a ground unit, an arcing shell from a cliff and a refused layer; returns every state and event.
+	private static List<object> RunInThreeD()
+	{
+		var (sim, targets, _) = Make(new Vector3(12, 6, 3));
+		targets.Layers[Victim] = TargetLayer.Air;
+		var tank = new EntityId(3, 1);
+		targets.Live[tank] = new Vector3(-9, 0, 4);
+		sim.Spawn(Bolt with { TargetLayers = TargetLayerMask.Air }, Vector3.Zero, Victim, Attacker);
+		sim.Spawn(Bolt with { TargetLayers = TargetLayerMask.Ground }, Vector3.Zero, Victim, Attacker);
+		sim.Spawn(new ProjectileSpec(ProjectileMotion.Arcing, 7f, 0.4f, 4f, 3, ArcHeight: 3f), new Vector3(0, 5, 0), tank, Attacker);
+		sim.Spawn(new ProjectileSpec(ProjectileMotion.Arcing, 9f, 0.4f, 4f, 3, ArcHeight: 1f), new Vector3(0, 1, 0), Victim, Attacker);
+		var log = new List<object>();
+		for (int i = 0; i < 120 && sim.Count > 0; i++)
+		{
+			targets.Live[Victim] += new Vector3(0.11f, 0.07f, -0.03f);
+			targets.Live[tank] += new Vector3(0.05f, 0f, 0.02f);
+			sim.Step(1f / 30f);
+			foreach (var state in sim.States) log.Add(state);
+			foreach (var e in sim.Events) log.Add(e);
+			sim.ClearEvents();
+		}
+		return log;
 	}
 
 	private static List<ProjectileEvent> Run(float heightOffset)

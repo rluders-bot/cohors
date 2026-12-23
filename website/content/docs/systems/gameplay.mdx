@@ -50,14 +50,16 @@ flowchart LR
   (1 by default; 0 allows immunity); untyped damage, unlisted ids and amounts `<= 0` pass through unchanged.
   Abilities carry their type in `AbilityDefinition.DamageType`. Without a resolver, damage is raw.
 - **Area damage** (`AreaDamage`, `AreaDamageBridge` for GDScript) finds the entities within a radius of a
-  point (the edge is inside), keeps enemies only or every team (friendly fire), filters by target layer, scales
+  point, measured in 3D with heights (the edge is inside; an air burst reaches aircraft, a ground blast does not), keeps enemies only or every team (friendly fire), filters by target layer, scales
   the damage with a falloff (none, linear to 0 at the edge, or a curve), optionally keeps only the nearest
   targets, and resolves each once, in `EntityId` order, as an `Area` damage request. A projectile with a blast
   (`ProjectileData.blast_radius`, `ProjectileSpec.Blast`) uses it on impact; an ability uses
   `AreaDamageEffect` or calls it from its effect handler.
 - Range checks use simulation-plane distance, so they work in 2D and 3D.
 - **Hit resolution is simulation; the visible projectile is presentation.** A projectile node never
-  applies damage.
+  applies damage. Projectiles move and hit in 3D: a shot climbs to an aircraft at altitude, a shot under it
+  does not hit it, and an arcing shell hits where its simulated arc comes down. The visuals draw the simulated
+  height.
 - Projectile kinds are data, not new classes.
 - **Combat effects are presentation too.** `CombatFx2D` / `CombatFx3D` play muzzle flashes, tracers,
   impacts, destruction bursts and damage smoke from E-04 and attack signals, from preallocated pools, and hide
@@ -412,7 +414,8 @@ that must not hit aircraft is `Ground | Water`, an anti-air gun `Air`.
   `BuildingEntity` is `structure`. Override `get_target_layer()` on your entity for a game layer. C# target sources
   set `TargetState.Layer` (ground by default).
 - **Projectiles** launched with an `AttackTarget` through `ProjectileAttackComponent.launch` are checked by the same
-  rule. **Abilities** have their own mask: `AbilityDefinition.TargetLayers`, `AbilitySpec.TargetLayers`, or the
+  rule, and carry the mask in flight: a target that leaves it (an aircraft that lands) ends the projectile as
+  `target_layer`, undamaged. **Abilities** have their own mask: `AbilityDefinition.TargetLayers`, `AbilitySpec.TargetLayers`, or the
   `target_layers` key of an `AbilityRuntimeBridge` definition; a refused entity target ends as `target_layer`.
 - A point target (a ground position) has no layer and is never refused by the mask.
 

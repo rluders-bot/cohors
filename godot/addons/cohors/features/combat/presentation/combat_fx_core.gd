@@ -190,7 +190,7 @@ func on_event(event: GameEvent) -> void:
 
 
 ## A projectile ended (ProjectilePresenter.effect). Hits are left to DAMAGE_APPLIED; a miss ("timeout",
-## "target_lost") puffs at the projectile, owned by its source's team.
+## "target_lost", "target_layer") puffs at the projectile, owned by its source's team.
 func on_projectile_effect(outcome: String, at: Vector3, event: Dictionary) -> void:
 	if outcome == "hit":
 		return

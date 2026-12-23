@@ -156,8 +156,10 @@ Checkpoints, against the current source:
    but `VisionManager` feeds every viewer the same `viewer_eye_height` and ignores the unit's altitude,
    and targets are sampled at ground level, so an aircraft behind a ridge is hidden from a viewer that
    would see it at altitude.
-6. Projectiles against air and naval targets: **no**. `ProjectileSimulation` resolves hits on the
-   ground plane only; height and the arc are presentation.
+6. Projectiles against air and naval targets: **yes** (#353). `ProjectileSimulation` moves projectiles in
+   3D and hits against the target's height: a shot climbs to an aircraft at altitude, a shot under it does not
+   hit it, and an arcing shell hits where its simulated arc comes down. Projectiles carry the weapon's
+   target-layer mask, and blasts measure distance in 3D (see `docs/projectiles.md`).
 
 Each "partly" or "no" is a missing contract for a follow-up issue; the demo does not work around them.
 

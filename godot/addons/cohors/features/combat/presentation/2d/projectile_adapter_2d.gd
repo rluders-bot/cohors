@@ -1,7 +1,8 @@
 class_name ProjectileAdapter2D
 extends PresentationAdapter2D
-## Follows one projectile in 2D. Ground-plane (x, z) maps to screen (x, y); height lifts the visual
-## up the screen by `height_scale` pixels per unit so an arc is visible. Visual only: no damage here.
+## Follows one projectile in 2D. Ground-plane (x, z) maps to screen (x, y); the simulated height (the arc,
+## or the climb to an aircraft) lifts the visual up the screen by `height_scale` pixels per unit. Visual only:
+## no damage here, and no arc of its own.
 
 var height_scale := 1.0
 

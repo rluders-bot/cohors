@@ -5,10 +5,14 @@ using System.Collections.Generic;
 using RTSFramework.Core;
 using RTSFramework.Movement;
 
-/// <summary>The shape of an area effect (#341). Only a ground-plane circle so far.</summary>
+/// <summary>The shape of an area effect (#341). Only a circle so far.</summary>
 public enum AreaShape : byte
 {
-	/// <summary>Every target whose ground position is within <see cref="AreaEffect.Radius"/> of the centre (edge inclusive).</summary>
+	/// <summary>
+	/// Every target within <see cref="AreaEffect.Radius"/> of the centre (edge inclusive), measured in 3D: ground
+	/// distance and height difference (#353). In 2D every height is 0, so it is a circle on the ground; in 3D it is a
+	/// sphere around the impact point, so an air burst reaches aircraft and a ground blast does not reach them.
+	/// </summary>
 	Circle = 0,
 }
 
@@ -116,7 +120,8 @@ public readonly record struct AreaEffect(
 
 /// <summary>
 /// One area damage application (#341): <see cref="Damage"/> raw damage of <see cref="DamageType"/> around
-/// <see cref="Center"/> (ground plane: 2D x,y; 3D x,z), shaped and filtered by <see cref="Area"/>.
+/// <see cref="Center"/> (ground plane: 2D x,y; 3D x,z) at <see cref="Height"/> (3D y, compared with
+/// <see cref="TargetState.Height"/>; 0 in 2D, #353), shaped and filtered by <see cref="Area"/>.
 /// <see cref="AttackerTeam"/> is the team the <see cref="AreaTeamFilter.EnemiesOnly"/> filter spares;
 /// <see cref="AreaDamage.NoTeam"/> spares nobody but targets without a team.
 /// </summary>
@@ -126,10 +131,11 @@ public readonly record struct AreaDamageRequest(
 	Vec2 Center,
 	int Damage,
 	DamageTypeId DamageType,
-	AreaEffect Area);
+	AreaEffect Area,
+	float Height = 0f);
 
 /// <summary>
-/// One target hit by area damage (#341), for presentation: <see cref="Distance"/> from the centre,
+/// One target hit by area damage (#341), for presentation: <see cref="Distance"/> from the centre (3D, height included),
 /// <see cref="Raw"/> the amount after falloff (the request's raw amount), <see cref="Applied"/> the health removed.
 /// </summary>
 public readonly record struct AreaDamageHit(EntityId Attacker, EntityId Target, float Distance, int Raw, int Applied);
@@ -138,7 +144,7 @@ public readonly record struct AreaDamageHit(EntityId Attacker, EntityId Target, 
 public readonly record struct AreaDamageResult(int Hits, int Applied);
 
 /// <summary>
-/// Where area damage finds its targets (#341): a broad phase (<see cref="CollectInCircle"/>, may over-report,
+/// Where area damage finds its targets (#341): a ground-plane broad phase (<see cref="CollectInCircle"/>, may over-report,
 /// for example the cells of a spatial hash, or <c>SimulationWorld.QueryCircle</c>) and the target state of
 /// each candidate (<see cref="ITargetSource"/>), which decides. Order and duplicates do not matter.
 /// </summary>
@@ -197,12 +203,13 @@ public sealed class AreaTargetTable : IAreaTargetSource
 /// <remarks>
 /// Steps, for a circle: a candidate counts when it is a live entity target (<see cref="TargetState.Alive"/>,
 /// <see cref="TargetState.IsEntity"/>), passes the team filter, is on a layer of
-/// <see cref="AreaEffect.TargetLayers"/>, and its ground distance <c>d</c> satisfies <c>d² &lt;= Radius²</c>
-/// (the edge is inside). Its raw amount is <c>Damage × Multiplier(d / Radius)</c> rounded half away from zero,
+/// <see cref="AreaEffect.TargetLayers"/>, and its distance <c>d</c> satisfies <c>d² &lt;= Radius²</c> (the edge is
+/// inside), where <c>d²</c> is the squared ground distance plus the squared difference between
+/// <see cref="TargetState.Height"/> and <see cref="AreaDamageRequest.Height"/> (#353). Its raw amount is <c>Damage × Multiplier(d / Radius)</c> rounded half away from zero,
 /// once; a target whose amount rounds to 0 is not hit. With <see cref="AreaEffect.MaxTargets"/> the nearest
 /// targets are kept (equal distances by <see cref="EntityId"/>). The kept targets are then damaged in
 /// <see cref="EntityId"/> order, one <see cref="DamageRequest"/> each. A request with no area
-/// (<see cref="AreaEffect.IsArea"/> false), a non-finite centre or damage &lt;= 0 hits nothing.
+/// (<see cref="AreaEffect.IsArea"/> false), a non-finite centre or height, or damage &lt;= 0 hits nothing.
 /// The falloff rounding produces the raw amount; the resolver then rounds once for armor, as with
 /// attribute-evaluated attack damage.
 /// </remarks>
@@ -245,7 +252,8 @@ public sealed class AreaDamage : IAreaDamageSink
 	{
 		var area = request.Area;
 		var center = request.Center;
-		if (!area.IsArea || request.Damage <= 0 || !float.IsFinite(center.X) || !float.IsFinite(center.Y))
+		if (!area.IsArea || request.Damage <= 0 || !float.IsFinite(center.X) || !float.IsFinite(center.Y)
+			|| !float.IsFinite(request.Height))
 		{
 			return default;
 		}
@@ -294,7 +302,8 @@ public sealed class AreaDamage : IAreaDamageSink
 			}
 			float dx = state.Ground.X - request.Center.X;
 			float dy = state.Ground.Y - request.Center.Y;
-			float d2 = dx * dx + dy * dy;
+			float dh = state.Height - request.Height;
+			float d2 = dx * dx + dy * dy + dh * dh;
 			if (!(d2 <= r2))
 			{
 				continue;

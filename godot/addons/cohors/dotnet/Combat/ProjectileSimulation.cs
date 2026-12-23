@@ -8,13 +8,14 @@ using RTSFramework.Movement;
 using RTSFramework.Simulation;
 
 /// <summary>
-/// Reads where a projectile's target is. Positions are simulation space: X and Z are the ground plane,
-/// Y is height (the same axes the presentation adapters use). Returns false when the target is dead or
-/// gone. Backed by a snapshot or a plain table, never by a Node, so the simulation stays Node-free.
+/// Reads where a projectile's target is and which <see cref="TargetLayer"/> it is on (#338). Positions are
+/// simulation space: X and Z are the ground plane, Y is height (the same axes the presentation adapters use; 0 in
+/// 2D). Returns false when the target is dead or gone. Backed by a snapshot or a plain table, never by a Node, so
+/// the simulation stays Node-free.
 /// </summary>
 public interface IProjectileTargetView
 {
-	bool TryGetPosition(EntityId target, out Vector3 position);
+	bool TryGetTarget(EntityId target, out Vector3 position, out TargetLayer layer);
 }
 
 /// <summary>
@@ -39,10 +40,13 @@ public enum ProjectileOutcome
 
 	/// <summary>The target died or disappeared in flight; no damage.</summary>
 	TargetLost = 2,
+
+	/// <summary>The target is on a layer outside <see cref="ProjectileSpec.TargetLayers"/> (#338); no damage.</summary>
+	TargetLayer = 3,
 }
 
 /// <summary>
-/// An effect for presentation: a projectile ended at <see cref="Position"/> (hit, timeout or lost).
+/// An effect for presentation: a projectile ended at <see cref="Position"/> (hit, timeout, lost or refused layer).
 /// <see cref="Applied"/> is the health removed; for a blast, the total over every target it hit.
 /// </summary>
 public readonly record struct ProjectileEvent(
@@ -65,12 +69,15 @@ public readonly record struct ProjectileState(
 /// <summary>
 /// The projectile simulation (C-16, M6-03): spawn, travel, hit test, timeout and resolution through the
 /// damage sink. Pure managed code: no Godot types and no Node references, so 2D and 3D share it and the
-/// visual only follows <see cref="States"/>. Hit resolution uses the ground plane (X, Z) only; height is
-/// presentation, so a 2D and a 3D world resolve identically. Deterministic: no clocks, no randomness.
+/// visual only follows <see cref="States"/>. Hits resolve in 3D (#353): a projectile carries a height, and it
+/// hits when the segment it moved along this step comes within <see cref="ProjectileSpec.HitRadius"/> of the
+/// target's position, height included, so a shot can reach an aircraft at altitude or pass under it, and an
+/// arcing shell hits where its arc comes down, not where it crosses the target on the ground. A 2D world keeps
+/// every height at 0 and resolves on the plane. Deterministic: no clocks, no randomness.
 /// Any number of projectiles may share one target <see cref="EntityId"/>; the target is only a key into
 /// the <see cref="IProjectileTargetView"/>. A projectile whose spec has a <see cref="ProjectileSpec.Blast"/>
-/// hands its hit to the <see cref="IAreaDamageSink"/> (#341) instead: area damage centred on the target's
-/// ground position, sparing the source's team unless the blast hits all teams.
+/// hands its hit to the <see cref="IAreaDamageSink"/> (#341) instead: area damage centred on the impact point
+/// (the target's position, height included), sparing the source's team unless the blast hits all teams.
 /// </summary>
 public sealed class ProjectileSimulation
 {
@@ -195,44 +202,53 @@ public sealed class ProjectileSimulation
 		p.Previous = p.Position;
 		p.Age += dt;
 
-		if (!_targets.TryGetPosition(p.Target, out var target))
+		if (!_targets.TryGetTarget(p.Target, out var target, out var layer))
 		{
 			outcome = ProjectileOutcome.TargetLost;
+			return true;
+		}
+		if (!layer.IsIn(p.Spec.TargetLayers))
+		{
+			outcome = ProjectileOutcome.TargetLayer;
 			return true;
 		}
 
 		float dx = target.X - p.Position.X;
 		float dz = target.Z - p.Position.Z;
-		float distance = MathF.Sqrt(dx * dx + dz * dz);
-		float step = p.Spec.Motion == ProjectileMotion.Instant ? distance : p.Spec.Speed * dt;
-
-		if (distance <= p.Spec.HitRadius + step)
+		Vector3 next;
+		bool arrived;
+		switch (p.Spec.Motion)
 		{
-			// Reached (or would pass) the target this step: snap onto it so a fast projectile cannot tunnel.
-			p.Position = new Vector3(target.X, target.Y, target.Z);
+			case ProjectileMotion.Instant:
+				next = target;
+				arrived = true;
+				break;
+			case ProjectileMotion.Arcing:
+				arrived = !AlongArc(p, target, dx, dz, p.Spec.Speed * dt, out next);
+				break;
+			default:
+				arrived = !AlongLine(p.Position, target, p.Spec.Speed * dt, out next);
+				break;
+		}
+		if (dx != 0f || dz != 0f)
+		{
 			p.Facing = MathF.Atan2(dx, dz);
+		}
+
+		float r = p.Spec.HitRadius;
+		if (arrived || DistanceSquaredToSegment(target, p.Position, next) <= r * r)
+		{
+			// The path reached the target this step: snap onto it, so a fast projectile cannot tunnel.
+			p.Position = target;
 			applied = p.Spec.Blast.IsArea
 				? _area!.Apply(new AreaDamageRequest(p.Source, p.SourceTeam, new Vec2(target.X, target.Z), p.Spec.Damage,
-					p.Spec.DamageType, p.Spec.Blast)).Applied
+					p.Spec.DamageType, p.Spec.Blast, target.Y)).Applied
 				: _damage.Apply(new DamageRequest(p.Source, p.Target, p.Spec.Damage, p.Spec.DamageType, DamageSourceKind.Projectile));
 			outcome = ProjectileOutcome.Hit;
 			return true;
 		}
 
-		float t = step / distance;
-		float x = p.Position.X + dx * t;
-		float z = p.Position.Z + dz * t;
-		p.Travelled += step;
-		float remaining = distance - step;
-		float progress = p.Travelled / (p.Travelled + remaining);
-		float y = p.Start.Y + (target.Y - p.Start.Y) * progress;
-		if (p.Spec.Motion == ProjectileMotion.Arcing)
-		{
-			y += p.Spec.ArcHeight * 4f * progress * (1f - progress);
-		}
-		p.Position = new Vector3(x, y, z);
-		p.Facing = MathF.Atan2(dx, dz);
-
+		p.Position = next;
 		if (p.Spec.Lifetime > 0f && p.Age >= p.Spec.Lifetime)
 		{
 			outcome = ProjectileOutcome.Timeout;
@@ -240,6 +256,48 @@ public sealed class ProjectileSimulation
 		}
 		outcome = default;
 		return false;
+	}
+
+	// Travelling: a straight 3D step of length `step` towards the target. False when the step reaches it.
+	private static bool AlongLine(Vector3 from, Vector3 target, float step, out Vector3 next)
+	{
+		var delta = target - from;
+		float distance = delta.Length();
+		if (!(step < distance))
+		{
+			next = target;
+			return false;
+		}
+		next = from + delta * (step / distance);
+		return true;
+	}
+
+	// Arcing: a ground-plane step of length `step` towards the target; the height is the launch height blended to
+	// the target's height by ground progress, plus the authored parabola. False when the step lands on the target.
+	private static bool AlongArc(Live p, Vector3 target, float dx, float dz, float step, out Vector3 next)
+	{
+		float distance = MathF.Sqrt(dx * dx + dz * dz);
+		if (!(step < distance))
+		{
+			next = target;
+			return false;
+		}
+		float t = step / distance;
+		p.Travelled += step;
+		float remaining = distance - step;
+		float progress = p.Travelled / (p.Travelled + remaining);
+		float y = p.Start.Y + (target.Y - p.Start.Y) * progress + p.Spec.ArcHeight * 4f * progress * (1f - progress);
+		next = new Vector3(p.Position.X + dx * t, y, p.Position.Z + dz * t);
+		return true;
+	}
+
+	// Squared 3D distance from `point` to the segment a..b.
+	private static float DistanceSquaredToSegment(Vector3 point, Vector3 a, Vector3 b)
+	{
+		var ab = b - a;
+		float length2 = ab.LengthSquared();
+		float u = length2 > 0f ? Math.Clamp(Vector3.Dot(point - a, ab) / length2, 0f, 1f) : 0f;
+		return Vector3.DistanceSquared(point, a + ab * u);
 	}
 
 	private void RebuildStates()

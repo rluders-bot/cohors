@@ -6,10 +6,13 @@ public enum ProjectileMotion
 	/// <summary>Resolves on its first step, whatever the distance.</summary>
 	Instant = 0,
 
-	/// <summary>Homes on the target at <see cref="ProjectileSpec.Speed"/> along the ground plane.</summary>
+	/// <summary>Homes on the target in 3D, in a straight line from where it is to the target's position (height included).</summary>
 	Travelling = 1,
 
-	/// <summary>Travels like <see cref="Travelling"/>; its height follows a parabola of <see cref="ProjectileSpec.ArcHeight"/>.</summary>
+	/// <summary>
+	/// Homes on the target along the ground plane; its height runs from the launch height to the target's height
+	/// plus a parabola of <see cref="ProjectileSpec.ArcHeight"/>, so it comes down on the target at the end of the arc.
+	/// </summary>
 	Arcing = 2,
 }
 
@@ -18,15 +21,24 @@ public enum ProjectileMotion
 /// values of this struct, not classes. Units are simulation units and seconds.
 /// </summary>
 /// <param name="Motion">Travel kind.</param>
-/// <param name="Speed">Ground-plane units per second (ignored by <see cref="ProjectileMotion.Instant"/>).</param>
-/// <param name="HitRadius">The projectile hits when its ground-plane distance to the target is at most this.</param>
+/// <param name="Speed">
+/// Units per second: along the 3D path for <see cref="ProjectileMotion.Travelling"/>, along the ground plane for
+/// <see cref="ProjectileMotion.Arcing"/> (ignored by <see cref="ProjectileMotion.Instant"/>).
+/// </param>
+/// <param name="HitRadius">The projectile hits when its path comes within this 3D distance of the target's position (height included).</param>
 /// <param name="Lifetime">Seconds after which an unresolved projectile times out; zero or less means no timeout.</param>
 /// <param name="Damage">Raw amount handed to the damage sink on a hit.</param>
-/// <param name="ArcHeight">Peak height above the straight line for <see cref="ProjectileMotion.Arcing"/>; presentation only.</param>
+/// <param name="ArcHeight">Peak height above the straight line for <see cref="ProjectileMotion.Arcing"/>; simulated, so the shell only hits where the arc meets the target.</param>
 /// <param name="DamageType">Damage type of the hit (#337); untyped by default.</param>
 /// <param name="Blast">
 /// Splash on impact (#341). With an area (<see cref="AreaEffect.IsArea"/>) the hit applies <see cref="Damage"/>
-/// as area damage around the target's ground position instead of to the target alone; the default has none.
+/// as area damage around the impact point (the target's position, height included) instead of to the target alone;
+/// the default has none.
+/// </param>
+/// <param name="TargetLayers">
+/// The layers the projectile may hit (#338), usually the weapon's <see cref="AttackProfile.TargetLayers"/>. A target
+/// whose layer leaves the mask in flight ends the projectile as <see cref="ProjectileOutcome.TargetLayer"/>, without
+/// damage. Every layer by default.
 /// </param>
 public readonly record struct ProjectileSpec(
 	ProjectileMotion Motion,
@@ -36,4 +48,5 @@ public readonly record struct ProjectileSpec(
 	int Damage,
 	float ArcHeight = 0f,
 	DamageTypeId DamageType = default,
-	AreaEffect Blast = default);
+	AreaEffect Blast = default,
+	TargetLayerMask TargetLayers = TargetLayerMask.All);

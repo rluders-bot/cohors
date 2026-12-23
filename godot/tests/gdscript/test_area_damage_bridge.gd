@@ -31,13 +31,14 @@ func _make() -> AreaDamageBridge:
 		PackedVector2Array([Vector2(16, 0), Vector2(12, 0), Vector2(10, 3), Vector2(11, 0), Vector2(10, 0)]),
 		PackedInt32Array([RED, RED, RED, BLUE, RED]),
 		PackedInt32Array([TargetLayers.GROUND, TargetLayers.GROUND, TargetLayers.AIR, TargetLayers.GROUND,
-			TargetLayers.GROUND]))
+			TargetLayers.GROUND]),
+		PackedFloat32Array())
 	return area
 
 
 func test_enemies_in_the_radius_are_hit_once_in_id_order() -> void:
 	var area := _make()
-	var hits := area.apply(_id(1), BLUE, Vector2(10, 0), 20, &"siege", {"radius": 4.0})
+	var hits := area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 20, &"siege", {"radius": 4.0})
 	assert_array(hits.map(func(h: Dictionary) -> int: return h["target"])).contains_exactly([_id(2), _id(3), _id(5)])
 	assert_array(_calls).contains_exactly([
 		[_id(2), 20, _id(1), &"siege"],
@@ -50,7 +51,7 @@ func test_enemies_in_the_radius_are_hit_once_in_id_order() -> void:
 
 func test_linear_falloff_friendly_fire_layers_and_cap() -> void:
 	var area := _make()
-	var hits := area.apply(_id(1), BLUE, Vector2(10, 0), 40, &"", {"radius": 4.0, "falloff": "linear",
+	var hits := area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 40, &"", {"radius": 4.0, "falloff": "linear",
 		"teams": "all", "target_layers": TargetLayers.MASK_GROUND, "max_targets": 2})
 	# Ground only drops the air unit; the cap keeps the two nearest: red 3 (0 m) and blue 4 (1 m).
 	assert_array(hits.map(func(h: Dictionary) -> int: return h["target"])).contains_exactly([_id(3), _id(4)])
@@ -60,7 +61,7 @@ func test_linear_falloff_friendly_fire_layers_and_cap() -> void:
 
 func test_curve_falloff() -> void:
 	var area := _make()
-	var hits := area.apply(_id(1), BLUE, Vector2(10, 0), 100, &"", {"radius": 4.0, "falloff": "curve",
+	var hits := area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 100, &"", {"radius": 4.0, "falloff": "curve",
 		"curve": PackedFloat32Array([1.0, 0.2])})
 	# Red 2 at 2 m (t = 0.5): 0.6; red 3 at 0: 1; red 5 at 3 m (t = 0.75): 0.4.
 	assert_array(hits.map(func(h: Dictionary) -> int: return h["raw"])).contains_exactly([60, 100, 40])
@@ -68,10 +69,10 @@ func test_curve_falloff() -> void:
 
 func test_invalid_area_hits_nothing() -> void:
 	var area := _make()
-	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 20, &"", {})).is_empty()
-	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 20, &"", {"radius": 4.0, "falloff": "cubic"})).is_empty()
-	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 20, &"", {"radius": 4.0, "teams": "allies"})).is_empty()
-	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 20, &"", {"radius": 4.0, "falloff": "curve"})).is_empty()
+	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 20, &"", {})).is_empty()
+	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 20, &"", {"radius": 4.0, "falloff": "cubic"})).is_empty()
+	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 20, &"", {"radius": 4.0, "teams": "allies"})).is_empty()
+	assert_array(area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 20, &"", {"radius": 4.0, "falloff": "curve"})).is_empty()
 	assert_array(_calls).is_empty()
 
 
@@ -82,7 +83,7 @@ func test_blast_projectile_splashes_through_the_area_bridge() -> void:
 		assert_bool(false).override_failure_message("a blast must not use the direct damage sink").is_true()
 		return 0)
 	projectiles.set_area_damage(area)
-	projectiles.set_targets(PackedInt64Array([_id(3)]), PackedVector3Array([Vector3(10, 0, 0)]))
+	projectiles.set_targets(PackedInt64Array([_id(3)]), PackedVector3Array([Vector3(10, 0, 0)]), PackedInt32Array())
 	var shell := ProjectileData.new()
 	shell.motion = ProjectileData.Motion.ARCING
 	shell.arc_height = 2.0
@@ -105,6 +106,21 @@ func test_blast_projectile_splashes_through_the_area_bridge() -> void:
 	var events := projectiles.drain_events()
 	assert_str(events[0]["outcome"]).is_equal("hit")
 	assert_int(events[0]["applied"]).is_equal(53)
+
+
+# #353: distances are 3D. Red 2 on the ground and red 3 (air) 8 m above the same spot.
+func test_blast_height_decides_who_is_hit() -> void:
+	var area := AreaDamageBridge.new()
+	area.set_damage_sink(_sink)
+	area.set_targets(PackedInt64Array([_id(2), _id(3)]), PackedVector2Array([Vector2(10, 0), Vector2(10, 0)]),
+		PackedInt32Array([RED, RED]), PackedInt32Array([TargetLayers.GROUND, TargetLayers.AIR]),
+		PackedFloat32Array([0.0, 8.0]))
+	var ground := area.apply(_id(1), BLUE, Vector2(10, 0), 0.0, 20, &"", {"radius": 4.0})
+	assert_int(ground.size()).is_equal(1)
+	assert_int(ground[0]["target"]).is_equal(_id(2))
+	var air := area.apply(_id(1), BLUE, Vector2(10, 0), 8.0, 20, &"", {"radius": 4.0})
+	assert_int(air.size()).is_equal(1)
+	assert_int(air[0]["target"]).is_equal(_id(3))
 
 
 func test_blast_without_area_damage_is_refused() -> void:

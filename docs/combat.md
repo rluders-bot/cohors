@@ -82,7 +82,7 @@ them, apply a falloff, resolve damage for each, in a fixed order. Types are in
 `addons/cohors/dotnet/Combat/AreaDamage.cs`; no Godot types, deterministic.
 
 - **Request:** `AreaDamage.Apply(in AreaDamageRequest)`: attacker, attacker team, centre (ground plane: 2D
-  x,y; 3D x,z), raw damage, `DamageTypeId`, and an `AreaEffect`. `AreaEffect` is the reusable part a
+  x,y; 3D x,z), raw damage, `DamageTypeId`, an `AreaEffect`, and the centre's `Height` (3D y; 0 in 2D, #353). `AreaEffect` is the reusable part a
   projectile spec or an ability holds: `Radius` (0 = no area), `Shape` (`Circle`, the only one so far),
   `Falloff` (`None`, `Linear`, `Curve` with an `AreaFalloffCurve`), `Teams` (`EnemiesOnly` by default, or
   `All` for friendly fire), `TargetLayers` (a `TargetLayerMask`, all by default) and `MaxTargets` (0 = unlimited).
@@ -90,8 +90,11 @@ them, apply a falloff, resolve damage for each, in a fixed order. Types are in
   over-report, for example a spatial index or `SimulationWorld.QueryCircle`) and their `TargetState`
   (`ITargetSource`), which decides. `AreaTargetTable` is the plain table form (a linear scan; small worlds,
   bridges and tests). A candidate counts when it is a live entity target, passes the team filter (`EnemiesOnly`
-  spares every target whose team equals the attacker's team, the attacker included), is on an accepted layer, and its ground distance
-  `d` satisfies `d² <= Radius²`: the edge is inside. Height is ignored, as for projectile hits.
+  spares every target whose team equals the attacker's team, the attacker included), is on an accepted layer, and its distance
+  `d` satisfies `d² <= Radius²`: the edge is inside. `d` is 3D (#353): the ground distance and the difference
+  between `TargetState.Height` and the request's `Height`. A ground blast does not reach an aircraft high above
+  it, and an air burst reaches aircraft and only what is within `Radius` below. In 2D every height is 0, so the
+  circle is on the ground. The broad phase stays a ground-plane circle; it only over-reports.
 - **Falloff and rounding:** the raw amount for a target is `Damage × multiplier(d / Radius)`, rounded half
   away from zero once (a `decimal` product with the multiplier read to 7 significant digits, like
   `DamageTypeMatrix`). `Linear` is `1 - d / Radius` (full at the centre, 0 at the edge); a curve holds
@@ -107,15 +110,15 @@ them, apply a falloff, resolve damage for each, in a fixed order. Types are in
   A damage sink may apply area damage again (a chained explosion): nested calls are safe in C#.
 - **Projectiles:** `ProjectileSpec.Blast` is an `AreaEffect`. A projectile with a blast hands its hit to the
   simulation's `IAreaDamageSink` (an `AreaDamage`; `new ProjectileSimulation(targets, damage, area)`): area
-  damage around the target's ground position, sparing the team given to `Spawn(..., sourceTeam)`. Spawning
+  damage around the impact point (the target's position, height included), sparing the team given to `Spawn(..., sourceTeam)`. Spawning
   a blast without an area sink throws. See [projectiles.md](projectiles.md).
 - **Abilities:** `AreaDamageEffect(area, targets, shape)` is an `IAbilityEffect` that applies
-  `AbilityDefinition.Amount` of `DamageType` around the ability's target, sparing the caster's team. Build its
+  `AbilityDefinition.Amount` of `DamageType` around the ability's target (at its height), sparing the caster's team. Build its
   `AreaDamage` over the same `DamageSystem`. Any other effect handler can call `AreaDamage.Apply` itself.
 - **GDScript:** `AreaDamageBridge` holds an `AreaDamage` over a target table (`set_targets(ids, ground,
-  teams, layers)`) and a damage sink callable (`func(target, amount, source, damage_type: StringName) -> int`,
+  teams, layers, heights)`; an empty `heights` is all 0) and a damage sink callable (`func(target, amount, source, damage_type: StringName) -> int`,
   usually `DamageableComponent.apply_damage(..., DamageSource.AREA)`). `apply(source, source_team, center,
-  damage, damage_type, area)` returns the hits (`target`, `distance`, `raw`, `applied`). The area dictionary
+  height, damage, damage_type, area)` returns the hits (`target`, `distance`, `raw`, `applied`). The area dictionary
   has `radius`, `falloff` (`"none"`, `"linear"`, `"curve"`), `curve` (`PackedFloat32Array`), `teams`
   (`"enemies"`, `"all"`), `target_layers` and `max_targets`; a bad one is a `push_error` and hits nothing.
   Calling `apply` from its own sink is refused: defer chained explosions. `ProjectileData.blast_*` exports
@@ -238,7 +241,7 @@ Fog of War, team and explored state are never inputs.
 - **Validation, launch, impact:** this query is the pre-attack and launch-time check; `AttackSystem` runs it, and
   so does `ProjectileAttackComponent.launch` with an `AttackTarget` when the weapon `requires_line_of_fire`. A
   launch without an `AttackTarget` is not checked: the host calls the query itself. It is not an impact
-  guarantee: `ProjectileSimulation` still resolves hits and damage by itself (unchanged, ground-plane distance),
+  guarantee: `ProjectileSimulation` still resolves hits and damage by itself (3D distance to the target, #353),
   and a clear launch-time answer is not reused as a hit rule. Blockers or targets that move while a projectile
   flies need a future swept-collision step that re-queries per step. Ballistic arcs, penetration, cover and
   hit chance are out of scope.
