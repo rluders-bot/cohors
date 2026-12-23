@@ -206,7 +206,8 @@ the node depletes at zero.
 **Contracts / events:** C-17; E-05.
 
 **Touchpoints:** `addons/cohors/features/resource/`,
-`addons/cohors/dotnet/Economy/`, `tests/`, `demo/economy/`, `docs/`.
+`addons/cohors/dotnet/Economy/`, `tests/`, `demo/economy/`, `docs/`. (Collection was demonstrated in
+`demo/base_builder/` (M6-07) and `demo/harvesting/` (M8-03).)
 
 **Acceptance / tests**
 - [ ] A partial collection returns the requested amount.
@@ -257,7 +258,8 @@ once.
 **Contracts / events:** C-18; E-06; consumes C-17.
 
 **Touchpoints:** `addons/cohors/features/construction/`,
-`addons/cohors/dotnet/Production/`, `tests/`, `demo/economy/`, `docs/`.
+`addons/cohors/dotnet/Production/`, `tests/`, `demo/economy/`, `docs/`. (Production queues were
+demonstrated in `demo/base_builder/` (M6-07) and `demo/construction/` (M8-04).)
 
 **Acceptance / tests**
 - [ ] Queue order is preserved.
@@ -354,7 +356,9 @@ in 2D and 3D.
 
 **Contracts / events:** consumes C-17, C-18; E-05, E-06.
 
-**Touchpoints:** `demo/economy/`, `demo/launcher` table, `tests/`, `website/content/docs/`.
+**Touchpoints:** `demo/economy/`, `demo/launcher` table, `tests/`, `website/content/docs/`. (Delivered
+as `demo/base_builder/`; harvesting and construction later got their own `demo/harvesting/` and
+`demo/construction/`.)
 
 **Acceptance / tests**
 - [ ] The scenario completes in 2D and 3D.

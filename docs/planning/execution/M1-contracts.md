@@ -457,7 +457,7 @@ demo.
 **Contracts / events:** C-03; E-02.
 
 **Touchpoints:** `addons/cohors/features/camera/`, `demo/selection/`, `tests/gdscript/`,
-`docs/`.
+`docs/`. (The selection demo was delivered in `demo/sandbox/`.)
 
 **Acceptance / tests**
 - [ ] 2D click selection returns the correct ID.
