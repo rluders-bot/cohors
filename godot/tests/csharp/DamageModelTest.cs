@@ -89,10 +89,10 @@ public class DamageModelTest
 		var system = new DamageSystem();
 		system.Register(Victim, 10);
 
-		system.Apply(Victim, 4, Attacker);
-		system.Apply(Victim, 30, Attacker);
-		system.Apply(Victim, 5, Attacker); // dead: ignored
-		system.Apply(Victim, 0, Attacker);
+		system.Apply(Hit(4, Attacker));
+		system.Apply(Hit(30, Attacker));
+		system.Apply(Hit(5, Attacker)); // dead: ignored
+		system.Apply(Hit(0, Attacker));
 
 		AssertThat(system.AppliedEvents.Count).IsEqual(2);
 		AssertThat(system.AppliedEvents[0]).IsEqual(new DamageApplied(Victim, Attacker, 4, 0, 6));
@@ -109,10 +109,10 @@ public class DamageModelTest
 	public void SystemIgnoresUnknownTargetsAndUnregisteredEntities()
 	{
 		var system = new DamageSystem();
-		AssertThat(system.Apply(Victim, 5).Ignored).IsTrue();
+		AssertThat(system.Apply(Hit(5)).Ignored).IsTrue();
 		system.Register(Victim, 10);
 		AssertThat(system.Unregister(Victim)).IsTrue();
-		AssertThat(system.Apply(Victim, 5).Ignored).IsTrue();
+		AssertThat(system.Apply(Hit(5)).Ignored).IsTrue();
 		AssertThat(system.AppliedEvents.Count).IsEqual(0);
 	}
 
@@ -125,7 +125,7 @@ public class DamageModelTest
 		bridge.configure(10, true);
 		foreach (var amount in new[] { 3, 0, -2, 20, 5 })
 		{
-			var a = system.Apply(Victim, amount);
+			var a = system.Apply(Hit(amount));
 			var b = bridge.apply_damage(amount);
 			AssertThat((int)b["applied"]).IsEqual(a.Applied);
 			AssertThat((int)b["overkill"]).IsEqual(a.Overkill);
@@ -133,4 +133,7 @@ public class DamageModelTest
 			AssertThat((bool)b["destroyed"]).IsEqual(a.Destroyed);
 		}
 	}
+
+	private static DamageRequest Hit(int amount, EntityId? attacker = null) =>
+		new(attacker ?? EntityId.Invalid, Victim, amount, DamageTypeId.Untyped, DamageSourceKind.Attack);
 }

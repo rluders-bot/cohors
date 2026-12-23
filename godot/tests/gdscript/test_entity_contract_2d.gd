@@ -81,7 +81,7 @@ func test_attack_out_of_range_on_node2d() -> void:
 var sources: Array[int] = []
 
 
-func _sink(target: int, amount: int, source: int) -> int:
+func _sink(target: int, amount: int, source: int, _damage_type: StringName) -> int:
 	sources.append(source)
 	return amount
 

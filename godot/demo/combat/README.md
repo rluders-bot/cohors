@@ -24,7 +24,12 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
    with `out_of_range` while Bravo approaches and `on_cooldown` between casts; the effect reaches the target
    through the library's `effect_requested` signal. If the leader falls, the squad elects the next one and
    the bolt goes with the leadership.
-5. **Destroyed target.** The target's `DamageableComponent` emits `ENTITY_DESTROYED` (E-04) once; the demo
+5. **Typed damage (#337).** Every unit's `DamageableComponent` shares one `DamageTypeMatrixResource`
+   (damage types `blade`, `kinetic`, `energy`; armor classes `light`, `heavy`). The red target is `heavy`:
+   Alpha's blades (5) land as 3, Bravo's kinetic arrows (4) as 3 and the energy bolt (20) as 30 (half-up
+   rounding, at least 1). The guards and the blue units are `light` and take raw damage. Melee strikes, the
+   projectile sink and the bolt handler pass the damage type and source kind to `apply_damage`.
+6. **Destroyed target.** The target's `DamageableComponent` emits `ENTITY_DESTROYED` (E-04) once; the demo
    hides it and the scenario ends (`scenario_completed`). A fallen blue unit leaves its squad through
    `SquadRegistryBridge.notify_destroyed`.
 
@@ -33,7 +38,7 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
 The debug overlay draws, for every live unit: a health bar and `hp` text, the attack cooldown (`atk`), the
 attack range as a circle, and a line to its current target (`-> UnitN`). Bravo's leader also shows the bolt
 cooldown. The top label shows the phase, squad sizes, the target's health and the damage dealt by each path
-(melee, projectile, ability).
+(melee, projectile, ability) with the multiplier each type has against the heavy target.
 
 `combat_demo.gd` holds no squad list and does no combat arithmetic: membership and leaders come from the
 squad registry, and every range, cooldown, health and death rule from the C# bridges. `combat_unit.gd` is
@@ -57,12 +62,12 @@ These are mechanics references only; the demo ships no content from them.
 | League of Legends | an ability with range and cooldown, bound to one caster | `AbilityLibraryBridge`, `AbilityBridge` |
 | Command & Conquer | a guarded target destroyed by mixed melee and ranged fire | `DamageableComponent`, `ProjectileSimulationBridge` |
 
-Cover, suppression, morale, directional armour and AI opponents are out of scope (M6-08).
+Cover, suppression, morale, directional armour, shields, damage over time and AI opponents are out of scope.
 
 ## Smoke test
 
 `tests/gdscript/test_combat_demo.gd` runs the scenario headless in 2D and 3D: squad orders, all three damage
-paths, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target.
+paths, the heavy target's damage multipliers, the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target.
 `tests/gdscript/test_genre_demos.gd` checks that the scripts here touch no private framework member.
 
 The projectile demo (M6-03) lives in `demo/projectiles/`; the line-of-fire demo (M8-08) lives in `demo/line_of_fire/`.

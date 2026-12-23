@@ -26,6 +26,8 @@ signal attack_failed(reason: String)
 	set(value):
 		damage = value
 		_configure()
+## Damage type of every hit (#337): a name in the target's `DamageableComponent.damage_types`; empty is untyped.
+@export var damage_type: StringName = &""
 ## Seconds between attacks.
 @export_range(0, 10, 0.05, "or_greater") var cooldown: float = 1.0:
 	set(value):
@@ -108,7 +110,8 @@ func try_attack(target: Node) -> int:
 		return 0
 	_bridge.start()
 	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
-	var applied := damageable.apply_damage(_bridge.get_damage(), _entity_id_of(owner))
+	var applied := damageable.apply_damage(_bridge.get_damage(), _entity_id_of(owner), damage_type,
+		DamageableComponent.DamageSource.ATTACK)
 	attack_performed.emit(target, applied)
 	return applied
 

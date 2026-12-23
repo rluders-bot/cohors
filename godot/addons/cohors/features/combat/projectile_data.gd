@@ -13,11 +13,15 @@ enum Motion { INSTANT = 0, TRAVELLING = 1, ARCING = 2 }
 @export_range(0.0, 100.0, 0.05, "or_greater") var hit_radius: float = 0.5
 ## Seconds before an unresolved projectile times out; 0 means never.
 @export_range(0.0, 600.0, 0.1, "or_greater") var lifetime: float = 5.0
+## Raw damage handed to the damage sink on a hit.
 @export var damage: int = 10
+## Damage type handed to the damage sink with every hit (#337); empty is untyped.
+@export var damage_type: StringName = &""
 ## Peak height of an ARCING projectile; presentation only, hits ignore height.
 @export_range(0.0, 100.0, 0.1, "or_greater") var arc_height: float = 0.0
 
 
 ## Spawns this projectile in `simulation`. Returns its ID, or EntityId.INVALID for an invalid target.
 func spawn(simulation: ProjectileSimulationBridge, source: int, target: int, start: Vector3) -> int:
-	return simulation.spawn(source, target, start, motion, speed, hit_radius, lifetime, damage, arc_height)
+	return simulation.spawn_typed(source, target, start, motion, speed, hit_radius, lifetime, damage, arc_height,
+		damage_type)

@@ -23,7 +23,7 @@ func after_test() -> void:
 	_root.free()
 
 
-func _sink(target: int, amount: int, source: int) -> int:
+func _sink(target: int, amount: int, source: int, _damage_type: StringName) -> int:
 	_damage_calls.append([target, amount, source])
 	return amount
 

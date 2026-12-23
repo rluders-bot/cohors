@@ -13,19 +13,63 @@ native port can mirror it.
 - Zero and negative amounts change nothing.
 - `Repair(amount)` restores up to `MaxHealth`, returns the health restored, and does nothing for a
   dead model or when `IsRepairable` is false.
-- Extension point: armor, resistances, and damage types would transform the amount before `Apply`
-  subtracts it. They are not implemented (M6-01).
+- Damage types and armor classes do not live in the model: one resolver turns the raw amount into the
+  amount `Apply` subtracts (next section).
 
 ## How damage reaches each entity kind
 
 | Entity | Entry point | Events |
 |---|---|---|
-| Simulation entity | `DamageSystem.Apply(target, amount, source)` looks up the model by `EntityId` | `DamageApplied` and `EntityDestroyed` records, in call order, drained by the host with `ClearEvents()` and forwarded to the combat channel |
-| Node entity | `DamageableComponent.apply_damage(amount, source)` calls `DamageModelBridge`, which wraps the same `DamageModel` | `GameEvents.DAMAGE_APPLIED` and `ENTITY_DESTROYED` on the component's optional `event_channel` (E-04, see [events.md](events.md)) |
+| Simulation entity | `DamageSystem.Apply(in DamageRequest)` resolves the request (see below) and looks up the model by `EntityId` | `DamageApplied` and `EntityDestroyed` records, in call order, drained by the host with `ClearEvents()` and forwarded to the combat channel |
+| Node entity | `DamageableComponent.apply_damage(amount, source, damage_type, kind)` calls `DamageModelBridge`, which resolves the hit and wraps the same `DamageModel` | `GameEvents.DAMAGE_APPLIED` and `ENTITY_DESTROYED` on the component's optional `event_channel` (E-04, see [events.md](events.md)) |
 
 `DamageableComponent` keeps the `on_damage(amount)` and `on_destroyed()` signals for one milestone.
 It holds no health arithmetic. Tests: `tests/csharp/DamageModelTest.cs`,
 `tests/gdscript/test_damageable_component.gd`.
+
+## Damage types, armor classes and the damage resolver (#337)
+
+Counters (kinetic against heavy armor, siege against buildings) are one seam, not a check on every path.
+Types are in `addons/cohors/dotnet/Combat/DamageResolution.cs`.
+
+- **Request:** every source builds one `DamageRequest(Attacker, Target, Amount, Type, Source)`: the raw
+  integer amount, an opaque `DamageTypeId` (`Untyped` = 0 by default) and the `DamageSourceKind`
+  (`Attack`, `Projectile`, `Ability`, `Area`). `DamageSystem.Apply(in DamageRequest)` is the entry point; the
+  deprecated `Apply(target, amount[, source])` overloads send an untyped `Attack` request through it.
+- **Resolver:** `DamageSystem.Resolver` (`IDamageResolver.Resolve(in DamageRequest) -> int`) is called
+  exactly once per request, for every source, before `DamageModel.Apply`; an unknown target never reaches
+  it. Null (the default) applies the raw amount: without a resolver, behaviour is exactly as before.
+- **Paths:** `AttackSystem` sends `AttackProfile.Damage`/`DamageType` as an `Attack` request.
+  `ProjectileSimulation` hands `ProjectileSpec.Damage`/`DamageType` to its `IProjectileDamageSink` as a
+  `Projectile` request; `DamageSystem` implements the sink, so wire the simulation to it and hits resolve
+  like everything else. `DamageBoltEffect` sends an untyped `Ability` request. Area damage is game code:
+  send one `Area` request per entity in the area.
+- **Armor class:** stored in the damage registry, next to the health: `DamageSystem.Register(id, maxHealth,
+  isRepairable, armor)`, `SetArmorClass`, `ArmorClassOf` (`IArmorClassSource`). `ArmorClassId.None` (0) is
+  the default. It is not an attribute (M10-01): a game that wants armor modifiers calls `SetArmorClass`.
+- **Matrix:** `DamageTypeMatrix(damageTypeCount, armorClassCount, rounding, minimumDamage)` is the shipped
+  data-driven table; ids are 1-based, every cell starts at 1. `DamageTypeMatrixResolver(matrix, armorSource)`
+  is the resolver over it (usually `new DamageTypeMatrixResolver(matrix, damageSystem)`). `Apply` computes
+  `raw × multiplier` once, rounds once (`HalfUp` default, `Down`, `Up`) and floors a positive hit at
+  `MinimumDamage` (default 1; 0 allows immunity). Untyped damage, `ArmorClassId.None`, ids outside the table
+  and amounts <= 0 pass through unchanged. The product is computed in `decimal` with the multiplier read to
+  7 significant digits, so an authored 0.7 is exactly 0.7 (5 × 0.7 = 3.5 → 4).
+- **Rounding with attributes:** `AttackAttributes` rounds the evaluated damage attribute to a whole number
+  (half away from zero, floored at 0) because `AttackProfile.Damage` is an integer: that integer is the raw
+  amount of the request. The resolver then applies the matrix to it and rounds once more, and nothing after
+  the resolver rounds. So a 10.5 attribute against a 0.5 cell is 11 × 0.5 = 5.5 → 6. No path rounds twice
+  for armor: the attribute step produces the weapon's damage, the resolver its effect on the target.
+- **Node entities and GDScript:** `DamageTypeMatrixResource` (Resource) authors the table by name:
+  `DamageTypes`, `ArmorClasses`, row-major `Multipliers` (one row per damage type; missing cells are 1),
+  `Rounding`, `MinimumDamage`. Give it to `DamageableComponent.damage_types` with the entity's `armor_class`;
+  `apply_damage(amount, source, damage_type, kind)` then resolves through the same
+  `DamageTypeMatrixResolver` (`DamageModelBridge.set_damage_types` and `apply_typed_damage`). An unknown armor class or damage type
+  name warns and is unmodified. `AttackComponent.damage_type` and `ProjectileData.damage_type` carry the
+  name; the projectile damage sink receives it as its fourth argument. C# code gets the matrix with
+  `ToMatrix()` and the ids with `DamageTypeOf`/`ArmorClassOf`.
+
+Out of scope: shields and damage over time. Tests: `tests/csharp/DamageResolverTest.cs`,
+`tests/gdscript/test_damage_types.gd`. Demo: the combat demo's red target is heavily armored.
 
 # Attack, targeting, and range (C-16, M6-02)
 
@@ -106,7 +150,7 @@ Demo: `demo/line_of_fire/line_of_fire_2d.tscn`, `line_of_fire_3d.tscn`. Tests: `
 |---|---|---|
 | Simulation entity | `AttackSystem.TryAttack(attackerId, state, model, target)` | `AttackStarted`, `AttackCompleted`, `AttackFailed` buffers, plus the damage model's `DamageApplied`/`EntityDestroyed` (E-04) |
 | Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
-| Node entity, ranged | `ProjectileAttackComponent.launch(simulation, target_id, target)` spawns through `ProjectileSimulationBridge`; an optional `AttackTarget` (which must hold a unit; point handles are refused) is validated by the same `AttackBridge` rules | `projectile_launched(id)`; hits, timeouts and the damage sink are in [projectiles.md](projectiles.md). The host must provide targets (`set_targets`) and call `set_damage_sink`; without a sink a hit applies zero damage |
+| Node entity, ranged | `ProjectileAttackComponent.launch(simulation, target_id, target)` spawns through `ProjectileSimulationBridge`; an optional `AttackTarget` (which must hold a unit; point handles are refused) is validated by the same `AttackBridge` rules | `projectile_launched(id)`; hits, timeouts and the damage sink are in [projectiles.md](projectiles.md). The host must provide targets (`set_targets`) and call `set_damage_sink` (`func(target, amount, source, damage_type) -> int`); without a sink a hit applies zero damage |
 
 `attack_failed(reason)` and `applied_damage(damage)` / `projectile_launched(id)` signals remain for
 one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.

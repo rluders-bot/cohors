@@ -12,6 +12,7 @@ no Godot types and no Node references. A projectile is data, `ProjectileSpec`:
 |---|---|
 | `Motion` | `Instant` resolves on its first step; `Travelling` homes on the target at `Speed`; `Arcing` travels the same way with a parabolic height of `ArcHeight` |
 | `Speed`, `HitRadius`, `Lifetime`, `Damage` | ground-plane units per second, hit distance, seconds before timeout (0 = never), amount sent to the damage model |
+| `DamageType` | the `DamageTypeId` sent with the hit (#337); untyped by default |
 
 There is one class for all three kinds. Rules, applied each `Step(dt)` in spawn order:
 
@@ -27,8 +28,10 @@ Targets are read through `IProjectileTargetView` by `EntityId` (a snapshot or a 
 number of projectiles share one target reference and all see it move or die. The view is only as fresh as the host makes it: a target killed during a `Step`
 stays visible to later projectiles in that step, and they report `Hit` if they are within hit distance of its last known position, until the host updates the snapshot
 or table (for example from the damage sink). Damage leaves through
-`IProjectileDamageSink.Apply(target, amount, source)`, which the host wires to the damage model (M6-01
-`DamageSystem.Apply`, or a Node entity's `DamageableComponent`).
+`IProjectileDamageSink.Apply(in DamageRequest)`: one `Projectile` request with the spec's raw `Damage` and
+`DamageType` (#337, untyped by default). The host wires it to the damage model: a `DamageSystem` (which
+implements the sink and resolves the request once, see [combat.md](combat.md)), or a Node entity's
+`DamageableComponent`.
 
 Each end of flight appends a `ProjectileEvent` (outcome, projectile, source, target, position, applied) that
 presentation uses for effects. `States` lists live projectiles with this and the previous tick position.
@@ -46,7 +49,8 @@ spawns a direct-fire projectile. Presentation never calls it and never applies d
 ## Presentation
 
 `ProjectileSimulationBridge` exposes the simulation to GDScript (`spawn`, `step`, `set_targets`,
-`set_damage_sink`, `get_states`, `drain_events`). `ProjectilePresenter`
+`set_damage_sink`, `get_states`, `drain_events`); the sink is `func(target, amount, source, damage_type: StringName) -> int`
+and receives the damage type name given to `spawn_typed` (`ProjectileData.damage_type`; `spawn` and `&""` are untyped). `ProjectilePresenter`
 (`features/combat/presentation/projectile_presenter.gd`) reads states through `ProjectileSnapshot`, binds one
 visual per projectile with `PresentationBindings`, and re-emits `effect(outcome, position, event)`. The 2D
 (`ProjectileAdapter2D`) and 3D (`ProjectileAdapter3D`) adapters are the only difference; both take an optional
