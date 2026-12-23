@@ -104,13 +104,13 @@ func test_ridge_hides_an_enemy_from_a_low_viewer_and_a_hill_reveals_it() -> void
 	var enemy := _unit(1, Vector3(15.5, 0, 12.5))
 	manager.step_backend()
 	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_false()
-	assert_int(manager.get_visible_image().get_pixel(15, 12).a8).is_equal(0)
-	assert_int(manager.get_visible_image().get_pixel(6, 12).a8).is_equal(255)
+	assert_int(manager.get_fog_image().get_pixel(15, 12).r8).is_equal(0)
+	assert_int(manager.get_fog_image().get_pixel(6, 12).r8).is_equal(255)
 	# A viewer whose eye is above the ridge top looks over it.
 	manager.viewer_eye_height = 20.0
 	manager.step_backend()
 	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_true()
-	assert_int(manager.get_visible_image().get_pixel(15, 12).a8).is_equal(255)
+	assert_int(manager.get_fog_image().get_pixel(15, 12).r8).is_equal(255)
 	viewer.free()
 	enemy.free()
 

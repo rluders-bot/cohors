@@ -1,4 +1,4 @@
-[gd_scene load_steps=31 format=3 uid="uid://c4by2q2g1r3em"]
+[gd_scene load_steps=30 format=3 uid="uid://c4by2q2g1r3em"]
 
 [ext_resource type="Texture2D" uid="uid://cj6w0rv0tko5d" path="res://demo/common/assets/textures/green.png" id="1_0crr1"]
 [ext_resource type="Resource" path="res://demo/common/events/selection_events.tres" id="20_selev"]
@@ -51,16 +51,12 @@ size = Vector2(500, 500)
 [sub_resource type="BoxShape3D" id="BoxShape3D_m28nb"]
 size = Vector3(100, 0.1, 100)
 
-[sub_resource type="ViewportTexture" id="ViewportTexture_fqft5"]
-viewport_path = NodePath("CombinedViewport")
-
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ri1tv"]
 resource_local_to_scene = true
 render_priority = 2
 shader = ExtResource("9_wlnpp")
 shader_parameter/color = Color(0, 0, 0, 1)
-shader_parameter/world_visibility_texture = SubResource("ViewportTexture_fqft5")
-shader_parameter/texture_units_per_world_unit = 2
+shader_parameter/world_units_per_texel = 1.0
 shader_parameter/outer_margin_for_fade_out = 0.0
 shader_parameter/debug_texture_view = false
 shader_parameter/debug_texture_view_size = 0.0

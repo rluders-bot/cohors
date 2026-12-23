@@ -15,13 +15,13 @@ Color of fog
 */
 uniform vec4 color : source_color = vec4(vec3(0.0), 1.0);
 /**
-Top-down visibility map from VisionManager: red channel 0 = fogged, 1 = visible; pixel (0, 0) sits at world origin on the x/z plane.
+Top-down fog texture from VisionManager.get_fog_image_texture(), one texel per vision cell: red channel 0 = unexplored, explored_alpha / 255 = explored, 1 = visible; texel (0, 0) sits at world origin on the x/z plane.
 */
 uniform sampler2D world_visibility_texture : hint_default_white, filter_linear, repeat_disable;
 /**
-Visibility-texture pixels per world unit (px/length, >= 1); must match VisionManager's value.
+Side of one texel in world units (> 0): VisionManager.grid_cell_size, set by FogOfWarManager.
 */
-uniform int texture_units_per_world_unit = 2;
+uniform float world_units_per_texel = 1.0;
 /**
 Width in world units (>= 0) past the map's edge over which fog fades to opaque; 0 makes everything outside the map opaque.
 */
@@ -75,7 +75,7 @@ void fragment()
   else
   {
     vec2 world_visibility_texture_size_scaled =
-        vec2(textureSize(world_visibility_texture, 0)) / float(texture_units_per_world_unit);
+        vec2(textureSize(world_visibility_texture, 0)) * world_units_per_texel;
     vec2 world_visibility_texture_uv = world_position.xz / world_visibility_texture_size_scaled;
     if (world_visibility_texture_uv.x >= 0.0 && world_visibility_texture_uv.x <= 1.0 &&
         world_visibility_texture_uv.y >= 0.0 && world_visibility_texture_uv.y <= 1.0)

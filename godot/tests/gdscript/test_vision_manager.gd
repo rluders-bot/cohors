@@ -65,28 +65,91 @@ func test_backend_is_active_by_default_and_creates_no_per_unit_nodes() -> void:
 func test_fog_texture_follows_the_viewer() -> void:
 	var viewer := _unit(0, Vector3(5.5, 0, 5.5), 3)
 	manager.step_backend()
-	var image := manager.get_visible_image()
-	assert_int(image.get_pixel(5, 5).a8).is_equal(255)
-	assert_int(image.get_pixel(30, 30).a8).is_equal(0)
+	var image := manager.get_fog_image()
+	assert_int(image.get_pixel(5, 5).r8).is_equal(255)
+	assert_int(image.get_pixel(30, 30).r8).is_equal(0)
 	viewer.position = Vector3(30.5, 0, 30.5)
 	manager.step_backend()
-	assert_int(image.get_pixel(5, 5).a8).is_equal(0)
-	assert_int(image.get_pixel(30, 30).a8).is_equal(255)
-	# The old place stays explored, in the shroud color.
-	var explored := manager.get_explored_image()
-	assert_int(explored.get_pixel(5, 5).a8).is_equal(255)
-	assert_int(explored.get_pixel(20, 20).a8).is_equal(0)
+	assert_int(image.get_pixel(30, 30).r8).is_equal(255)
+	# The old place stays explored, dimmed to explored_alpha; never-seen cells stay 0.
+	assert_int(image.get_pixel(5, 5).r8).is_equal(manager.explored_alpha)
+	assert_int(image.get_pixel(20, 20).r8).is_equal(0)
 
 
-func test_fog_images_match_the_backend_state() -> void:
-	_unit(0, Vector3(10.5, 0, 10.5), 4)
+func test_fog_image_matches_the_backend_state() -> void:
+	var viewer := _unit(0, Vector3(10.5, 0, 10.5), 4)
+	manager.step_backend()
+	viewer.position = Vector3(25.5, 0, 20.5)
 	manager.step_backend()
 	var grid := manager.get_vision_grid()
+	var image := manager.get_fog_image()
+	assert_int(image.get_format()).is_equal(Image.FORMAT_L8)
+	assert_that(image.get_size()).is_equal(Vector2i(40, 40))
+	var counts := {255: 0, 64: 0, 0: 0}
 	for y in range(0, 40):
 		for x in range(0, 40):
 			var cell := Vector2i(x, y)
-			assert_bool(manager.get_visible_image().get_pixel(x, y).a8 > 0).is_equal(grid.is_visible(0, cell))
-			assert_bool(manager.get_explored_image().get_pixel(x, y).a8 > 0).is_equal(grid.is_explored(0, cell))
+			var expected := 255 if grid.is_visible(0, cell) else 64 if grid.is_explored(0, cell) else 0
+			assert_int(image.get_pixel(x, y).r8).is_equal(expected)
+			counts[expected] += 1
+	# All three states are present, so every branch above was checked.
+	for value in counts:
+		assert_int(counts[value]).is_greater(0)
+
+
+func test_explored_alpha_sets_the_explored_value() -> void:
+	var viewer := _unit(0, Vector3(5.5, 0, 5.5), 3)
+	manager.explored_alpha = 90
+	manager.step_backend()
+	viewer.position = Vector3(30.5, 0, 30.5)
+	manager.step_backend()
+	assert_int(manager.get_fog_image().get_pixel(5, 5).r8).is_equal(90)
+
+
+func test_fog_texture_is_uploaded_once_per_change_and_never_when_idle() -> void:
+	var texture := manager.get_fog_image_texture()
+	var viewer := _unit(0, Vector3(5.5, 0, 5.5), 3)
+	manager.step_backend()
+	var uploads := manager.get_fog_upload_count()
+	for i in 20:
+		manager.step_backend() # nothing moves: no vision change, no upload
+	assert_int(manager.get_fog_upload_count()).is_equal(uploads)
+	for i in 3:
+		viewer.position += Vector3(5, 0, 0)
+		manager.step_backend()
+		assert_int(manager.get_fog_upload_count()).is_equal(uploads + i + 1)
+		manager.step_backend()
+		manager.step_backend()
+		assert_int(manager.get_fog_upload_count()).is_equal(uploads + i + 1)
+	# The texture object is never replaced, so the overlay and the minimap bind it once.
+	assert_object(manager.get_fog_image_texture()).is_same(texture)
+	assert_that(Vector2i(texture.get_size())).is_equal(Vector2i(40, 40))
+
+
+func test_no_viewport_renders_the_fog() -> void:
+	assert_int(manager.find_children("*", "SubViewport", true, false).size()).is_equal(0)
+	assert_int(manager.get_child_count()).is_equal(0)
+
+
+func test_reveal_fog_shows_every_cell_and_hides_nothing_else() -> void:
+	_unit(0, Vector3(5.5, 0, 5.5), 3)
+	manager.step_backend()
+	manager.reveal_fog = true
+	assert_int(manager.get_fog_image().get_pixel(30, 30).r8).is_equal(255)
+	assert_bool(manager.get_vision_grid().is_visible(0, Vector2i(30, 30))).is_false()
+	manager.reveal_fog = false
+	assert_int(manager.get_fog_image().get_pixel(30, 30).r8).is_equal(0)
+	assert_int(manager.get_fog_image().get_pixel(5, 5).r8).is_equal(255)
+
+
+func test_fog_overlay_samples_the_manager_texture() -> void:
+	var fog: FogOfWarManager = load("res://addons/cohors/features/vision/fog_of_war.tscn").instantiate()
+	fog.vision_manager = manager
+	add_child(fog)
+	var material := fog.material_override as ShaderMaterial
+	assert_object(material.get_shader_parameter("world_visibility_texture")).is_same(manager.get_fog_image_texture())
+	assert_float(material.get_shader_parameter("world_units_per_texel")).is_equal(manager.grid_cell_size)
+	fog.free()
 
 
 func test_hidden_unit_is_revealed_when_a_viewer_approaches() -> void:

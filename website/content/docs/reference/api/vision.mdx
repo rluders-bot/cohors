@@ -9,11 +9,11 @@ Grid visibility per team (C-15) and its batched events (E-07). See [Vision](../.
 
 ### `FogOfWarManager`
 
-Shows the fog on a mesh: a never-clearing shroud layer and a visible layer, blurred, from the manager's state.
+Shows the fog on a mesh: a full-screen shader samples the manager's fog texture (`get_fog_image_texture()`) at each pixel's world position, rebuilt from the depth buffer, and fades the fog out past the map edge.
 
 Extends `MeshInstance3D`. Source: `addons/cohors/features/vision/fog_of_war.gd`.
 
-- **Exports:** `vision_manager`, `texture_units_per_world_unit`, `fog_color`, `outer_margin_for_fade_out`, `debug_texture_view`, `debug_texture_view_size`
+- **Exports:** `vision_manager`, `fog_color`, `outer_margin_for_fade_out`, `debug_texture_view`, `debug_texture_view_size`
 
 ### `Minimap`
 
@@ -59,15 +59,15 @@ Extends `RefCounted`. Contracts and events: C-15. Source: `addons/cohors/debug/v
 
 ### `VisionManager`
 
-Drives fog and visibility for the entities of a registry from a `VisionGrid`, paints the fog layers, hides enemy nodes, and emits the E-07 batches as signals and channel events.
+Drives fog and visibility for the entities of a registry from a `VisionGrid`, uploads the fog texture only when the observing team's vision changes, hides enemy nodes, and emits the E-07 batches as signals and channel events.
 
 Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/features/vision/vision_manager.gd`.
 
-- **Exports:** `fog_circle_color`, `shroud_circle_color`, `texture_units_per_world_unit`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`
+- **Exports:** `explored_alpha`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`
 
 - **Signals:** `vision_changed(batch: Dictionary)`, `entity_revealed(team: int, ids: PackedInt64Array)`, `entity_hidden(team: int, ids: PackedInt64Array)`
 
-- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_fog_texture() -> ViewportTexture`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_explored_image() -> Image`, `get_visible_image() -> Image`, `get_viewers() -> Array[Dictionary]`, `get_tick() -> int`, `step_backend() -> void`
+- **Methods:** `reveal() -> void`, `resize(map_size) -> void`, `get_visible_units() -> Array[Node3D]`, `get_fog_image_texture() -> ImageTexture`, `get_fog_image() -> Image`, `get_fog_upload_count() -> int`, `get_vision_grid() -> RefCounted`, `is_entity_visible(id) -> bool`, `set_blocked_cells(cells , blocked) -> int`, `get_viewers() -> Array[Dictionary]`, `get_tick() -> int`, `step_backend() -> void`
 
 ### `VisionRayDebug3D`
 
@@ -97,7 +97,7 @@ Source: `addons/cohors/dotnet/Vision/VisionBenchmark.cs`.
 The GDScript facade over a vision backend: configure a grid, set blockers, update viewers and targets as packed arrays, and `compute(tick)` the batched E-07 changes.
 Source: `addons/cohors/dotnet/Vision/VisionGrid.cs`. Contracts and events: C-15, E-07.
 
-- **Methods:** `configure(width, height, cell_size, origin, teams)`, `set_blocked(cells, blocked)`, `update_viewers(ids, teams, positions, radii)`, `update_viewers_cone(ids, teams, positions, radii, facings, cones)`, `is_blocked(cell)`, `remove_viewers(ids)`, `update_targets(ids, positions)`, `remove_targets(ids)`, `compute(tick)`, `is_visible(team, cell)`, `is_explored(team, cell)`, `is_entity_visible(team, id)`, `get_state_bytes(team)`, `get_overlay_bytes(team, x, y, width, height)` (one batched read of a window of cell states for the overlays), `get_layer_pixels(team, min_state, color)`
+- **Methods:** `configure(width, height, cell_size, origin, teams)`, `set_blocked(cells, blocked)`, `update_viewers(ids, teams, positions, radii)`, `update_viewers_cone(ids, teams, positions, radii, facings, cones)`, `is_blocked(cell)`, `remove_viewers(ids)`, `update_targets(ids, positions)`, `remove_targets(ids)`, `compute(tick)`, `is_visible(team, cell)`, `is_explored(team, cell)`, `is_entity_visible(team, id)`, `get_state_bytes(team)`, `get_overlay_bytes(team, x, y, width, height)` (one batched read of a window of cell states for the overlays), `get_fog_pixels(team, visible_value, explored_value)` (the fog texture's L8 pixels)
 
 ### C# types
 

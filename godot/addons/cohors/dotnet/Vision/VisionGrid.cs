@@ -366,28 +366,24 @@ public partial class VisionGrid : RefCounted
 	}
 
 	/// <summary>
-	/// RGBA8 pixels (4 bytes per cell, row by row) of one fog layer for a team: <paramref name="color"/>
-	/// where the cell's state (see <see cref="get_state_bytes"/>) is at least <paramref name="min_state"/>
-	/// (1 = explored or visible, 2 = visible now), transparent elsewhere. The VisionManager turns each
-	/// layer into one image, so the fog costs two textures however many units there are.
+	/// L8 pixels (1 byte per cell, row by row) of the fog for a team: <paramref name="visible_value"/> where
+	/// the team sees the cell now, <paramref name="explored_value"/> where it saw it before, 0 where it never
+	/// did (see <see cref="get_state_bytes"/>). The VisionManager uploads this as its one fog texture, so the
+	/// fog costs one small image per change however many units there are. Values are clamped to 0..255.
 	/// </summary>
-	public byte[] get_layer_pixels(int team, int min_state, Color color)
+	public byte[] get_fog_pixels(int team, int visible_value, int explored_value)
 	{
-		var state = get_state_bytes(team);
-		var pixels = new byte[state.Length * 4];
-		var r = (byte)Math.Round(Math.Clamp(color.R, 0f, 1f) * 255f);
-		var g = (byte)Math.Round(Math.Clamp(color.G, 0f, 1f) * 255f);
-		var b = (byte)Math.Round(Math.Clamp(color.B, 0f, 1f) * 255f);
-		var a = (byte)Math.Round(Math.Clamp(color.A, 0f, 1f) * 255f);
-		for (var i = 0; i < state.Length; i++)
+		var pixels = get_state_bytes(team);
+		var visible = (byte)Math.Clamp(visible_value, 0, 255);
+		var explored = (byte)Math.Clamp(explored_value, 0, 255);
+		for (var i = 0; i < pixels.Length; i++)
 		{
-			if (state[i] >= min_state)
+			pixels[i] = pixels[i] switch
 			{
-				pixels[i * 4] = r;
-				pixels[i * 4 + 1] = g;
-				pixels[i * 4 + 2] = b;
-				pixels[i * 4 + 3] = a;
-			}
+				2 => visible,
+				1 => explored,
+				_ => 0,
+			};
 		}
 		return pixels;
 	}

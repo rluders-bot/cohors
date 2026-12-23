@@ -201,11 +201,15 @@ facade over `GridVisionBackend`. No circle or shape node is created per unit.
   a `sight_range`, `is_active` and `is_revealing()` is a viewer of its `team`) and, optionally, from a
   `SimulationFacade` (`simulation`, `simulation_team`, `simulation_sight_range`). The manager pushes
   them in two batches per physics frame.
-- **Fog texture.** The pipeline is unchanged (a never-clearing shroud viewport, a visible layer, the
-  blur overlay, `texture_units_per_world_unit` pixels per world unit). Each layer is now one image with
-  one pixel per cell, painted from the backend state of `observing_team` when it changes:
-  `get_explored_image()` (shroud color) and `get_visible_image()` (fog color). `grid_cell_size` is the
-  cell side in world units; the grid origin is world (0, 0), as the texture was.
+- **Fog texture (#313).** One L8 image with one pixel per cell, built from the backend state of
+  `observing_team` in one boundary call (`VisionGrid.get_fog_pixels`): 255 visible, `explored_alpha`
+  (default 64) explored, 0 unexplored. It is uploaded to one `ImageTexture` with `update()` (or
+  `set_image()` when the grid size changes) only on the steps the fog changes: a vision change of
+  `observing_team`, new walls, a new team, a resize, or `reveal_fog`. `get_fog_image_texture()` is the
+  same object for the manager's lifetime, so `FogOfWarManager` and `Minimap` bind it once;
+  `get_fog_upload_count()` counts the uploads. No SubViewport renders the fog. `grid_cell_size` is the
+  cell side in world units (the shader's `world_units_per_texel`); the grid origin is world (0, 0). See
+  [Fog presentation](#fog-presentation-313).
 - **Hiding.** Node entities of other teams start hidden and are shown or hidden by the E-07 batches
   of `observing_team`; its own units are always shown (also in `is_entity_visible()` and
   `get_visible_units()`). Simulation entities have no node: their presentation applies visibility
@@ -221,7 +225,7 @@ facade over `GridVisionBackend`. No circle or shape node is created per unit.
   scripts (`dynamic_circle_2d`, `visibility_shape_3d`, `UnitVisionData`, the `VisibilityField` node,
   `get_vision_data()`) are deleted, so no per-unit vision node path exists. Without the C# backend (no
   .NET build) the manager warns and does nothing: there is no fallback.
-- **Cost.** The node count is constant (two layer nodes) at any unit count
+- **Cost.** The manager has no child nodes at any unit count
   (`test_vision_manager.gd` checks 1,000 units).
 
 Measured at 1,000 units (headless Godot 4.8 .NET on the shared build VM, 1,000 bare `BaseEntity`
@@ -241,7 +245,7 @@ Tests: `tests/gdscript/test_vision_manager.gd`.
 ## Minimap (M5-04, #312)
 
 `Minimap` is presentation only and owns no visibility state. It draws the fog from the manager's fog
-texture (the same one the main view uses) and, in one canvas pass of its own `_draw`, one marker per
+`ImageTexture` (`get_fog_image_texture()`, the same one the main view uses) and, in one canvas pass of its own `_draw`, one marker per
 entity from the `EntityRegistry` that `VisionManager.is_entity_visible(id)` reports as visible to the
 observing team. Live enemies outside vision are never drawn, and a despawned entity loses its marker on
 the next refresh. Simulation units (`VisionManager.simulation`) are markers too. No node is created per
@@ -265,6 +269,26 @@ unit.
 - `get_marker_count()`, `get_marker_ids()`, `get_marker_color(id)`, `is_marker_selected(id)` and
   `get_camera_footprint()` expose the last refresh for tests. The sandbox is the only demo with a vision manager (3D); the logic is shared
   with 2D entities and tested for both.
+
+## Fog presentation (#313)
+
+The fog reaches the screen without a render pass of its own. `VisionManager` keeps one L8 image (one
+pixel per cell: 255 visible, `explored_alpha` explored, 0 unexplored) and uploads it to one
+`ImageTexture` only on the steps the fog changes; idle frames upload nothing. `FogOfWarManager`'s
+`detailed_fog_of_war.gdshader` samples that texture directly with linear filtering, keeps the
+depth-based world-position reconstruction and the `outer_margin_for_fade_out` edge fade, and scales it
+with `world_units_per_texel` (= `grid_cell_size`). `Minimap` multiplies the same texture over its
+background. The manager scene has no children: the two always-updating `SubViewport`s, the blur overlay
+and the `Revealer` are gone (`reveal_fog` now writes 255 into every texel).
+
+The explored value defaults to 64, the old 0.25 shroud, so explored ground keeps 75 % fog. The old
+layers were also bilinear-scaled from one pixel per cell, so the fog edge is the same one-cell ramp; only
+the old extra blur pass (mip level 1 of the composed texture) is gone, which made edges slightly softer.
+
+Before/after on the shared VM (`fog_presentation` scenario, 256 × 256, 64 viewers, a change every 10
+ticks): a step with a vision change fell from about 8.8 to 5.5 ms p50 (p95 about 10.5 to 5.8 ms); idle
+steps are unchanged; GPU time could not be measured headless. Details:
+[performance/fog-presentation/report.md](performance/fog-presentation/report.md).
 
 ## 2D/3D parity and the overlay (M5-05)
 
