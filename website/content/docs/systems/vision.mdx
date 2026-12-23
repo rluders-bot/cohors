@@ -62,8 +62,13 @@ stateDiagram-v2
 By default elevation never affects visibility. Turn on `height_aware` on the Vision manager to let terrain and
 walls with height block or allow sight. Heights are read from the shared environment geometry: set the
 manager's `environment` to an `EnvironmentGeometryRuntime` (ground elevation, occluder bit and occluder top, world
-units on the Y axis; without it vision stays flat), and viewers look from `viewer_eye_height` above their cell's
-ground. A viewer on low ground cannot see behind a tall ridge; a viewer on a hill sees over it. A ray exactly
+units on the Y axis; without it vision stays flat). Each viewer looks from its own height (a 3D unit's `y`, so an
+aircraft looks from its altitude; never below its cell's ground; 2D units stand on the ground) plus an eye offset:
+the unit's optional `vision_eye_offset` property, else the manager's `viewer_eye_height`. A viewer on low ground
+cannot see behind a tall ridge; a viewer on a hill or in the air sees over it. Units are also seen at their own
+height: an aircraft behind a ridge is visible to a viewer whose line to the aircraft clears the ridge, while the
+ground under it stays fogged. Vision is recomputed only when a unit changes cell or its height moves by more than
+`height_band` (default 0.25), so units that stand still cost no recompute. A ray exactly
 at an occluder's top passes. A blocked cell without a top height occludes `default_blocker_height` above its
 ground, never infinitely. The model is 2.5D: one ground height and one top per cell, so overhangs, tunnels and
 stacked surfaces are not supported. Fog, minimap and the batched events work as before. `trace_ray` and the

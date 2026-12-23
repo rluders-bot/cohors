@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using RTSFramework.Core;
 using RTSFramework.Environment;
 using RTSFramework.Navigation.Grid;
@@ -19,8 +20,11 @@ public enum VisionPolicy
 /// Settings of the height-aware policy, in world units. <see cref="DefaultBlockerHeight"/> is how far above its
 /// ground a blocked cell with no explicit occluder top occludes (finite, so missing data is never an infinite wall);
 /// <see cref="CellSampleHeight"/> is the height above ground at which a plain cell is looked at.
+/// <see cref="HeightBand"/> is how far a viewer's or target's height may drift (with its cell unchanged) before
+/// visibility is recomputed; 0 recomputes on any change. Visibility uses the heights of the last recompute, so
+/// the error is below one band.
 /// </summary>
-public sealed record HeightAwareOptions(float DefaultBlockerHeight = 2f, float CellSampleHeight = 0f);
+public sealed record HeightAwareOptions(float DefaultBlockerHeight = 2f, float CellSampleHeight = 0f, float HeightBand = 0f);
 
 /// <summary>One cell a debug trace sampled: ray height at the cell, the cell's occluder top, and whether it occluded.</summary>
 public readonly record struct VisionRaySample(CellCoord Cell, double T, double RayHeight, double OccluderTop, bool Occludes, bool Blocks = false);
@@ -78,9 +82,18 @@ public sealed class GridVisionBackend : IVisionBackend
 	private long[] _seenChunkRevisions = Array.Empty<long>();
 	private byte[][] _state = Array.Empty<byte[]>();
 	private byte[][] _next = Array.Empty<byte[]>();
+	// The viewers and targets visibility is computed from. An update that keeps the cell (and, height-aware, the
+	// height band) of an entry changes nothing visible, so it does not mark the grid dirty (see UpdateViewers).
 	private readonly Dictionary<ulong, VisionViewer> _viewers = new();
 	private readonly Dictionary<ulong, VisionTarget> _targets = new();
 	private HashSet<ulong>[] _visibleTargets = Array.Empty<HashSet<ulong>>();
+	// Per team: targets above their cell that a viewer sees at their own height although their cell is hidden.
+	private HashSet<ulong>[] _elevatedTargets = Array.Empty<HashSet<ulong>>();
+	private bool _elevatedTargetsLeft; // _elevatedTargets may hold entries from the last height-aware recompute
+	// Height-aware only, reused: the viewers' resolved sights grouped by team (see ResolveSights).
+	private Sight[] _sights = Array.Empty<Sight>();
+	private Sight[] _sightScratch = Array.Empty<Sight>();
+	private int[] _teamSights = Array.Empty<int>();
 	private bool _dirty = true;
 	private bool _configured;
 
@@ -113,11 +126,14 @@ public sealed class GridVisionBackend : IVisionBackend
 		_state = new byte[teamCount][];
 		_next = new byte[teamCount][];
 		_visibleTargets = new HashSet<ulong>[teamCount];
+		_elevatedTargets = new HashSet<ulong>[teamCount];
+		_elevatedTargetsLeft = false;
 		for (var t = 0; t < teamCount; t++)
 		{
 			_state[t] = new byte[_width * _height];
 			_next[t] = new byte[_width * _height];
 			_visibleTargets[t] = new HashSet<ulong>();
+			_elevatedTargets[t] = new HashSet<ulong>();
 		}
 		_viewers.Clear();
 		_targets.Clear();
@@ -144,9 +160,10 @@ public sealed class GridVisionBackend : IVisionBackend
 	{
 		RequireConfigured();
 		var o = options ?? new HeightAwareOptions();
-		if (!float.IsFinite(o.DefaultBlockerHeight) || o.DefaultBlockerHeight < 0f || !float.IsFinite(o.CellSampleHeight))
+		if (!float.IsFinite(o.DefaultBlockerHeight) || o.DefaultBlockerHeight < 0f || !float.IsFinite(o.CellSampleHeight)
+			|| !float.IsFinite(o.HeightBand) || o.HeightBand < 0f)
 		{
-			throw new ArgumentOutOfRangeException(nameof(options), "heights must be finite and the default blocker height non-negative");
+			throw new ArgumentOutOfRangeException(nameof(options), "heights must be finite and the default blocker height and height band non-negative");
 		}
 		_options = o;
 		_heightAware = true;
@@ -235,8 +252,8 @@ public sealed class GridVisionBackend : IVisionBackend
 			return new VisionRayTrace(false, false, 0, 0, samples);
 		}
 		var eye = _ground[viewerCell.Y * _width + viewerCell.X] + (double)eyeHeight;
-		var visible = HeightLineOfSight(viewerCell.X, viewerCell.Y, eye, targetCell.X, targetCell.Y, samples);
 		var tgt = TargetHeight(targetCell.X, targetCell.Y);
+		var visible = HeightLineOfSight(viewerCell.X, viewerCell.Y, eye, targetCell.X, targetCell.Y, tgt, samples);
 		return new VisionRayTrace(true, visible, eye, tgt, samples);
 	}
 
@@ -286,15 +303,24 @@ public sealed class GridVisionBackend : IVisionBackend
 		{
 			if (!v.Id.IsValid || v.Team >= _teamCount || !float.IsFinite(v.X) || !float.IsFinite(v.Y)
 				|| !float.IsFinite(v.Radius) || v.Radius < 0f || !float.IsFinite(v.FacingX) || !float.IsFinite(v.FacingY)
-				|| !float.IsFinite(v.ConeAngle) || !float.IsFinite(v.EyeHeight))
+				|| !float.IsFinite(v.ConeAngle) || !float.IsFinite(v.EyeHeight) || float.IsInfinity(v.Height))
 			{
 				continue;
 			}
-			_viewers[v.Id.Packed] = v;
 			accepted++;
-		}
-		if (accepted > 0)
-		{
+			// One lookup per viewer. Same cell and sight (and, height-aware, height band): nothing to recompute. The
+			// flat policy reads no height; it stores the latest values, so a later switch to height-aware has them.
+			// Height-aware keeps the values it computed with until one drifts a band away.
+			ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_viewers, v.Id.Packed, out var known);
+			if (known && SameSight(slot, v))
+			{
+				if (!_heightAware)
+				{
+					slot = v;
+				}
+				continue;
+			}
+			slot = v;
 			_dirty = true;
 		}
 		return accepted;
@@ -313,15 +339,21 @@ public sealed class GridVisionBackend : IVisionBackend
 		var accepted = 0;
 		foreach (var t in targets)
 		{
-			if (!t.Id.IsValid || !float.IsFinite(t.X) || !float.IsFinite(t.Y))
+			if (!t.Id.IsValid || !float.IsFinite(t.X) || !float.IsFinite(t.Y) || float.IsInfinity(t.Height))
 			{
 				continue;
 			}
-			_targets[t.Id.Packed] = t;
 			accepted++;
-		}
-		if (accepted > 0)
-		{
+			ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_targets, t.Id.Packed, out var known);
+			if (known && CellOf(slot.X, slot.Y) == CellOf(t.X, t.Y) && (!_heightAware || SameBand(slot.Height, t.Height)))
+			{
+				if (!_heightAware)
+				{
+					slot = t; // same cell: visibility cannot change (see UpdateViewers)
+				}
+				continue;
+			}
+			slot = t;
 			_dirty = true;
 		}
 		return accepted;
@@ -337,32 +369,50 @@ public sealed class GridVisionBackend : IVisionBackend
 	public VisionBatch Compute(ulong tick)
 	{
 		RequireConfigured();
+		PinEnvironment();
+		if (!_dirty)
+		{
+			return new VisionBatch(tick, Array.Empty<VisionChanged>(), Array.Empty<EntityRevealed>(), Array.Empty<EntityHidden>());
+		}
 		var visionChanged = new List<VisionChanged>();
 		var revealed = new List<EntityRevealed>();
 		var hidden = new List<EntityHidden>();
-		PinEnvironment();
-		if (_dirty)
+		_dirty = false;
+		var heightActive = HeightActive;
+		for (var t = 0; t < _teamCount; t++)
 		{
-			_dirty = false;
+			Array.Clear(_next[t]);
+			if (heightActive)
+			{
+				_elevatedTargets[t].Clear();
+			}
+		}
+		foreach (var viewer in _viewers.Values)
+		{
+			Mark(viewer, _next[viewer.Team]);
+		}
+		if (heightActive)
+		{
+			MarkElevatedTargets();
+		}
+		else if (_elevatedTargetsLeft)
+		{
 			for (var t = 0; t < _teamCount; t++)
 			{
-				Array.Clear(_next[t]);
+				_elevatedTargets[t].Clear(); // back to Flat: heights no longer reveal anything
 			}
-			foreach (var viewer in _viewers.Values)
+		}
+		_elevatedTargetsLeft = heightActive;
+		var cellsRevealed = new List<int>();
+		var cellsHidden = new List<int>();
+		for (var t = 0; t < _teamCount; t++)
+		{
+			DiffTeam((ushort)t, cellsRevealed, cellsHidden, out var explored);
+			if (cellsRevealed.Count > 0 || cellsHidden.Count > 0)
 			{
-				Mark(viewer, _next[viewer.Team]);
+				visionChanged.Add(new VisionChanged(tick, (ushort)t, cellsRevealed.ToArray(), cellsHidden.ToArray(), explored));
 			}
-			var cellsRevealed = new List<int>();
-			var cellsHidden = new List<int>();
-			for (var t = 0; t < _teamCount; t++)
-			{
-				DiffTeam((ushort)t, cellsRevealed, cellsHidden, out var explored);
-				if (cellsRevealed.Count > 0 || cellsHidden.Count > 0)
-				{
-					visionChanged.Add(new VisionChanged(tick, (ushort)t, cellsRevealed.ToArray(), cellsHidden.ToArray(), explored));
-				}
-				DiffTargets((ushort)t, tick, revealed, hidden);
-			}
+			DiffTargets((ushort)t, tick, revealed, hidden);
 		}
 		return new VisionBatch(tick, visionChanged, revealed, hidden);
 	}
@@ -390,6 +440,106 @@ public sealed class GridVisionBackend : IVisionBackend
 	private (int X, int Y) CellOf(float x, float y) =>
 		((int)MathF.Floor((x - _originX) / _cellSize), (int)MathF.Floor((y - _originY) / _cellSize));
 
+	/// <summary>True when an update to <paramref name="next"/> leaves what <paramref name="previous"/> sees unchanged.</summary>
+	private bool SameSight(in VisionViewer previous, in VisionViewer next) =>
+		previous.Team == next.Team && CellOf(previous.X, previous.Y) == CellOf(next.X, next.Y)
+		&& previous.Radius == next.Radius && previous.FacingX == next.FacingX && previous.FacingY == next.FacingY
+		&& previous.ConeAngle == next.ConeAngle
+		&& (!_heightAware || (SameBand(previous.Height, next.Height) && SameBand(previous.EyeHeight, next.EyeHeight)));
+
+	/// <summary>Both NaN (on the ground), or both finite and less than one <see cref="HeightAwareOptions.HeightBand"/> apart (equal for a band of 0).</summary>
+	private bool SameBand(float a, float b) =>
+		float.IsNaN(a) ? float.IsNaN(b) : !float.IsNaN(b) && (a == b || Math.Abs(a - b) < _options.HeightBand);
+
+	/// <summary>Fills <c>_sights</c> with every in-grid viewer's sight; returns how many.</summary>
+	/// <summary>
+	/// Fills <c>_sights</c> with every in-grid viewer's sight, grouped by team: team t's sights are
+	/// <c>_sights[_teamSights[t].._teamSights[t + 1]]</c>. Reuses its arrays.
+	/// </summary>
+	private void ResolveSights()
+	{
+		if (_sights.Length < _viewers.Count)
+		{
+			var size = Math.Max(_viewers.Count, _sights.Length * 2);
+			_sights = new Sight[size];
+			_sightScratch = new Sight[size];
+		}
+		if (_teamSights.Length != _teamCount + 1)
+		{
+			_teamSights = new int[_teamCount + 1];
+		}
+		Array.Clear(_teamSights);
+		var count = 0;
+		foreach (var viewer in _viewers.Values)
+		{
+			if (SightOf(viewer, out var sight))
+			{
+				_sightScratch[count++] = sight;
+				_teamSights[sight.Team + 1]++;
+			}
+		}
+		for (var t = 0; t < _teamCount; t++)
+		{
+			_teamSights[t + 1] += _teamSights[t];
+		}
+		// Stable counting sort by team; _teamSights[t] walks up to team t's end and is restored after.
+		for (var i = 0; i < count; i++)
+		{
+			ref readonly var sight = ref _sightScratch[i];
+			_sights[_teamSights[sight.Team]++] = sight;
+		}
+		for (var t = _teamCount; t > 0; t--)
+		{
+			_teamSights[t] = _teamSights[t - 1];
+		}
+		_teamSights[0] = 0;
+	}
+
+	/// <summary>A viewer's sight, resolved once: its cell, squared radius in cells, facing cone and absolute eye height.</summary>
+	private readonly record struct Sight(ushort Team, int X, int Y, double Limit, bool UseCone, double Fx, double Fy, double CosHalf, double Eye);
+
+	/// <summary>The viewer's sight, or false when it stands outside the grid.</summary>
+	private bool SightOf(in VisionViewer viewer, out Sight sight)
+	{
+		var (vx, vy) = CellOf(viewer.X, viewer.Y);
+		if (!InBounds(vx, vy))
+		{
+			sight = default;
+			return false;
+		}
+		var radiusCells = (double)viewer.Radius / _cellSize;
+		var useCone = viewer.ConeAngle > 0f && viewer.ConeAngle < 2 * MathF.PI
+			&& (viewer.FacingX != 0f || viewer.FacingY != 0f);
+		double fx = 0, fy = 0, cosHalf = 0;
+		if (useCone)
+		{
+			var length = Math.Sqrt((double)viewer.FacingX * viewer.FacingX + (double)viewer.FacingY * viewer.FacingY);
+			fx = viewer.FacingX / length;
+			fy = viewer.FacingY / length;
+			cosHalf = Math.Cos(viewer.ConeAngle / 2.0);
+		}
+		sight = new Sight(viewer.Team, vx, vy, radiusCells * radiusCells, useCone, fx, fy, cosHalf, HeightActive ? EyeOf(viewer, vx, vy) : 0d);
+		return true;
+	}
+
+	/// <summary>Absolute eye height: the viewer's own height (never below its cell's ground; NaN stands on it) plus its eye offset.</summary>
+	private double EyeOf(in VisionViewer viewer, int vx, int vy)
+	{
+		double ground = _ground[vy * _width + vx];
+		return (float.IsNaN(viewer.Height) ? ground : Math.Max(ground, viewer.Height)) + viewer.EyeHeight;
+	}
+
+	/// <summary>Range and cone test of the cell (<paramref name="x"/>, <paramref name="y"/>), not the viewer's own cell.</summary>
+	private static bool InReach(in Sight s, int x, int y)
+	{
+		int dx = x - s.X, dy = y - s.Y;
+		if ((double)(dx * dx + dy * dy) > s.Limit)
+		{
+			return false;
+		}
+		return !s.UseCone || dx * s.Fx + dy * s.Fy >= Math.Sqrt(dx * dx + dy * dy) * s.CosHalf - ConeEpsilon;
+	}
+
 	/// <summary>Marks every cell the viewer sees in <paramref name="grid"/>.</summary>
 	private void Mark(in VisionViewer viewer, byte[] grid)
 	{
@@ -411,7 +561,8 @@ public sealed class GridVisionBackend : IVisionBackend
 			fy = viewer.FacingY / length;
 			cosHalf = Math.Cos(viewer.ConeAngle / 2.0);
 		}
-		var eye = HeightActive ? _ground[vy * _width + vx] + (double)viewer.EyeHeight : 0d;
+		var heightActive = HeightActive;
+		var eye = heightActive ? EyeOf(viewer, vx, vy) : 0d;
 		grid[vy * _width + vx] = Visible;
 		var x0 = Math.Max(0, vx - reach);
 		var x1 = Math.Min(_width - 1, vx + reach);
@@ -430,9 +581,53 @@ public sealed class GridVisionBackend : IVisionBackend
 				{
 					continue;
 				}
-				if (HeightActive ? HeightLineOfSight(vx, vy, eye, x, y, null) : HasLineOfSight(vx, vy, x, y))
+				if (heightActive ? HeightLineOfSight(vx, vy, eye, x, y, TargetHeight(x, y), null) : HasLineOfSight(vx, vy, x, y))
 				{
 					grid[y * _width + x] = Visible;
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Height-aware only: a target above its cell's sample height whose cell a team does not see is still seen by
+	/// that team when one of its viewers, in range and cone, has a clear line from its eye to the target's own height.
+	/// Raising a sight line's end only raises the line, so a target at or below the cell sample needs no extra test.
+	/// </summary>
+	private void MarkElevatedTargets()
+	{
+		var resolved = false; // sights are resolved on the first elevated target, so a map without one pays nothing
+		foreach (var (key, target) in _targets)
+		{
+			if (float.IsNaN(target.Height))
+			{
+				continue;
+			}
+			var (x, y) = CellOf(target.X, target.Y);
+			if (!InBounds(x, y) || target.Height <= TargetHeight(x, y) + HeightEpsilon)
+			{
+				continue;
+			}
+			var cell = y * _width + x;
+			if (!resolved)
+			{
+				ResolveSights();
+				resolved = true;
+			}
+			for (var team = 0; team < _teamCount; team++)
+			{
+				if (_next[team][cell] != 0)
+				{
+					continue; // the team sees the cell, so the target too
+				}
+				for (var i = _teamSights[team]; i < _teamSights[team + 1]; i++)
+				{
+					ref readonly var s = ref _sights[i];
+					if (InReach(s, x, y) && HeightLineOfSight(s.X, s.Y, s.Eye, x, y, target.Height, null))
+					{
+						_elevatedTargets[team].Add(key);
+						break; // one viewer is enough
+					}
 				}
 			}
 		}
@@ -532,20 +727,20 @@ public sealed class GridVisionBackend : IVisionBackend
 
 	/// <summary>
 	/// Deterministic 2.5D line of sight from the viewer cell centre at absolute height <paramref name="eye"/> to the
-	/// target cell centre. A supercover walk (exact integer comparisons) visits every cell the centre-to-centre
+	/// target cell centre at absolute height <paramref name="targetHeight"/> (a cell's <see cref="TargetHeight"/>, or a
+	/// tracked target's own height). A supercover walk (exact integer comparisons) visits every cell the centre-to-centre
 	/// segment crosses; the ray height is linear along the segment and sampled at the projection of each cell
 	/// centre onto it, where the cell's terrain is evaluated too. A cell occludes when the ray is below its top by
 	/// more than <see cref="HeightEpsilon"/>. The target cell is never tested (a wall can be seen). A segment passing
 	/// exactly through a cell corner is blocked only when both cells beside the corner occlude (the same no-leak
 	/// rule as the Flat corner rule); a cell ignored by that rule is not reported as a blocker.
 	/// </summary>
-	private bool HeightLineOfSight(int x0, int y0, double eye, int x1, int y1, List<VisionRaySample>? trace)
+	private bool HeightLineOfSight(int x0, int y0, double eye, int x1, int y1, double targetHeight, List<VisionRaySample>? trace)
 	{
 		if (x0 == x1 && y0 == y1)
 		{
 			return true;
 		}
-		var targetHeight = TargetHeight(x1, y1);
 		int dxs = x1 - x0, dys = y1 - y0;
 		int dx = Math.Abs(dxs), dy = Math.Abs(dys);
 		int sx = dxs < 0 ? -1 : 1, sy = dys < 0 ? -1 : 1;
@@ -657,7 +852,8 @@ public sealed class GridVisionBackend : IVisionBackend
 		foreach (var (key, target) in _targets)
 		{
 			var (x, y) = CellOf(target.X, target.Y);
-			var visible = InBounds(x, y) && (_state[team][y * _width + x] & Visible) != 0;
+			var visible = (InBounds(x, y) && (_state[team][y * _width + x] & Visible) != 0)
+				|| (_elevatedTargetsLeft && _elevatedTargets[team].Contains(key));
 			if (visible && !seen.Contains(key))
 			{
 				gained.Add(key);

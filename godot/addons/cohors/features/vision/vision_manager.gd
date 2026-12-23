@@ -80,8 +80,17 @@ signal entity_hidden(team: int, ids: PackedInt64Array)
 		environment = value
 		if _grid != null:
 			_bind_environment()
-## Eye height above the ground of every viewer's cell (world units); read only when `height_aware`.
+## Default eye offset of a viewer above its own height (world units); read only when `height_aware`. A viewer's eye
+## is at its height (a 3D unit's global y or a simulation unit's snapshot height, never below its cell's ground;
+## a 2D node stands on the ground) plus its `vision_eye_offset` when it has one, else this value.
 @export_range(0.0, 100.0, 0.1, "suffix:m") var viewer_eye_height : float = 1.6
+## How far a viewer's or target's height may drift inside the same cell before visibility is recomputed (world
+## units); 0 recomputes on any change. Read only when `height_aware`.
+@export_range(0.0, 10.0, 0.05, "suffix:m") var height_band : float = 0.25:
+	set(value):
+		height_band = maxf(value, 0.0)
+		if _grid != null and height_aware:
+			_apply_height_policy()
 ## Where E-07 events go as GameEvents (vision_changed, entity_revealed, entity_hidden); optional.
 @export var events : EventChannel
 ## Optional simulation (C-12): its units are viewers of `simulation_team` with `simulation_sight_range`.
@@ -243,7 +252,7 @@ func _bind_environment() -> void:
 
 func _apply_height_policy() -> void:
 	if height_aware:
-		_grid.enable_height_aware(default_blocker_height, cell_sample_height)
+		_grid.enable_height_aware(default_blocker_height, cell_sample_height, height_band)
 	else:
 		_grid.disable_height_aware()
 	_fog_dirty = true
@@ -334,8 +343,11 @@ func _feed_backend() -> void:
 	var v_radii := PackedFloat32Array()
 	var v_facings := PackedVector2Array()
 	var v_cones := PackedFloat32Array()
+	var v_heights := PackedFloat32Array()
+	var v_eyes := PackedFloat32Array()
 	var t_ids := PackedInt64Array()
 	var t_pos := PackedVector2Array()
+	var t_heights := PackedFloat32Array()
 	var own_now := {}
 	var contained := _contained_ids()
 	if _registry != null:
@@ -347,8 +359,10 @@ func _feed_backend() -> void:
 			if team != null and (int(team) < 0 or int(team) >= team_count):
 				continue # outside 0..team_count-1: neither sees nor is seen
 			var pos := _plane_position(entity)
+			var height := _height_of(entity)
 			t_ids.append(id)
 			t_pos.append(pos)
+			t_heights.append(height)
 			if team != null and int(team) == observing_team:
 				own_now[id] = true
 				if not _own_ids.has(id):
@@ -368,21 +382,31 @@ func _feed_backend() -> void:
 			var cone = entity.get("vision_cone_angle")
 			v_facings.append(facing if facing is Vector2 else Vector2.ZERO)
 			v_cones.append(float(cone) if cone != null else 0.0)
+			# Optional per-unit eye offset above the unit's height (`vision_eye_offset`, world units).
+			var eye = entity.get("vision_eye_offset")
+			v_heights.append(height)
+			v_eyes.append(float(eye) if eye != null else viewer_eye_height)
 	if simulation != null and simulation_team >= 0 and simulation_team < team_count:
 		var snapshot := simulation.get_snapshot()
 		var ids : PackedInt64Array = snapshot.get_ids()
 		var positions : PackedVector2Array = snapshot.get_positions()
+		var heights : PackedFloat32Array = snapshot.get_heights()
 		for i in ids.size():
 			if contained.has(ids[i]):
 				continue
 			t_ids.append(ids[i])
 			t_pos.append(positions[i])
+			# Snapshot height (#350): the surface for ground and water units, the altitude for air units.
+			var sim_height : float = heights[i] if i < heights.size() else NAN
+			t_heights.append(sim_height)
 			v_ids.append(ids[i])
 			v_teams.append(simulation_team)
 			v_pos.append(positions[i])
 			v_radii.append(simulation_sight_range)
 			v_facings.append(Vector2.ZERO)
 			v_cones.append(0.0)
+			v_heights.append(sim_height)
+			v_eyes.append(viewer_eye_height)
 	for id in _own_ids:
 		if not own_now.has(id) and t_ids.has(id):
 			_set_node_visible(id, _visible_ids.has(id)) # no longer ours: back to what the backend says
@@ -390,10 +414,7 @@ func _feed_backend() -> void:
 	_drop_vanished(_viewer_ids, v_ids, false)
 	_drop_vanished(_target_ids, t_ids, true)
 	if height_aware:
-		var eyes := PackedFloat32Array()
-		eyes.resize(v_ids.size())
-		eyes.fill(viewer_eye_height)
-		_grid.update_viewers_3d(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones, eyes)
+		_grid.update_viewers_3d(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones, v_heights, v_eyes)
 	else:
 		_grid.update_viewers_cone(v_ids, v_teams, v_pos, v_radii, v_facings, v_cones)
 	_info_ids = v_ids
@@ -402,7 +423,10 @@ func _feed_backend() -> void:
 	_info_radii = v_radii
 	_info_facings = v_facings
 	_info_cones = v_cones
-	_grid.update_targets(t_ids, t_pos)
+	if height_aware:
+		_grid.update_targets_3d(t_ids, t_pos, t_heights)
+	else:
+		_grid.update_targets(t_ids, t_pos)
 
 
 # The entities inside a container this tick, fetched in one boundary call.
@@ -451,6 +475,13 @@ func _plane_position(node : Node) -> Vector2:
 	if node is Node2D:
 		return node.global_position
 	return Vector2.INF
+
+
+# A unit's own absolute height: a 3D node's global y; NAN (on the ground of its cell) in 2D.
+func _height_of(node : Node) -> float:
+	if node is Node3D:
+		return node.global_position.y
+	return NAN
 
 
 func _set_node_visible(id : int, shown : bool) -> void:

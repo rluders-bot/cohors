@@ -10,6 +10,10 @@ const GEOMETRY_RUNTIME := "res://addons/cohors/dotnet/Environment/EnvironmentGeo
 class Unit extends BaseEntity:
 	pass
 
+## A unit with its own eye offset in its vision data (#352).
+class TallUnit extends BaseEntity:
+	var vision_eye_offset := 30.0
+
 var registry: EntityRegistry
 var manager: VisionManager
 var nav: Node
@@ -126,3 +130,109 @@ func test_trace_ray_names_the_blocking_cell_and_overlay_draws_it() -> void:
 	assert_int(overlay.show_trace(trace, Vector2i(5, 12), Vector2i(15, 12))).is_equal(trace["samples"].size())
 	assert_int(overlay.get_child_count()).is_equal(1)
 	overlay.clear()
+
+
+# --- #352: per-viewer height and target height -------------------------------------------------------------
+
+func test_aircraft_sees_over_the_ridge_and_tank_does_not() -> void:
+	manager.height_aware = true
+	_ridge(8.0)
+	var tank := _unit(0, Vector3(5.5, 0, 12.5))
+	var aircraft := _unit(1, Vector3(5.5, 20, 13.5))
+	var boat := _unit(2, Vector3(15.5, 0, 12.5))
+	manager.team_count = 3
+	manager.resize(Vector2(40, 40)) # three teams
+	manager.step_backend()
+	var grid: RefCounted = manager.get_vision_grid()
+	assert_bool(grid.is_entity_visible(0, boat.entity_id)).override_failure_message("the tank saw through the ridge").is_false()
+	assert_bool(grid.is_entity_visible(1, boat.entity_id)).override_failure_message("the aircraft did not see over the ridge").is_true()
+	assert_bool(grid.is_visible(1, Vector2i(11, 13))).is_false() # the ground right behind the ridge stays hidden
+	tank.free()
+	aircraft.free()
+	boat.free()
+
+
+func test_aircraft_behind_the_ridge_is_visible_from_altitude() -> void:
+	manager.height_aware = true
+	_ridge(8.0)
+	var viewer := _unit(0, Vector3(5.5, 0, 12.5))
+	var aircraft := _unit(1, Vector3(15.5, 20, 12.5))
+	var tank := _unit(1, Vector3(15.5, 0, 14.5))
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(aircraft.entity_id)).is_true()
+	assert_bool(aircraft.visible).is_true()
+	assert_bool(manager.is_entity_visible(tank.entity_id)).is_false()
+	assert_int(manager.get_fog_image().get_pixel(15, 12).r8).is_equal(0) # the aircraft is seen, not its ground
+	# It lands behind the ridge: hidden again.
+	aircraft.position.y = 0.0
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(aircraft.entity_id)).is_false()
+	viewer.free()
+	aircraft.free()
+	tank.free()
+
+
+func test_per_unit_eye_offset_overrides_the_default() -> void:
+	manager.height_aware = true
+	_ridge(8.0)
+	var tall := TallUnit.new()
+	tall.team = 0
+	tall.sight_range = 20
+	tall.position = Vector3(5.5, 0, 12.5)
+	add_child(tall)
+	var enemy := _unit(1, Vector3(15.5, 0, 12.5))
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_true()
+	tall.free()
+	enemy.free()
+
+
+func test_flat_policy_ignores_unit_heights() -> void:
+	var walls: Array[Vector2i] = []
+	for y in 40:
+		walls.append(Vector2i(10, y))
+	manager.set_blocked_cells(walls)
+	var aircraft := _unit(0, Vector3(5.5, 50, 12.5))
+	var high_enemy := _unit(1, Vector3(15.5, 50, 12.5))
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(high_enemy.entity_id)).is_false() # the wall hides it, heights or not
+	assert_int(manager.get_fog_image().get_pixel(15, 12).r8).is_equal(0)
+	aircraft.free()
+	high_enemy.free()
+
+
+func _simulation_viewer(domain: StringName, altitude: float) -> SimulationFacade:
+	var sim := SimulationFacade.new()
+	add_child(sim)
+	assert_bool(sim.prepare(MovementProfile.new())).is_true()
+	assert_int(sim.create_units(PackedVector2Array([Vector2(5.5, 12.5)]), domain, altitude).size()).is_equal(1)
+	sim.step_once()
+	manager.simulation = sim
+	manager.simulation_team = 0
+	manager.simulation_sight_range = 20.0
+	return sim
+
+
+func test_simulation_aircraft_sees_over_the_ridge_from_its_snapshot_height() -> void:
+	manager.height_aware = true
+	_ridge(8.0)
+	var sim := _simulation_viewer(&"air", 20.0)
+	assert_float(sim.get_snapshot().get_heights()[0]).is_equal(20.0)
+	var enemy := _unit(1, Vector3(15.5, 0, 12.5))
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_true()
+	manager.simulation = null
+	sim.free()
+	enemy.free()
+
+
+func test_simulation_ground_unit_does_not_see_over_the_ridge() -> void:
+	manager.height_aware = true
+	_ridge(8.0)
+	var sim := _simulation_viewer(MovementDomain.GROUND, 0.0)
+	var enemy := _unit(1, Vector3(15.5, 0, 12.5))
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_false()
+	manager.simulation = null
+	sim.free()
+	enemy.free()
