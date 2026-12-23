@@ -73,9 +73,12 @@ from where the unit is then (the previous waypoint, when it got there), and an u
 `get_orders(id)`: from the unit's position through each order target, numbered from 1 (the active order).
 `RouteMarkers2D` (one `_draw`) and `RouteMarkers3D` (one `ImmediateMesh` and pooled `Label3D` numbers) draw
 it. They refresh on `SELECTION_CHANGED` and on `ORDER_QUEUED`, `ORDER_STARTED`, `ORDER_COMPLETED`,
-`ORDER_EXECUTION_FAILED` and `ORDER_CANCELLED` of a selected unit, merged into one deferred refresh per frame;
-nothing runs per frame otherwise, so the first segment starts where the unit was at the last refresh. Only the
-first `max_routes` (64) selected units are read. The simulation demo (`demo/simulation/`) wires both: it
+`ORDER_EXECUTION_FAILED` and `ORDER_CANCELLED` of a selected unit, merged into one deferred refresh per frame.
+Between refreshes the waypoints stay, but the units walk: while routes are shown, the presenters call
+`update_starts()` every frame, one `get_positions` call for the drawn ids, so the first segment leaves from the
+unit. `RouteMarkers2D` then redraws its routes; `RouteMarkers3D` keeps the first segments in a second
+`ImmediateMesh` and rebuilds only that one. With nothing selected or no route shown, `_process` is off and
+nothing is read. Only the first `max_routes` (64) selected units are read. The simulation demo (`demo/simulation/`) wires both: it
 publishes the order events after each tick with `emit_order_events`.
 
 ## Determinism

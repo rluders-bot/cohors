@@ -2,10 +2,21 @@ extends GdUnitTestSuite
 ## #311: Shift + right click appends waypoints (OrderPolicy.APPEND) through the CommandManager, the
 ## world's per-unit queue capacity refuses an append past it, and RouteMarkers2D / RouteMarkers3D draw
 ## the selected units' routes from SimulationFacade.get_orders, refreshed by order and selection events.
+## #323: between those events the route starts follow the moving units, one get_positions call a frame,
+## and nothing runs per frame while no route is shown.
+
+## Counts get_positions calls, to prove the per-frame start update reads once a frame or not at all.
+class CountingFacade extends SimulationFacade:
+	var position_calls := 0
+
+	func get_positions(ids: PackedInt64Array) -> PackedVector2Array:
+		position_calls += 1
+		return super.get_positions(ids)
+
 
 var viewport: SubViewport
 var camera: Camera3D
-var sim: SimulationFacade
+var sim: CountingFacade
 var manager: CommandManager
 var selection: EventChannel
 var orders: EventChannel
@@ -30,7 +41,7 @@ func before_test() -> void:
 	shape.position = Vector3(0, -0.5, 0)
 	ground.add_child(shape)
 	viewport.add_child(ground)
-	sim = SimulationFacade.new()
+	sim = CountingFacade.new()
 	sim.driver.set(&"Paused", true)
 	viewport.add_child(sim)
 	var profile := MovementProfile.new()
@@ -171,6 +182,85 @@ func test_markers_follow_get_orders_after_three_waypoints_and_a_replace() -> voi
 		assert_int(markers.marker_count()).is_equal(0)
 		if presenter is RouteMarkers3D:
 			assert_int(presenter.visible_label_count()).is_equal(0)
+		presenter.free()
+
+
+func _presenter(presenter: Node) -> Node:
+	presenter.simulation = sim
+	presenter.selection_events = selection
+	presenter.order_events = orders
+	viewport.add_child(presenter)
+	return presenter
+
+
+func test_the_first_segment_leaves_from_the_moving_unit_without_order_events() -> void:
+	for presenter_type: GDScript in [RouteMarkers2D, RouteMarkers3D]:
+		var presenter := _presenter(presenter_type.new())
+		var id := _unit(Vector2(-10, 0))
+		var markers: RouteMarkers = presenter.markers
+		_select([id] as Array[int])
+		_right_click(Vector2(10, 0), false)
+		_right_click(Vector2(10, 10), true)
+		_tick()
+		await _settle()
+		assert_int(markers.routes.size()).is_equal(1)
+		assert_bool(presenter.is_processing()).is_true()
+		var ordered_at: Vector2 = markers.routes[0]["start"]
+		var waypoints := Array(markers.routes[0]["waypoints"])
+		# 30 ticks walking to the first waypoint, with no order event published.
+		var events_before := order_log.size()
+		for i in 30:
+			sim.step_once()
+		var now := sim.get_position(id)
+		assert_float(now.distance_to(ordered_at)).is_greater(1.0)
+		sim.position_calls = 0
+		await get_tree().process_frame
+		await get_tree().process_frame
+		assert_int(order_log.size()).is_equal(events_before)
+		var frames_calls := sim.position_calls
+		assert_float((markers.routes[0]["start"] as Vector2).distance_to(now)).is_less(0.001)
+		# Only the start moves: the waypoints stay, and each frame reads the positions once.
+		assert_array(Array(markers.routes[0]["waypoints"])).is_equal(waypoints)
+		assert_int(frames_calls).is_between(1, 2)
+		if presenter is RouteMarkers3D:
+			var starts: PackedVector2Array = presenter.first_segment_starts()
+			assert_int(starts.size()).is_equal(1)
+			assert_float(starts[0].distance_to(now)).is_less(0.001)
+			assert_array(presenter.label_texts()).is_equal(["1", "2"] as Array[String])
+		_select([] as Array[int])
+		await _settle()
+		presenter.free()
+
+
+func test_no_route_shown_means_no_per_frame_work() -> void:
+	for presenter_type: GDScript in [RouteMarkers2D, RouteMarkers3D]:
+		var presenter := _presenter(presenter_type.new())
+		var id := _unit(Vector2(-10, 0))
+		# Nothing selected.
+		await _settle()
+		assert_bool(presenter.is_processing()).is_false()
+		sim.position_calls = 0
+		for i in 3:
+			await get_tree().process_frame
+		assert_int(sim.position_calls).is_equal(0)
+		# Selected, but without orders: no route either.
+		_select([id] as Array[int])
+		await _settle()
+		assert_int(presenter.markers.routes.size()).is_equal(0)
+		assert_bool(presenter.is_processing()).is_false()
+		# A route turns the start updates on; clearing the selection turns them off again.
+		_right_click(Vector2(10, 0), false)
+		_tick()
+		await _settle()
+		assert_bool(presenter.is_processing()).is_true()
+		_select([] as Array[int])
+		await _settle()
+		assert_bool(presenter.is_processing()).is_false()
+		sim.position_calls = 0
+		for i in 3:
+			sim.step_once()
+			await get_tree().process_frame
+		assert_int(sim.position_calls).is_equal(0)
 		presenter.free()
 
 

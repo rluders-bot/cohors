@@ -8,9 +8,10 @@ extends RefCounted
 ## The model is event-driven, never per frame: SELECTION_CHANGED on the selection channel, and
 ## ORDER_QUEUED, ORDER_STARTED, ORDER_COMPLETED, ORDER_EXECUTION_FAILED and ORDER_CANCELLED of a
 ## selected unit on the order channel, ask for a refresh. Refreshes are deferred and merged, so a tick
-## that changes thousands of orders rebuilds the routes once. The route start is the unit's position at
-## that refresh. Only the first `max_routes` selected units are read, so selecting every unit costs
-## `max_routes` get_orders calls per refresh, not one per unit.
+## that changes thousands of orders rebuilds the routes once. Only the first `max_routes` selected units
+## are read, so selecting every unit costs `max_routes` get_orders calls per refresh, not one per unit.
+## Between refreshes the units walk: update_starts() moves only the route starts to the units' current
+## positions with one get_positions call, and the presenters call it every frame while routes are shown.
 
 ## Emitted after every refresh, with the new routes in `routes`.
 signal changed
@@ -32,6 +33,8 @@ var _selected_set := {}
 var _selection_events: EventChannel
 var _order_events: EventChannel
 var _refresh_pending := false
+## The ids of `routes`, in the same order, for update_starts().
+var _route_ids := PackedInt64Array()
 
 
 ## Subscribes to the selection (E-02) and order (E-03) channels; either may be null. Replaces an
@@ -80,6 +83,7 @@ func request_refresh() -> void:
 func refresh() -> void:
 	_refresh_pending = false
 	routes.clear()
+	_route_ids.clear()
 	if simulation != null and not _selected.is_empty():
 		var ids := PackedInt64Array(_selected.slice(0, max_routes))
 		var positions := simulation.get_positions(ids)
@@ -93,7 +97,26 @@ func refresh() -> void:
 			for order in orders:
 				waypoints.append(order["target"])
 			routes.append({"id": ids[i], "start": positions[i], "waypoints": waypoints})
+			_route_ids.append(ids[i])
 	changed.emit()
+
+
+## Moves each route's start to its unit's current position with one get_positions call for the drawn
+## ids; the waypoints stay as the last refresh left them. True when a start moved. Without routes or a
+## simulation it does nothing and reads nothing. A unit that became stale keeps its last start until
+## the next refresh drops it.
+func update_starts() -> bool:
+	if routes.is_empty() or simulation == null:
+		return false
+	var positions := simulation.get_positions(_route_ids)
+	var moved := false
+	for i in mini(routes.size(), positions.size()):
+		var position := positions[i]
+		if position == Vector2.INF or position == routes[i]["start"]:
+			continue
+		routes[i]["start"] = position
+		moved = true
+	return moved
 
 
 ## Waypoint markers in all routes.

@@ -2,7 +2,9 @@ class_name RouteMarkers2D
 extends Node2D
 ## Draws the routes of the selected simulated units in 2D (#311, RouteMarkers): a line from each unit
 ## through its order targets and a numbered marker (1, 2, 3, ...) on each target. It redraws only when
-## the RouteMarkers model refreshes (selection or order events), never every frame. Lengths are in
+## the RouteMarkers model refreshes (selection or order events) and, while routes are shown, when a
+## unit moved: each frame it reads the route starts once (RouteMarkers.update_starts) so the first
+## segment leaves from the unit. With no route shown `_process` is off. Lengths are in
 ## world units; the node draws in its own space, so keep it untransformed under the world root.
 
 ## Where the orders come from.
@@ -38,11 +40,21 @@ var markers := RouteMarkers.new()
 
 
 func _init() -> void:
-	markers.changed.connect(queue_redraw)
+	markers.changed.connect(_on_routes_changed)
 
 
 func _enter_tree() -> void:
 	_rebind()
+
+
+func _ready() -> void:
+	_update_processing()
+
+
+## A canvas item redraws as a whole, so a moved start redraws every route.
+func _process(_delta: float) -> void:
+	if markers.update_starts():
+		queue_redraw()
 
 
 func _exit_tree() -> void:
@@ -62,6 +74,16 @@ func _draw() -> void:
 			var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 			var baseline := waypoints[i] + Vector2(-size.x * 0.5, font.get_ascent(font_size) - size.y * 0.5)
 			draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
+
+
+func _on_routes_changed() -> void:
+	_update_processing()
+	queue_redraw()
+
+
+## Per-frame start updates only while routes are shown.
+func _update_processing() -> void:
+	set_process(not markers.routes.is_empty())
 
 
 func _rebind() -> void:
