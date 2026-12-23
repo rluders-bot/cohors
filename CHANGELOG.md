@@ -106,7 +106,10 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   radius, leashes and an anchor; `Update` keeps a valid target, re-scans only on the unit's scan ticks
   (`ScanIntervalTicks`, 10 by default), returns fire on `NotifyAttacked`, and returns a `StanceDecision`
   (`Idle`, `Attack`, `Chase`, `Return`). GDScript: `TargetAcquisitionBridge` (one `step` per tick for every unit;
-  visibility fails closed until `reveal_all` or `set_vision`) and `UnitStances`. The combat demo's red guards
+  visibility fails closed until `reveal_all` or `set_vision`) and `UnitStances`. Node units: `AttackComponent.stance`
+  (passive by default), `acquisition_radius`, `leash`, `defensive_leash` and `acquisition` (a `TargetAcquisitionFeed`,
+  one `step(entities, tick)` per tick); the component attacks what it acquires and emits
+  `acquisition_move_requested` / `acquisition_stopped` for the host's movement, and a hit unit returns fire. The combat demo's red guards
   hold and a sentry acquires and chases Bravo. Local benchmark `target_acquisition` (2,000 units). See
   `docs/combat.md`.
 

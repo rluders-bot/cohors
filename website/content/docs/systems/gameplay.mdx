@@ -434,9 +434,13 @@ or walls), and ranks them with an `ITargetPriority` (nearest by default, equal d
   arrives. Without a target it scans only on its scan ticks (every 10 ticks by default, spread over the units by
   `EntityId`), so 2,000 idle units do not all scan every frame. A reported attacker (`notify_attacked`) is taken
   at once.
-- **From GDScript:** push the live entities with `set_targets` once per tick, call `step(tick)` once, and follow
-  each unit's action (attack, chase, return, idle). Visibility fails closed: call `set_vision(grid)` or
-  `reveal_all()` first.
+- **Node units:** set `AttackComponent.stance` (passive by default) and its `acquisition` to one
+  `TargetAcquisitionFeed`, and call `feed.step(entities, tick)` once per tick. The component attacks the target
+  it gets in range and emits `acquisition_move_requested` (chase the target, or walk back to the anchor) and
+  `acquisition_stopped` for your movement code. A unit hit through `try_attack` returns fire.
+- **Data units:** push the live entities to a `TargetAcquisitionBridge` with `set_targets` once per tick, call
+  `step(tick)` once, and follow each unit's action (attack, chase, return, idle). Visibility fails closed: call
+  `set_vision(grid)` or `reveal_all()` first.
 - The combat demo's red units have no orders: two guards hold, and a sentry stands aggressive and engages Bravo.
 
 ## Direct-fire line of fire

@@ -9,6 +9,9 @@ signal projectile_launched(projectile_id: int)
 
 ## The projectile data resource that defines the projectile's properties and behavior
 @export var projectile : ProjectileData
+## Where projectiles at targets picked by target acquisition (#339, `stance`) are spawned. Without it an
+## acquired target is not fired at.
+var projectile_simulation: ProjectileSimulationBridge
 
 
 ## Spawns a projectile from the owner toward `target_id` (an EntityId) in `simulation`. The component
@@ -40,6 +43,12 @@ func launch(simulation: ProjectileSimulationBridge, target_id: int, target: Atta
 		_bridge.start()
 	projectile_launched.emit(id)
 	return true
+
+
+# Target acquisition (#339): the rules already accepted `target`; fire at it and start the cooldown.
+func _attack_acquired(target: Node) -> void:
+	if projectile_simulation != null and launch(projectile_simulation, BaseComponent.entity_id_of(target)):
+		_bridge.start()
 
 
 # Simulation space: x and z are the ground plane, y is height.

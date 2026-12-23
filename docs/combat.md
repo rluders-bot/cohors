@@ -291,10 +291,24 @@ types, no clocks, no randomness.
   `AreaDamageBridge`), a spatial hash and the state of every unit (`set_unit(id, settings)`); `step(tick)` updates
   every unit in packed `EntityId` order in one call and returns parallel arrays. `UnitStances` holds the stance and
   action values. The combat demo drives red's guards (hold) and a sentry (aggressive) with it.
+- **Node entities:** `AttackComponent.stance` (`UnitStances.Stance`, `PASSIVE` by default, so existing content
+  never acquires) and `acquisition_radius`, `leash`, `defensive_leash`, plus `AttackComponent.acquisition`, a
+  `TargetAcquisitionFeed` (`features/combat/target_acquisition_feed.gd`). The host calls
+  `feed.step(entities, tick)` once per tick: it publishes every entity node with an `EntityId` and a live
+  `DamageableComponent`, registers the components under their owner's current id, runs one bridge step and
+  calls `follow_acquisition` on each component. The component emits `target_acquired` when its target changes,
+  attacks an `ATTACK` target the rules accept now (`try_attack`; `MeleeAttackComponent.attack`;
+  `ProjectileAttackComponent` launches into its `projectile_simulation`), and leaves movement to the host:
+  `acquisition_move_requested(ground, target)` for a chase (follow `target`) or a return (`target` null), emitted
+  when the action or target changes, and `acquisition_stopped`. A successful `try_attack` on a unit whose
+  component has a feed reports the hit (`notify_attacked`), so the victim returns fire. Attack-move (#340) builds
+  on this path.
 
 Tests: `tests/csharp/TargetAcquisitionTest.cs` (nearest and ties, filters, layers, fog and walls, pluggable priority,
 capped queries, retarget rule and scan ticks, the four stances, determinism),
-`tests/gdscript/test_target_acquisition_bridge.gd`, and the combat demo smoke test.
+`tests/gdscript/test_target_acquisition_bridge.gd`, `tests/gdscript/test_attack_component_acquisition.gd` (two 3D node
+units: an idle aggressive unit engages an enemy that walks into range, chase, return, passive default, return
+fire), and the combat demo smoke test.
 
 **Scan budget (local benchmark, not CI).** `target_acquisition` ([benchmarks.md](benchmarks.md)): 2,000 aggressive
 units (1,000 per team) at one unit per 64 square units, a 30-unit acquisition radius (about 44 candidates per

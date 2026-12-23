@@ -15,12 +15,12 @@ The node facade over the C# attack rules: range, cooldown, and target checks. Wo
 
 Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons/cohors/features/combat/attack_component.gd`.
 
-- **Exports:** `attack_range`, `damage`, `damage_type` (a name in the target's damage type table; empty is untyped), `cooldown`, `max_height_difference`, `target_layers` (a `TargetLayers` mask of the layers the weapon may engage; all by default, a target on another layer fails with `target_layer`), `requires_line_of_fire` (direct fire: the path to the target must be clear in `line_of_fire_geometry`, else `line_of_fire_blocked`, or `line_of_fire_unavailable` when it cannot be checked, including no geometry bound), `line_of_fire_plane_height` (2D only: the height both ends of a shot lie on), `event_channel`
-- **Properties:** `line_of_fire_geometry` (a `LineOfFireBridge` or an `EnvironmentGeometryRuntime`), `containment`
+- **Exports:** `attack_range`, `damage`, `damage_type` (a name in the target's damage type table; empty is untyped), `cooldown`, `max_height_difference`, `target_layers` (a `TargetLayers` mask of the layers the weapon may engage; all by default, a target on another layer fails with `target_layer`), `requires_line_of_fire` (direct fire: the path to the target must be clear in `line_of_fire_geometry`, else `line_of_fire_blocked`, or `line_of_fire_unavailable` when it cannot be checked, including no geometry bound), `line_of_fire_plane_height` (2D only: the height both ends of a shot lie on), `event_channel`; target acquisition (#339): `stance` (`UnitStances.Stance`, passive by default: no acquisition), `acquisition_radius` (0 = `attack_range`), `leash`, `defensive_leash`
+- **Properties:** `line_of_fire_geometry` (a `LineOfFireBridge` or an `EnvironmentGeometryRuntime`), `containment`, `acquisition` (a `TargetAcquisitionFeed`; with a stance other than passive the unit picks its own targets)
 
-- **Signals:** `attack_failed`, `attack_performed` (after a successful `try_attack`: target node and health removed)
+- **Signals:** `attack_failed`, `attack_performed` (after a successful `try_attack`: target node and health removed), `target_acquired(target)` (null when lost), `acquisition_move_requested(ground: Vector2, target)` (chase `target`, or return to the anchor when it is null; on changes only), `acquisition_stopped()`
 
-- **Methods:** `tick(delta) -> void`, `get_cooldown_remaining() -> float`, `target_in_range(target) -> bool`, `surface_in_range(point) -> bool`, `in_range(target_ground) -> bool`, `check_target(target) -> String`, `check_attack_target(target) -> String`, `try_attack(target) -> int`
+- **Methods:** `tick(delta) -> void`, `get_cooldown_remaining() -> float`, `target_in_range(target) -> bool`, `surface_in_range(point) -> bool`, `in_range(target_ground) -> bool`, `check_target(target) -> String`, `check_attack_target(target) -> String`, `try_attack(target) -> int` (a hit unit whose component has an `acquisition` feed returns fire), `acquisition_settings() -> Dictionary`, `follow_acquisition(action, target, ground)` (called by the feed), `get_acquired_target() -> Node`
 
 ### `AttackTarget`
 
@@ -151,6 +151,7 @@ A ranged attacker: validates the target and cooldown through the shared rules, t
 Extends `AttackComponent`. Source: `addons/cohors/features/combat/projectile_attack_component.gd`.
 
 - **Exports:** `projectile`
+- **Properties:** `projectile_simulation` (a `ProjectileSimulationBridge`: where shots at targets picked by target acquisition, #339, are spawned; without it an acquired target is not fired at)
 
 - **Signals:** `projectile_launched`
 
@@ -185,6 +186,15 @@ Target-layer ids and masks (#338): which kind of target an entity is, and which 
 Contracts and events: C-16. Source: `addons/cohors/features/combat/target_layers.gd`.
 
 - **Static methods:** `mask_of(id) -> int`, `accepts(mask, id) -> bool`, `from_domain(domain) -> int` (ground, water and air map to their layer; any other domain is ground), `of(entity) -> int` (the entity's `get_target_layer()`, or ground: `UnitEntity`/`UnitEntity2D` map their `NavigationProfile.domain`, `BuildingEntity` is `STRUCTURE`)
+
+### `TargetAcquisitionFeed`
+
+Target acquisition for node entities (#339): one `TargetAcquisitionBridge` plus the entity nodes it decides about. `AttackComponent`s with a stance other than passive join it through `AttackComponent.acquisition`; call `step(entities, tick)` once per simulation tick with every entity that can fight or be attacked, and each component attacks, or asks its host to chase or return, from its decision. One batched bridge step per tick.
+
+Extends `RefCounted`. Contracts and events: C-16. Source: `addons/cohors/features/combat/target_acquisition_feed.gd`.
+
+- **Properties:** `bridge` (the `TargetAcquisitionBridge`; for example `bridge.scan_interval`)
+- **Methods:** `reveal_all()`, `set_vision(vision)`, `step(entities: Array, tick: int)` (publishes the entities with an `EntityId` and a live `DamageableComponent`), `entity(id) -> Node`, `add_component(component)` / `remove_component(component)` (called by `AttackComponent`), `notify_attacked(id, attacker)`
 
 ### `UnitStances`
 
@@ -250,6 +260,13 @@ Source: `addons/cohors/dotnet/Combat/AreaDamageBridge.cs`. Contracts and events:
 
 - **Methods:** `set_damage_sink(sink: Callable)` (`func(target, amount, source, damage_type: StringName) -> int`, usually `DamageableComponent.apply_damage(..., DamageSource.AREA)`), `set_targets(ids, ground: PackedVector2Array, teams, layers, heights: PackedFloat32Array)` (replaces the table; layers are `TargetLayers` ids; an empty `heights` is all 0, as in 2D), `apply(source, sourceTeam, center: Vector2, height: float, damage, damageType, area: Dictionary) -> Array[Dictionary]` (`target`, `distance` in 3D, `raw`, `applied`), `count`. Distances include the height difference, so a ground blast does not reach an aircraft above it.
 - **Area keys:** `radius` (required; the edge is inside), `falloff` (`"none"`, `"linear"`: 0 at the edge, `"curve"`), `curve` (`PackedFloat32Array` of multipliers from the centre to the edge), `teams` (`"enemies"` by default, `"all"` for friendly fire), `target_layers` (a mask; all by default), `max_targets` (the nearest ones; 0 = unlimited). A bad dictionary is a `push_error` and hits nothing.
+
+#### `TargetAcquisitionBenchmark`
+
+The GDScript handle for the `target_acquisition` benchmark scenario (#339). Tooling only.
+Source: `addons/cohors/dotnet/Combat/TargetAcquisitionBenchmark.cs`.
+
+- **Methods:** `populate(count, scanInterval, seed) -> int`, `move()`, `update() -> int` (units holding a target), `get_scan_count() -> int`
 
 #### `TargetAcquisitionBridge`
 
