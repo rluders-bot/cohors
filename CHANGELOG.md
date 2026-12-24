@@ -139,6 +139,10 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   press on the world, the box follows the pointer over controls and the release ends the drag over a
   control or outside the window. Its `_process` is gone: a game that turned processing off to work around
   this can drop that. `CommandManager` already read `command` in `_unhandled_input`; a test now covers it.
+- **Orthographic zoom in `CameraController` (#382).** `zoom_to` animates `size` when the camera is orthographic
+  and `fov` in perspective, as before; `zoom_speed`, `min_zoom` and `max_zoom` are in that unit. The start zoom
+  is clamped to the limits. A zoom step ends the one still running, so quick wheel steps no longer fight. With an
+  orthographic camera, `centering_position` and the minimap footprint are covered by tests.
 
 ## [0.1.0] - 2026-12-24
 

@@ -238,6 +238,31 @@ func test_3d_footprint_is_four_ground_corners_around_a_top_down_camera() -> void
 	assert_float(footprint[0].y).is_less(footprint[3].y)
 
 
+func test_3d_footprint_of_an_orthographic_camera_is_its_size_and_follows_zoom() -> void:
+	var rig := _top_down_rig()
+	rig.camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	rig.camera.size = 8.0
+	rig.min_zoom = 1.0
+	rig.tween_duration = 0.05
+	minimap.camera = rig
+	minimap.refresh()
+	var screen := rig.camera.get_viewport().get_visible_rect().size
+	var aspect := screen.x / screen.y
+	var map := float(manager.fog_size.y)
+	var footprint := minimap.get_camera_footprint()
+	assert_int(footprint.size()).is_equal(4)
+	# Keep-height aspect: the view is `size` world units tall and `size * aspect` wide, around the rig.
+	assert_float(footprint[3].y - footprint[0].y).is_equal_approx(8.0 / map, 0.001)
+	assert_float(footprint[1].x - footprint[0].x).is_equal_approx(minf(8.0 * aspect / map, 1.0), 0.001)
+	rig.zoom_to(4.0)
+	await get_tree().create_timer(0.2).timeout
+	minimap.refresh()
+	footprint = minimap.get_camera_footprint()
+	assert_float(footprint[3].y - footprint[0].y).is_equal_approx(4.0 / map, 0.001)
+	var centre := (footprint[0] + footprint[1] + footprint[2] + footprint[3]) / 4.0
+	assert_vector(centre).is_equal_approx(Vector2(0.5, 0.5), Vector2(0.001, 0.001))
+
+
 func test_3d_footprint_is_empty_when_the_view_reaches_the_horizon() -> void:
 	var rig := _top_down_rig()
 	rig.camera.rotation_degrees = Vector3(0, 0, 0) # looking level: top corners never hit the ground

@@ -33,9 +33,9 @@ The 3D RTS camera rig: pan, edge scroll, zoom, rotate, and bounds, driven by the
 
 Extends `Node3D`. Source: `addons/cohors/features/camera/camera_controller.gd`.
 
-- **Exports:** `camera`, `move_speed`, `zoom_speed`, `min_zoom`, `max_zoom`, `rotation_sensitivity`, `edge_scroll_margin`, `edge_scroll_enabled`, `tween_duration`, `map_bounds`
+- **Exports:** `camera`, `move_speed`, `zoom_speed`, `min_zoom`, `max_zoom`, `rotation_sensitivity`, `edge_scroll_margin`, `edge_scroll_enabled`, `tween_duration`, `map_bounds`. `zoom_speed`, `min_zoom` and `max_zoom` are in the unit of the camera's projection: `fov` in degrees for a perspective camera, `size` in world units for an orthographic one.
 
-- **Methods:** `handle_movement(delta) -> void`, `edge_direction(mouse_position, viewport_size) -> Vector2` (screen y maps to world z), `clamp_to_map_bounds() -> void`, `handle_zoom(delta) -> void`, `zoom_to(target_zoom) -> void`, `handle_mouse_rotation(mouse_delta) -> void`, `move_to_position(target_position) -> void`, `center_on(point) -> void` (moves the rig so `point` is at the view centre), `centering_position(point) -> Vector3`
+- **Methods:** `handle_movement(delta) -> void`, `edge_direction(mouse_position, viewport_size) -> Vector2` (screen y maps to world z), `clamp_to_map_bounds() -> void`, `handle_zoom(delta) -> void`, `zoom_to(target_zoom) -> void` (animates `fov` or `size`, clamped to the limits; ends a zoom still running), `zoom_property() -> StringName` (`&"fov"` in perspective, `&"size"` otherwise), `handle_mouse_rotation(mouse_delta) -> void`, `move_to_position(target_position) -> void`, `center_on(point) -> void` (moves the rig so `point` is at the view centre), `centering_position(point) -> Vector3`
 
 ### `CameraController2D`
 
