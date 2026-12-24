@@ -332,6 +332,8 @@ Release:
 
 ### Fixed
 
+- `CombatFx3D` draws its particles at their own size. The billboard material dropped the particle scale, so
+  every particle was one metre wide.
 - The first segment of a route marker stays attached to the moving unit (#323).
 - The 3D sandbox fog covers the whole ground and the soldiers see 10 m, so the fog no longer hides
   almost everything (#329).
