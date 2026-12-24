@@ -28,6 +28,10 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Stock capacity can change (#384).** `ResourceStock.SetCapacity(capacity)`, and `set_stock_capacity(stock,
+  capacity)` and `stock_capacity(stock)` on `EconomyModule`, change the capacity of an existing stock in place, so
+  storage can grow and shrink with its buildings without opening a new stock. Shrinking below the content keeps
+  it and refuses deposits until there is room; `Room` is never negative. A negative capacity is refused.
 - **Battlefield marks (#377).** `BattlefieldMarks2D` and `BattlefieldMarks3D`: a destroyed entity throws
   pooled debris (meshes or sprites, no physics bodies) that lands on the ground and fades, and leaves a fading
   ground mark (a decal in 3D). A `DebrisProfile` per entity kind sets the pieces, their count, size, speed,
