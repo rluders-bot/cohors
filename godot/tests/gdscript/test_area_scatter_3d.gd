@@ -332,3 +332,38 @@ func test_demo_scene_scatters_cover_and_clears_under_a_building() -> void:
 	var removed: int = demo.place_building(Vector2(10, 10))
 	assert_int(removed).is_greater(0)
 	assert_int(scatter.instance_count()).is_equal(total - removed)
+
+
+func test_undoing_a_bake_with_a_navigation_layer_keeps_the_restored_chunks() -> void:
+	# Re-entering the tree on undo sends a transform notification; a navigation-filtered node must not
+	# regenerate (and free the restored chunks redo still refers to) when it did not move.
+	var parent := Node3D.new()
+	_world.add_child(parent)
+	var scatter := AreaScatter3D.new()
+	var layer := _layer(1.0)
+	layer.navigation_filter = AreaScatterLayer.NavigationFilter.WALKABLE
+	scatter.layers = [layer]
+	scatter.navigation_grid = _grid()
+	parent.add_child(scatter)
+	await get_tree().process_frame
+	var nodes := scatter.generated_nodes()
+	assert_int(nodes.size()).is_greater(0)
+	var history := UndoRedo.new()
+	scatter.bake(history)
+	assert_bool(history.undo()).is_true()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_array(scatter.generated_nodes()).is_equal(nodes)
+	for node in nodes:
+		assert_bool(is_instance_valid(node)).is_true()
+	assert_bool(history.redo()).is_true()
+	for node in nodes:
+		assert_object(node.get_parent()).is_same(parent)
+	history.free()
+	# Moving the node still regenerates.
+	var moved := _scatter(func(s: AreaScatter3D) -> void: s.navigation_grid = _grid(), layer)
+	var before := moved.instance_transforms()
+	moved.position = Vector3(5, 0, 0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_array(moved.instance_transforms()).is_not_equal(before)

@@ -14,6 +14,9 @@ const RIDGES: Array[Rect2] = [Rect2(-30, -12, 24, 4), Rect2(8, 6, 4, 26)]
 var _runtime: Node
 var _generation_ms := 0.0
 var _buildings := 0
+# Set once the first regeneration is done; a click before it would place a building whose footprint
+# the cover is then generated over.
+var _initialized := false
 
 @onready var _scatter: AreaScatter3D = $Cover
 @onready var _camera: Camera3D = $Camera3D
@@ -53,12 +56,13 @@ func _ready() -> void:
 	var start := Time.get_ticks_usec()
 	_scatter.regenerate()
 	_generation_ms = (Time.get_ticks_usec() - start) / 1000.0
+	_initialized = true
 	_update_info()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	var click := event as InputEventMouseButton
-	if click == null or not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
+	if not _initialized or click == null or not click.pressed or click.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var from := _camera.project_ray_origin(click.position)
 	var hit: Variant = Plane.PLANE_XZ.intersects_ray(from, _camera.project_ray_normal(click.position))

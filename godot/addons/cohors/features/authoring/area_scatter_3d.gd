@@ -125,8 +125,11 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	# Navigation cells are read in world space, so moving the node changes what they allow.
-	if what == NOTIFICATION_TRANSFORM_CHANGED and _uses_navigation():
+	# Navigation cells are read in world space, so moving the node changes what they allow. Entering
+	# the tree (undoing a bake, for example) also sends this notification without a move: compare
+	# with the transform of the last generation, so restored chunks are not regenerated away.
+	if what == NOTIFICATION_TRANSFORM_CHANGED and _uses_navigation() \
+			and (global_transform if is_inside_tree() else transform) != _to_global:
 		_settings_changed()
 
 

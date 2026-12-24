@@ -4,7 +4,8 @@ description: Cenas técnicas que mostram cada módulo em 2D e 3D.
 ---
 
 As demonstrações são **cenas técnicas de recursos, não um jogo**. Cada uma isola um recurso, existe
-como cena 2D e 3D com os mesmos scripts e tem um README com o que observar e os controles. Uma cena
+como cena 2D e 3D com os mesmos scripts (as de autoria de mapas, Distribuição em caminho e
+Distribuição em área, só em 3D) e tem um README com o que observar e os controles. Uma cena
 lançadora lista todas.
 
 | Demonstração | Mostra | Marco |

@@ -4,8 +4,8 @@ description: Technical feature scenes that show each module in 2D and 3D.
 ---
 
 The demos are **technical feature scenes, not a game**. Each one isolates a feature, ships as a 2D
-and a 3D scene sharing the same scripts, and has a README describing what to look at and the
-controls. A launcher scene lists them.
+and a 3D scene sharing the same scripts (the map-authoring demos, Path scatter and Area scatter, are
+3D only), and has a README describing what to look at and the controls. A launcher scene lists them.
 
 | Demo | Shows | Milestone |
 |---|---|---|
