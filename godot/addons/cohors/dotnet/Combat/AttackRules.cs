@@ -51,11 +51,78 @@ public readonly record struct AttackProfile(
 public readonly record struct AttackerState(Vec2 Ground, float Height, int Team);
 
 /// <summary>
+/// The ground-plane shape a target occupies (#380), around its <see cref="TargetState.Ground"/> position: a
+/// <see cref="Radius"/> (a unit), a rectangle of half sizes <see cref="HalfSize"/> aligned with the ground axes (a
+/// building footprint), or both (the rectangle grown by the radius). The default is a point. Range, target
+/// acquisition, the leash and the line of fire measure to <see cref="NearestPoint"/>, so a melee unit beside a wall
+/// reaches the building although its centre is farther away. Negative and non-finite sizes count as 0.
+/// </summary>
+public readonly record struct TargetExtent(float Radius, Vec2 HalfSize)
+{
+	/// <summary>A point: range is measured to the target's position (the behaviour without an extent).</summary>
+	public static readonly TargetExtent None = default;
+
+	/// <summary>A circle of <paramref name="radius"/> world units.</summary>
+	public static TargetExtent Circle(float radius) => new(radius, Vec2.Zero);
+
+	/// <summary>A rectangle of <paramref name="size"/> world units (full width and depth), centred on the target.</summary>
+	public static TargetExtent Rectangle(Vec2 size) => new(0f, new Vec2(size.X * 0.5f, size.Y * 0.5f));
+
+	/// <summary>True when the extent is a point.</summary>
+	public bool IsPoint => Positive(Radius) == 0f && Positive(HalfSize.X) == 0f && Positive(HalfSize.Y) == 0f;
+
+	/// <summary>The farthest any point of the extent lies from its centre: how far a scan by centre must reach beyond its radius.</summary>
+	public float BoundingRadius
+	{
+		get
+		{
+			float hx = Positive(HalfSize.X);
+			float hy = Positive(HalfSize.Y);
+			return Positive(Radius) + MathF.Sqrt(hx * hx + hy * hy);
+		}
+	}
+
+	/// <summary>
+	/// The point of the extent, centred on <paramref name="center"/>, nearest to <paramref name="from"/>:
+	/// <paramref name="from"/> itself when it lies inside, <paramref name="center"/> for a point extent.
+	/// </summary>
+	public Vec2 NearestPoint(Vec2 center, Vec2 from)
+	{
+		float hx = Positive(HalfSize.X);
+		float hy = Positive(HalfSize.Y);
+		float x = Math.Clamp(from.X, center.X - hx, center.X + hx);
+		float y = Math.Clamp(from.Y, center.Y - hy, center.Y + hy);
+		float r = Positive(Radius);
+		if (r > 0f)
+		{
+			float dx = from.X - x;
+			float dy = from.Y - y;
+			float d = MathF.Sqrt(dx * dx + dy * dy);
+			if (d <= r)
+			{
+				return from;
+			}
+			x += dx * (r / d);
+			y += dy * (r / d);
+		}
+		return new Vec2(x, y);
+	}
+
+	private static float Positive(float value) => value > 0f && float.IsFinite(value) ? value : 0f;
+}
+
+/// <summary>
 /// What a target looks like to the attack rules, read fresh on every check. A point target
 /// (<see cref="IsEntity"/> false) has no team, cannot die and has no layer; it is range-checked only.
 /// <see cref="Layer"/> (#338) is the entity's target layer; the default is <see cref="TargetLayer.Ground"/>.
+/// <see cref="Extent"/> (#380) is the shape range is measured to; the default is a point at <see cref="Ground"/>.
 /// </summary>
-public readonly record struct TargetState(Vec2 Ground, float Height, int Team, bool Alive, bool IsEntity = true, TargetLayer Layer = default);
+public readonly record struct TargetState(Vec2 Ground, float Height, int Team, bool Alive, bool IsEntity = true, TargetLayer Layer = default,
+	TargetExtent Extent = default)
+{
+	/// <summary>The point of the target's <see cref="Extent"/> nearest to <paramref name="from"/>: its <see cref="Ground"/> without an extent.</summary>
+	public Vec2 NearestPoint(Vec2 from) => Extent.NearestPoint(Ground, from);
+}
 
 /// <summary>Where the attack rules read target position, team, liveness and layer (the simulation, or a Node-side adapter).</summary>
 public interface ITargetSource
@@ -118,9 +185,10 @@ public sealed class AttackTarget
 /// and the Node path (<see cref="AttackBridge"/>). No Godot types, no clocks.
 /// </summary>
 /// <remarks>
-/// Range rule: the distance between the attacker and target ground positions is compared as squared
+/// Range rule: the distance between the attacker's ground position and the nearest point of the target's
+/// <see cref="TargetState.Extent"/> (#380; the target's ground position when it has none) is compared as squared
 /// lengths, <c>dx² + dy² &lt;= Range²</c>, so a target exactly at <see cref="AttackProfile.Range"/> is in
-/// range. Entity radii are not added. Height rule: the ground distance alone decides range; only when
+/// range, and an attacker inside the extent is at distance 0. The attacker's own size is not added. Height rule: the ground distance alone decides range; only when
 /// <see cref="AttackProfile.MaxHeightDifference"/> is finite is <c>|Δheight|</c> also required to be
 /// within it. Layer rule (#338): an entity target's <see cref="TargetState.Layer"/> must be in
 /// <see cref="AttackProfile.TargetLayers"/>; a point target has no layer. Check order: dead, friendly,
@@ -145,9 +213,7 @@ public static class AttackRules
 				return AttackFailure.TargetLayer;
 			}
 		}
-		float dx = target.Ground.X - attacker.Ground.X;
-		float dy = target.Ground.Y - attacker.Ground.Y;
-		if (dx * dx + dy * dy > profile.Range * profile.Range)
+		if (!InRange(attacker.Ground, target, profile.Range))
 		{
 			return AttackFailure.OutOfRange;
 		}
@@ -159,9 +225,35 @@ public static class AttackRules
 	}
 
 	/// <summary>
+	/// The range rule alone (#380): true when the nearest point of <paramref name="target"/>'s extent lies within
+	/// <paramref name="range"/> of <paramref name="from"/>, edge inclusive. <see cref="Check"/> and
+	/// <see cref="TargetAcquisition"/> (scan, reach and the attack decision) use it.
+	/// </summary>
+	public static bool InRange(Vec2 from, in TargetState target, float range) =>
+		DistanceSquared(from, target) <= range * range;
+
+	/// <summary>The squared ground distance from <paramref name="from"/> to the nearest point of <paramref name="target"/>'s extent.</summary>
+	public static float DistanceSquared(Vec2 from, in TargetState target)
+	{
+		var nearest = target.NearestPoint(from);
+		float dx = nearest.X - from.X;
+		float dy = nearest.Y - from.Y;
+		return dx * dx + dy * dy;
+	}
+
+	/// <summary>
+	/// The direct-fire segment of an attack (M8-08, #380): from the attacker to the nearest point of the target's
+	/// extent, at their heights, so a building's own walls never block a shot at it. Without an extent the segment
+	/// ends at the target's position.
+	/// </summary>
+	public static LineOfFireQuery LineOfFireSegment(in AttackerState attacker, in TargetState target,
+		EntityId attackerId = default, EntityId targetId = default) =>
+		new(attacker.Ground, attacker.Height, target.NearestPoint(attacker.Ground), target.Height, attackerId, targetId);
+
+	/// <summary>
 	/// The direct-fire rule (M8-08) of a weapon that <see cref="AttackProfile.RequiresLineOfFire"/>, shared by
-	/// <see cref="AttackSystem"/> and <see cref="AttackBridge"/>: the segment from the attacker to the target, at
-	/// their heights, against <paramref name="geometry"/>. Fails closed: no snapshot, or any outcome other than
+	/// <see cref="AttackSystem"/> and <see cref="AttackBridge"/>: the segment from the attacker to the target
+	/// (<see cref="LineOfFireSegment"/>), at their heights, against <paramref name="geometry"/>. Fails closed: no snapshot, or any outcome other than
 	/// clear or blocked (invalid input, out of bounds, unknown occluder top), is
 	/// <see cref="AttackFailure.LineOfFireUnavailable"/>. <paramref name="answer"/> is null when no query ran.
 	/// Visibility is never an input. Callers run it after <see cref="Check"/>, so a blocked attempt never starts the cooldown.

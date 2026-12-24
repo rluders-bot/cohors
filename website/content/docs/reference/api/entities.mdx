@@ -13,7 +13,7 @@ The 3D entity base class (`Node3D`): `team`, `is_active`, `sight_range`, an `ent
 
 Extends `Node3D`. Contracts and events: C-01, C-22. Source: `addons/cohors/entities/base_entity.gd`.
 
-- **Exports:** `team`, `is_active`, `sight_range`
+- **Exports:** `team`, `is_active`, `sight_range`, `target_radius` and `target_size` (the target extent, #380: attacks measure range to the nearest point of this circle or footprint rectangle; see `TargetExtents`)
 
 - **Methods:** `has_entity_id() -> bool`, `get_component(type) -> Node`, `has_component(type) -> bool`, `is_revealing() -> bool`
 
@@ -115,7 +115,7 @@ A 2D unit: the `Node2D` variant of `UnitEntity`, with the same mover, signals, a
 
 Extends `Node2D`. Contracts and events: C-01, C-03, C-07, C-09. Source: `addons/cohors/entities/unit_entity_2d.gd`.
 
-- **Exports:** `team`, `is_active`, `movement_profile`
+- **Exports:** `team`, `is_active`, `movement_profile`, `target_radius`, `target_size` (the target extent, #380)
 
 - **Signals:** `movement_finished`, `movement_failed`, `passive_movement_started`, `passive_movement_finished`
 

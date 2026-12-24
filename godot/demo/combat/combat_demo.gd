@@ -7,7 +7,9 @@ extends Node
 ## - SquadRegistryBridge / SquadBridge (C-19): membership, leaders, and every order. The demo orders a
 ##   squad, never a unit; the squad fans the order out as move_requested / attack_requested signals.
 ## - FormationLayout (C-11): the formation slots of a move order.
-## - AttackBridge (C-16): range, team and cooldown of every attack.
+## - AttackBridge (C-16): range, team and cooldown of every attack. The red target is a building with a
+##   TARGET_FOOTPRINT (#380): range is measured to the nearest point of its footprint, so Alpha's melee units
+##   strike it from beside its wall, although its centre is farther away than their reach.
 ## - DamageableComponent (C-16, M6-01): every health change, E-04 on the combat channel. Hits are typed
 ##   (#337): one DamageTypeMatrixResource scales them by damage type and armor class; the red target is
 ##   heavily armored, so blades and arrows do less to it and the energy bolt more.
@@ -43,6 +45,8 @@ const RED := 1
 const ALPHA_ANCHOR := Vector2(-3, -3)
 const BRAVO_ANCHOR := Vector2(-4, 3)
 const TARGET_POS := Vector2(8, 0)
+## The target building's footprint (#380), full width and depth: wider than twice Alpha's melee reach.
+const TARGET_FOOTPRINT := Vector2(3, 3)
 const ALPHA_SIZE := 4
 const BRAVO_SIZE := 3
 const BOLT_COOLDOWN := 3.0
@@ -181,9 +185,10 @@ func _ready() -> void:
 		batch.append({"op": "add", "squad": bravo.get_squad(), "member": id})
 	var failures := squads.apply(batch)
 	assert(failures.is_empty(), "squad setup failed: %s" % [failures])
-	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), 2.0, HEAVY,
+	target_id = _spawn(RED, TARGET_POS, 200, 0.0, 0, 0.0, Color(0.85, 0.2, 0.2), TARGET_FOOTPRINT.x, HEAVY,
 			PackedStringArray([HQ_TAG]), true)
 	(units[target_id] as CombatUnit).debris_profile = target_debris
+	(units[target_id] as CombatUnit).target_size = TARGET_FOOTPRINT
 	acquisition.reveal_all()
 	for offset: Vector2 in [Vector2(-2, -2), Vector2(-2, 2)]:
 		var guard := _spawn(RED, TARGET_POS + offset, 40, 2.5, 4, 0.8, Color(0.9, 0.5, 0.2))
@@ -322,7 +327,9 @@ func _move(unit: CombatUnit) -> void:
 	var goal := unit.goal
 	var enemy := target_of(unit) if unit.stance < 0 else null
 	if enemy != null:
-		goal = enemy.pos if unit.pos.distance_to(enemy.pos) > unit.attack.get_range() * 0.9 else unit.pos
+		# Close in until the bridge puts the target in range: to the nearest point of its extent (#380).
+		var reached := unit.attack.in_range(unit.pos, enemy.pos, TargetExtents.radius_of(enemy), TargetExtents.size_of(enemy))
+		goal = unit.pos if reached else enemy.pos
 	elif unit.stance >= 0:
 		# A stance unit moves only when the bridge says chase or return.
 		var moving := unit.auto_action == UnitStances.Action.CHASE or unit.auto_action == UnitStances.Action.RETURN
@@ -336,7 +343,7 @@ func _try_attack(unit: CombatUnit) -> void:
 	if enemy == null or (unit.stance >= 0 and unit.auto_action != UnitStances.Action.ATTACK):
 		return
 	var reason: String = unit.attack.check(unit.pos, 0.0, unit.team, enemy.pos, 0.0, enemy.team, enemy.is_alive(), true,
-		TargetLayers.GROUND, null)
+		TargetLayers.GROUND, null, TargetExtents.radius_of(enemy), TargetExtents.size_of(enemy))
 	if reason == "on_cooldown" or reason == "out_of_range":
 		return
 	if not reason.is_empty():
@@ -372,6 +379,8 @@ func _publish_targets() -> void:
 	var teams := PackedInt32Array()
 	var layers := PackedInt32Array()
 	var heights := PackedFloat32Array()
+	var radii := PackedFloat32Array()
+	var sizes := PackedVector2Array()
 	for unit: CombatUnit in units.values():
 		if unit.is_alive():
 			ids.append(unit.entity_id)
@@ -380,9 +389,12 @@ func _publish_targets() -> void:
 			teams.append(unit.team)
 			layers.append(TargetLayers.GROUND)
 			heights.append(0.5)
+			radii.append(TargetExtents.radius_of(unit))
+			sizes.append(TargetExtents.size_of(unit))
 	projectiles.set_targets(ids, positions, layers)
 	area.set_targets(ids, ground, teams, layers, heights)
 	acquisition.set_targets(ids, ground, teams, layers)
+	acquisition.set_target_extents(radii, sizes)
 
 
 ## One acquisition step for every stance unit (#339): each keeps a valid target, scans on its scan ticks, and
@@ -543,8 +555,8 @@ func _setup_marks() -> void:
 	target_debris.count = 12
 	target_debris.size = 0.4
 	target_debris.speed = 6.0
-	# The target is a 2-unit box: its chunks start from its whole footprint and height, not from its centre.
-	target_debris.spread = 1.0
+	# The target is a 3-unit box: its chunks start from its whole footprint and height, not from its centre.
+	target_debris.spread = 1.5
 	target_debris.start_height = 1.5
 	target_debris.color = Color(0.55, 0.15, 0.12)
 	var red := StandardMaterial3D.new()

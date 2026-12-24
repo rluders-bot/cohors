@@ -58,12 +58,15 @@ public enum StanceAction : byte
 	Return = 3,
 }
 
-/// <summary>One unit's decision for a tick: its target (or <see cref="EntityId.Invalid"/>), the action and where to move.</summary>
+/// <summary>
+/// One unit's decision for a tick: its target (or <see cref="EntityId.Invalid"/>), the action and where to move. A
+/// chase moves to the nearest point of the target's extent (#380; its position without one).
+/// </summary>
 public readonly record struct StanceDecision(EntityId Target, StanceAction Action, Vec2 MoveTo);
 
 /// <summary>
 /// A target that passed every filter (#339): its id, its state as the <see cref="ITargetSource"/> reported it, and
-/// its squared ground distance to the attacker.
+/// its squared ground distance to the attacker, measured to the nearest point of its extent (#380).
 /// </summary>
 public readonly record struct TargetCandidate(EntityId Id, TargetState State, float DistanceSquared);
 
@@ -77,7 +80,7 @@ public interface ITargetPriority
 	int Compare(in TargetCandidate a, in TargetCandidate b);
 }
 
-/// <summary>The default priority (#339): the nearest target on the ground plane; equal distances by packed <see cref="EntityId"/>, ascending.</summary>
+/// <summary>The default priority (#339): the nearest target on the ground plane (to its extent's edge, #380); equal distances by packed <see cref="EntityId"/>, ascending.</summary>
 public sealed class NearestTargetPriority : ITargetPriority
 {
 	public static readonly NearestTargetPriority Instance = new();
@@ -263,6 +266,10 @@ public sealed class UnitStanceState
 /// live entity of another team, on a layer of the weapon's <see cref="AttackProfile.TargetLayers"/>, and the
 /// attacker's team sees it (<see cref="ITeamVisibility"/>). The <see cref="ITargetPriority"/> picks one; the
 /// default is <see cref="NearestTargetPriority"/>. Distances use the source's positions, not the index's.</para>
+/// <para>Extents (#380): every distance (the scan radius, the reach and weapon range below, the priority) is measured
+/// to the nearest point of the target's <see cref="TargetState.Extent"/>, by <see cref="AttackRules.InRange"/>, the
+/// rule of <see cref="AttackRules.Check"/>. The index knows centres only, so a scan queries
+/// <see cref="MaxTargetExtent"/> farther and filters by the edge.</para>
 /// <para>Retarget rule (<see cref="Update"/>): a unit keeps its target while it stays valid (the same filters) and
 /// within the stance's reach; it never switches to a better one. Without a target it scans only on its scan ticks,
 /// <c>(tick + Unit.Index) % ScanIntervalTicks == 0</c>, which spreads the scans of many units over the interval,
@@ -285,6 +292,7 @@ public sealed class TargetAcquisition
 	private readonly ITargetPriority _priority;
 	private long[] _found = new long[64];
 	private int _scanInterval = DefaultScanIntervalTicks;
+	private float _maxTargetExtent;
 
 	public TargetAcquisition(ISpatialIndex index, ITargetSource targets, ITeamVisibility visibility, ITargetPriority? priority = null)
 	{
@@ -299,6 +307,17 @@ public sealed class TargetAcquisition
 	{
 		get => _scanInterval;
 		set => _scanInterval = value >= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value), "the scan interval is at least 1 tick");
+	}
+
+	/// <summary>
+	/// The largest <see cref="TargetExtent.BoundingRadius"/> of any target the source reports (#380), >= 0: a scan
+	/// queries the spatial index this much beyond its radius, so a large target whose edge is in reach but whose
+	/// centre is not is still found. 0 (the default) is right when no target has an extent; the host keeps it current.
+	/// </summary>
+	public float MaxTargetExtent
+	{
+		get => _maxTargetExtent;
+		set => _maxTargetExtent = value >= 0f && float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), "the extent is finite and >= 0");
 	}
 
 	/// <summary>Spatial scans run since construction (a diagnostic for budgets and tests).</summary>
@@ -357,12 +376,12 @@ public sealed class TargetAcquisition
 		var reachCenter = stance == UnitStance.Hold ? attacker.Ground : unit.Anchor;
 		float reach = Reach(unit, stance, profile);
 		TargetState state = default;
-		if (unit.Target.IsValid && !(IsValidTarget(unit.Unit, attacker, profile, unit.Target, out state) && Within(reachCenter, state.Ground, reach)))
+		if (unit.Target.IsValid && !(IsValidTarget(unit.Unit, attacker, profile, unit.Target, out state) && AttackRules.InRange(reachCenter, state, reach)))
 		{
 			Drop(unit, stance, attacker);
 		}
 		if (!unit.Target.IsValid && pending.IsValid && IsValidTarget(unit.Unit, attacker, profile, pending, out state)
-			&& Within(reachCenter, state.Ground, reach))
+			&& AttackRules.InRange(reachCenter, state, reach))
 		{
 			unit.Target = pending;
 		}
@@ -379,9 +398,9 @@ public sealed class TargetAcquisition
 		if (unit.Target.IsValid)
 		{
 			unit.Returning = false;
-			return Within(attacker.Ground, state.Ground, profile.Range)
+			return AttackRules.InRange(attacker.Ground, state, profile.Range)
 				? new StanceDecision(unit.Target, StanceAction.Attack, state.Ground)
-				: new StanceDecision(unit.Target, StanceAction.Chase, state.Ground);
+				: new StanceDecision(unit.Target, StanceAction.Chase, state.NearestPoint(attacker.Ground));
 		}
 		if (unit.Returning && Within(attacker.Ground, unit.Anchor, unit.ReturnTolerance))
 		{
@@ -422,7 +441,7 @@ public sealed class TargetAcquisition
 		{
 			return EntityId.Invalid;
 		}
-		int count = Query(attackerId, attacker.Ground, radius);
+		int count = Query(attackerId, attacker.Ground, radius + _maxTargetExtent);
 		bool any = false;
 		TargetCandidate best = default;
 		for (int i = 0; i < count; i++)
@@ -432,11 +451,9 @@ public sealed class TargetAcquisition
 			{
 				continue;
 			}
-			float dx = state.Ground.X - attacker.Ground.X;
-			float dy = state.Ground.Y - attacker.Ground.Y;
-			float d2 = dx * dx + dy * dy;
-			// The index found it within the radius at its indexed position; the source's position decides.
-			if (d2 > radius * radius || !Within(reachCenter, state.Ground, reach))
+			float d2 = AttackRules.DistanceSquared(attacker.Ground, state);
+			// The index found it within the padded radius at its indexed position; the source's position and extent decide.
+			if (d2 > radius * radius || !AttackRules.InRange(reachCenter, state, reach))
 			{
 				continue;
 			}

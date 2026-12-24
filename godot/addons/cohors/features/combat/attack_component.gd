@@ -7,11 +7,13 @@ class_name AttackComponent
 ## DamageableComponent (M6-01), which emits E-04.
 ##
 ## Range is measured on the ground plane: (x, z) for Node3D entities, (x, y) for Node2D entities, and
-## a target exactly at `attack_range` is in range. The 3D height rule: height is ignored unless
+## a target exactly at `attack_range` is in range. Target extents (#380): range is measured to the nearest point of
+## an entity target's extent (TargetExtents: `target_radius` and `target_size`), so a building is reached from
+## beside its wall; without one, to its position. The 3D height rule: height is ignored unless
 ## `max_height_difference` is set (>= 0), then the vertical gap must not exceed it. Target layers (#338):
 ## an entity target's layer (TargetLayers.of) must be in `target_layers`, checked before range.
-## Line of fire (#351): with `requires_line_of_fire`, the straight segment from the owner to the target must
-## be clear in `line_of_fire_geometry` (AttackRules.CheckLineOfFire, the rule AttackSystem uses), checked
+## Line of fire (#351): with `requires_line_of_fire`, the straight segment from the owner to the target (to the
+## nearest point of its extent, so a building does not block shots at itself) must be clear in `line_of_fire_geometry` (AttackRules.CheckLineOfFire, the rule AttackSystem uses), checked
 ## last, so a blocked shot never starts the cooldown. 3D uses the owner's and the target's `y`; 2D has no
 ## height axis, so both ends lie on `line_of_fire_plane_height`. No geometry bound fails closed.
 ## Target acquisition (#339): with a `stance` other than passive and an `acquisition` feed, an idle unit picks
@@ -155,16 +157,19 @@ func reset_cooldown() -> void:
 	_bridge.reset_cooldown()
 
 
+## True when the nearest point of `target`'s extent (#380; its position without one) is within `attack_range`.
 func target_in_range(target: Node) -> bool:
-	return in_range(_ground_of(target))
+	return _bridge.in_range(_ground_of(owner), _ground_of(target), TargetExtents.radius_of(target),
+		TargetExtents.size_of(target))
 
 
 func surface_in_range(point: Vector3) -> bool:
 	return in_range(Vector2(point.x, point.z))
 
 
+## True when the ground point `target_ground` is within `attack_range`.
 func in_range(target_ground: Vector2) -> bool:
-	return _bridge.in_range(_ground_of(owner), target_ground)
+	return _bridge.in_range(_ground_of(owner), target_ground, 0.0, Vector2.ZERO)
 
 
 ## "" when `target` (an entity node) can be attacked now, otherwise the reason: no_target,
@@ -178,19 +183,19 @@ func check_target(target: Node) -> String:
 		return "target_missing"
 	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
 		_ground_of(target), _height_of(target), _team_of(target), damageable.is_alive(), true,
-		TargetLayers.of(target), line_of_fire_geometry)
+		TargetLayers.of(target), line_of_fire_geometry, TargetExtents.radius_of(target), TargetExtents.size_of(target))
 
 
-## Like check_target, for a shared AttackTarget (entity or point).
+## Like check_target, for a shared AttackTarget (any entity, or a point).
 func check_attack_target(target: AttackTarget) -> String:
 	if target == null or not target.has_target():
 		return "no_target"
-	if target.get_target_unit() != null:
-		return check_target(target.get_target_unit())
+	if target.get_target_entity() != null:
+		return check_target(target.get_target_entity())
 	var point := target.get_target_position()
 	return _bridge.check(_ground_of(owner), _height_of(owner), _team_of(owner),
 		Vector2(point.x, point.z), point.y if owner is Node3D else line_of_fire_plane_height, -1, true, false,
-		TargetLayers.GROUND, line_of_fire_geometry)
+		TargetLayers.GROUND, line_of_fire_geometry, 0.0, Vector2.ZERO)
 
 
 ## Attacks `target` once if it is valid, in range and off cooldown. Returns the damage applied, or 0

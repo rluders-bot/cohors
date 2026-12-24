@@ -7,7 +7,8 @@ class_name TargetAcquisitionFeed
 ## component its decision, so idle units acquire, attack, chase and return without game code.
 ##
 ## The table holds the entities with a live DamageableComponent and an EntityId: ground position ((x, z) in 3D,
-## (x, y) in 2D), team and TargetLayers.of. Visibility fails closed like the bridge's: call `reveal_all()` or
+## (x, y) in 2D), team, TargetLayers.of and the extent (#380, TargetExtents), so scan, leash and weapon range reach
+## the edge of a building. Visibility fails closed like the bridge's: call `reveal_all()` or
 ## `set_vision(grid)` first.
 
 ## The bridge this feed drives; use it for settings such as `scan_interval`.
@@ -64,6 +65,8 @@ func step(entities: Array, tick: int) -> void:
 	var ground := PackedVector2Array()
 	var teams := PackedInt32Array()
 	var layers := PackedInt32Array()
+	var radii := PackedFloat32Array()
+	var sizes := PackedVector2Array()
 	for node: Variant in entities:
 		if not (node is Node) or not is_instance_valid(node):
 			continue
@@ -76,7 +79,10 @@ func step(entities: Array, tick: int) -> void:
 		ground.append(AttackComponent._ground_of(node))
 		teams.append(AttackComponent._team_of(node))
 		layers.append(TargetLayers.of(node))
+		radii.append(TargetExtents.radius_of(node))
+		sizes.append(TargetExtents.size_of(node))
 	bridge.set_targets(ids, ground, teams, layers)
+	bridge.set_target_extents(radii, sizes)
 	_sync_components()
 	var decisions := bridge.step(tick)
 	var stepped: PackedInt64Array = decisions["ids"]

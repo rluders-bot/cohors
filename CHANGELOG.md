@@ -85,6 +85,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   C# `DamageAbsorbed` and `ShieldBroken` records carry `DamageType` and `Kind` (trailing, with defaults), so a
   shield presenter can tell hits apart also when the layers absorb the whole hit (#393). `SHIELD_RESTORED` is
   unchanged; existing keys and positional arguments are unchanged.
+- **Target extents (#380).** Attack range is measured to the nearest point of a target's extent, so a melee unit
+  beside a building's wall reaches it. `TargetExtent` (a radius for units, an axis-aligned rectangle for footprints,
+  or both) on `TargetState.Extent`; `AttackRules.InRange` is the one rule for `AttackRules.Check` (`AttackSystem`,
+  `AttackBridge`), the acquisition scan, the leash and the attack decision, and the line of fire ends at the same
+  point (`AttackRules.LineOfFireSegment`), so a building does not block shots at itself. `TargetAcquisition.MaxTargetExtent`
+  widens scans; `TargetAcquisitionBridge.set_target_extents`. Node entities: `target_radius` and `target_size`
+  exports on `BaseEntity` and `UnitEntity2D`, read by `TargetExtents`. Without an extent nothing changes. The
+  combat demo's target is a building with a footprint that Alpha strikes from beside its wall.
+- `AttackTarget.get_target_entity()` returns the held entity (#380).
 
 ### Changed
 
@@ -99,6 +108,12 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   (`EconomyModule.new()`, `PopulationModule.new()`) and can type variables with them, instead of loading
   `res://addons/cohors/dotnet/Economy/*.cs` by path. Loading by path still works. The base builder and
   harvesting demos and the economy tutorial use the names.
+- `AttackTarget.target` accepts any `BaseEntity`, buildings included; before, a building silently became no target.
+  `get_target_unit()` returns the entity only when it is a `UnitEntity`. `ProjectileAttackComponent.launch` fires at
+  any held entity (#380).
+- `AttackBridge.in_range` and `AttackBridge.check` take the target's extent as two more arguments,
+  `targetRadius` and `targetSize` (pass `0.0, Vector2.ZERO` for the old behaviour). A `TargetAcquisitionBridge`
+  chase moves to the nearest point of the target's extent (its position without one) (#380).
 - `DamageResult` has an `Absorbed` property, and `Ignored` is false for a hit a layer absorbed. With layers,
   `Requested` is the resolved amount that reached health; `DamageModelBridge.apply_typed_damage` adds `absorbed`
   and `layers` to its result. Results for entities without a layer are unchanged.

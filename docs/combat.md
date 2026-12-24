@@ -233,7 +233,9 @@ attacker may hit a target and then apply damage through the damage model above. 
   `AttackProfile.TargetLayers`, otherwise the attack fails with `target_layer` (before range, so a weapon
   never chases a target it can never hit). See [Target layers](#target-layers-338).
 - **Range** is a ground-plane distance in world units (2D: x,y; 3D: x,z), compared as
-  `dx² + dy² <= Range²`: a target exactly at `Range` is in range. Entity radii are not added.
+  `dx² + dy² <= Range²`: a target exactly at `Range` is in range. It is measured from the attacker's position to
+  the nearest point of the target's extent (#380, see [Target extents](#target-extents-380)); without an extent,
+  to the target's position. The attacker's own size is not added.
 - **3D height rule:** height does not change range. `AttackProfile.MaxHeightDifference` is infinite by
   default (ignored); when finite, `|Δheight|` above it fails with `height_out_of_range`.
 - **Cooldown:** `AttackModel.Start()` after a landed attack, `Tick(delta)` with caller-supplied seconds.
@@ -251,10 +253,38 @@ attacker may hit a target and then apply damage through the damage model above. 
   `line_of_fire_blocked`, `line_of_fire_unavailable` (direct-fire weapons only, see below).
   `on_cooldown` is reported to the attacker but not published as an order failure.
 - `AttackTarget` is a shared handle: it holds an `EntityId` (or a fixed point), never a copied position
-  or health. Every attacker or projectile holding the same instance resolves it through an
+  or health. The GDScript `AttackTarget` holds any `BaseEntity` (a unit or a building, #380) or a `Vector3`:
+  `get_target_entity()` returns the entity, `get_target_unit()` only a `UnitEntity`. Every attacker or projectile holding the same instance resolves it through an
   `ITargetSource` on each check, so they all see the target move or die; `Retarget` switches all holders.
   A point target is range-checked only and cannot be damaged (projectile resolution is M6-03).
 - These rules validate a target the game already chose. Choosing one is [target acquisition](#target-acquisition-and-stances-339).
+
+## Target extents (#380)
+
+A large target is reached from beside it, not from its centre. `TargetState.Extent` (`TargetExtent`) is the shape
+a target occupies on the ground plane around its position: a `Radius` (a unit), a rectangle of half sizes
+`HalfSize` aligned with the ground axes (a building footprint; `TargetExtent.Rectangle(size)` takes the full
+size), or both (the rectangle grown by the radius). The default is a point, so content without an extent behaves
+as before. Negative and non-finite sizes count as 0.
+
+- **One rule:** `AttackRules.InRange(from, target, range)` compares the squared distance from `from` to
+  `TargetState.NearestPoint(from)` (the attacker's own position when it stands inside the extent) with `range²`.
+  `AttackRules.Check` (so `AttackSystem` and `AttackBridge`), `TargetAcquisition`'s scan, reach (leash) and
+  attack decision, and `NearestTargetPriority` all use it.
+- **Line of fire:** the segment ends at the nearest point (`AttackRules.LineOfFireSegment`). Endpoint cells are
+  ignored (`LineOfFirePolicy.Default`), so a building whose cells are occluders does not block shots at itself.
+- **Acquisition:** the spatial index stores centres, so `TargetAcquisition.MaxTargetExtent` (the largest
+  `TargetExtent.BoundingRadius` among the targets) widens each scan query; the extent then filters by the edge.
+  A chase (`StanceAction.Chase`) moves to the nearest point. `TargetAcquisitionBridge.set_target_extents(radii,
+  sizes)`, called after `set_targets`, sets both.
+- **Node entities:** `TargetExtents` (`features/combat/target_extents.gd`) reads an entity's `target_radius` and
+  `target_size` (full width and depth); `BaseEntity` and `UnitEntity2D` export both. `AttackComponent`
+  (`check_target`, `target_in_range`, `try_attack`) and `TargetAcquisitionFeed` pass them to `AttackBridge` and
+  `TargetAcquisitionBridge`.
+- **Not covered:** abilities (`AbilityBridge`), area damage and cover still measure to the target's position.
+- **Tests:** `tests/csharp/TargetExtentTest.cs` (circle, rectangle, corners, inside, both, none, line of fire,
+  acquisition, and the node and simulation paths giving the same answer over a grid of positions) and
+  `tests/gdscript/test_attack_target_extent.gd` (3D and 2D components, a building held by an `AttackTarget`).
 
 ## Target layers (#338)
 
@@ -363,7 +393,8 @@ types, no clocks, no randomness.
   `MaxResults` to your density to avoid the second query. A candidate counts when the `ITargetSource` reports a
   live entity (`TargetState.Alive`, `IsEntity`) of another team, on a layer of the weapon's
   `AttackProfile.TargetLayers`, that the attacker's team sees (`ITeamVisibility`). Distances use the source's
-  positions.
+  positions, measured to the nearest point of each target's extent (#380); the query reaches
+  `MaxTargetExtent` farther so a large target whose edge is in the radius is found.
 - **Visibility:** `VisionBackendVisibility` reads `IVisionBackend.IsEntityVisible` (the state of its last
   `Compute`, so one snapshot per tick); `TeamVisibility.All` is for games without fog. Nothing is acquired, or
   kept, through fog or walls. `TargetAcquisitionBridge` starts with `TeamVisibility.None` (fails closed).
@@ -385,10 +416,11 @@ types, no clocks, no randomness.
   update, without waiting for a scan tick, when the unit has no target and the attacker passes the same filters
   and reach (return fire).
 - **Decision:** `StanceDecision(Target, Action, MoveTo)`: `Attack` when the target is within weapon range (the
-  same `dx² + dy² <= Range²` rule as the attack check), `Chase` toward the target otherwise, `Return` to the anchor,
+  same `AttackRules.InRange` rule as the attack check, to the edge of its extent), `Chase` toward the target's
+  nearest point otherwise, `Return` to the anchor,
   or `Idle`. The host moves the unit and calls the attack path; acquisition never moves or damages anything.
 - **GDScript:** `TargetAcquisitionBridge` holds the target table (`set_targets`, the same arrays as
-  `AreaDamageBridge`), a spatial hash and the state of every unit (`set_unit(id, settings)`); `step(tick)` updates
+  `AreaDamageBridge`, then `set_target_extents`, #380), a spatial hash and the state of every unit (`set_unit(id, settings)`); `step(tick)` updates
   every unit in packed `EntityId` order in one call and returns parallel arrays. `UnitStances` holds the stance and
   action values. The combat demo drives red's guards (hold) and a sentry (aggressive) with it.
 - **Node entities:** `AttackComponent.stance` (`UnitStances.Stance`, `PASSIVE` by default, so existing content
@@ -441,7 +473,7 @@ cost about 25-35 % more (4.7 ms p95, 40 ms p99).
 |---|---|---|
 | Simulation entity | `AttackSystem.TryAttack(attackerId, state, model, target)` | `AttackStarted`, `AttackCompleted`, `AttackFailed` buffers, plus the damage model's `DamageApplied`/`EntityDestroyed` (E-04) |
 | Node entity | `AttackComponent.try_attack(target)` (`MeleeAttackComponent.attack`) via `AttackBridge` | `ORDER_FAILED` on the component's `event_channel`; damage through the target's `DamageableComponent` |
-| Node entity, ranged | `ProjectileAttackComponent.launch(simulation, target_id, target)` spawns through `ProjectileSimulationBridge`; an optional `AttackTarget` (which must hold a unit; point handles are refused) is validated by the same `AttackBridge` rules | `projectile_launched(id)`; hits, timeouts and the damage sink are in [projectiles.md](projectiles.md). The host must provide targets (`set_targets`) and call `set_damage_sink` (`func(target, amount, source, damage_type) -> int`); without a sink a hit applies zero damage |
+| Node entity, ranged | `ProjectileAttackComponent.launch(simulation, target_id, target)` spawns through `ProjectileSimulationBridge`; an optional `AttackTarget` (which must hold an entity, a unit or a building; point handles are refused) is validated by the same `AttackBridge` rules | `projectile_launched(id)`; hits, timeouts and the damage sink are in [projectiles.md](projectiles.md). The host must provide targets (`set_targets`) and call `set_damage_sink` (`func(target, amount, source, damage_type) -> int`); without a sink a hit applies zero damage |
 
 `attack_failed(reason)` and `applied_damage(damage)` / `projectile_launched(id)` signals remain for
 one milestone. Tests: `tests/csharp/AttackSystemTest.cs`, `tests/gdscript/test_attack_component.gd`.

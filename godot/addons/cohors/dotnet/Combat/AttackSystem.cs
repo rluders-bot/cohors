@@ -211,10 +211,11 @@ public sealed class AttackSystem
 	}
 
 	// Visibility never reaches here: only the snapshot decides. Runs after range/height/team and before the
-	// cooldown starts, so a blocked attempt costs nothing.
+	// cooldown starts, so a blocked attempt costs nothing. The segment ends at the nearest point of the target's
+	// extent (#380), so a building does not block shots at itself.
 	private AttackFailure CheckLineOfFire(EntityId attackerId, in AttackerState attacker, in TargetState target, EntityId targetId)
 	{
-		var query = new LineOfFireQuery(attacker.Ground, attacker.Height, target.Ground, target.Height, attackerId, targetId);
+		var query = AttackRules.LineOfFireSegment(attacker, target, attackerId, targetId);
 		var failure = AttackRules.CheckLineOfFire(Geometry, query, out var answer);
 		LastLineOfFire = answer;
 		return failure;

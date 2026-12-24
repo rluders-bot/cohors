@@ -5,6 +5,12 @@ class_name BaseEntity
 @export var is_active: bool = true
 
 @export var sight_range : int = 2
+## Target extent (#380, TargetExtents): attacks measure range to the nearest point of this shape on the (x, z)
+## plane instead of the entity's position. A radius for units, in metres; 0 is a point.
+@export_range(0, 10, 0.05, "or_greater") var target_radius: float = 0.0
+## Target extent (#380): a footprint rectangle centred on the entity, aligned with the x and z axes, full width
+## and depth in metres, for buildings. Vector2.ZERO is no rectangle.
+@export var target_size: Vector2 = Vector2.ZERO
 
 var components : Array[Node] = []
 

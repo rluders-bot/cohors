@@ -17,8 +17,8 @@ var projectile_simulation: ProjectileSimulationBridge
 ## Spawns a projectile from the owner toward `target_id` (an EntityId) in `simulation`. The component
 ## only spawns; hit resolution and damage belong to the simulation (M6-03). When `target` is given, it is
 ## validated (range, team, cooldown, line of fire when required) through the shared attack rules first, and the cooldown starts.
-## A target handle must hold a unit: its ID replaces `target_id`, so the validated entity is the one that is
-## hit. A point handle is refused (`target_missing`) because a point cannot be damaged. A blast projectile
+## A target handle must hold an entity (a unit or a building): its ID replaces `target_id`, so the validated
+## entity is the one that is hit. A point handle is refused (`target_missing`) because a point cannot be damaged. A blast projectile
 ## (`ProjectileData.blast_radius`, #341) spares the owner's team. The projectile carries `target_layers` (#338),
 ## so a target that changes layer in flight (an aircraft taking off) is not damaged.
 func launch(simulation: ProjectileSimulationBridge, target_id: int, target: AttackTarget = null) -> bool:
@@ -27,14 +27,14 @@ func launch(simulation: ProjectileSimulationBridge, target_id: int, target: Atta
 	if target != null:
 		var reason := check_attack_target(target)
 		if not reason.is_empty():
-			_fail(reason, target.get_target_unit())
+			_fail(reason, target.get_target_entity())
 			return false
 	if target != null:
-		var unit := target.get_target_unit()
-		if unit == null:
+		var entity := target.get_target_entity()
+		if entity == null:
 			_fail("target_missing", null)
 			return false
-		target_id = unit.entity_id
+		target_id = entity.entity_id
 	var source: int = BaseComponent.entity_id_of(owner)
 	var id: int = projectile.spawn(simulation, source, target_id, _start_position(), _team_of(owner), target_layers)
 	if not EntityId.is_valid(id):
