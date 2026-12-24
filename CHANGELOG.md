@@ -44,6 +44,14 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   events: `DamageAbsorbed`/`DAMAGE_ABSORBED`, `ShieldBroken`/`SHIELD_BROKEN`, `ShieldRestored`/`SHIELD_RESTORED`;
   `DAMAGE_APPLIED` keeps meaning health removed. Entities without a layer behave exactly as before. The combat
   demo's target carries an energy shield. See [docs/combat.md](docs/combat.md#absorption-layers-shields-and-barriers-378).
+- **Area scatter (#379).** `AreaScatter3D`, a map-authoring `@tool` node: seeded ground cover (grass, rocks,
+  trees, debris) over a rectangle or polygon, drawn as one `MultiMeshInstance3D` per layer, mesh and chunk so
+  large maps cull by chunk. `AreaScatterLayer` sets the meshes, density, least spacing, random yaw and scale,
+  seed, a mask texture with a threshold, and an optional filter on walkable or blocked `NavigationWorld` cells;
+  exclusion rectangles and circles grow by a margin. The instance count is capped (`max_instances`) and
+  reported (`instance_count()`, `is_capped()`, `generated`); `clear_area(rect)` removes the cover under a new
+  building at runtime, and **Bake** keeps the MultiMeshes as plain nodes. Demo: `demo/area_scatter/`. See
+  [Map authoring](website/content/docs/systems/map-authoring.mdx#area-scatter).
 - `IDamageResolver.ResolveAgainst(request, layerArmor)`, a default interface method (it calls `Resolve`), runs once
   per absorption layer a hit reaches; `DamageTypeMatrixResolver` resolves it against the layer's class.
 - Combat: `DAMAGE_APPLIED` and `ENTITY_DESTROYED` (E-04) carry `payload.damage_type` (`StringName`, empty
