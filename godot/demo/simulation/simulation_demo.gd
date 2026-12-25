@@ -6,7 +6,9 @@ extends Node
 ## to the point (one batch); Shift + right click appends the point as a waypoint (OrderPolicy.APPEND) and
 ## the selected units' routes are drawn with numbered markers. A + right click attack-moves (#340: the
 ## route legs are drawn in the attack-move colour), H holds position (Shift + H holds at the end of the
-## routes). Keys: R restarts the scenario, Ctrl + A selects every unit.
+## routes). The on-screen "Attack-move" button starts the CommandManager's targeting mode (#408): the next
+## left click on the map attack-moves the selection there (Shift appends it), right click or Esc cancels.
+## Keys: R restarts the scenario, Ctrl + A selects every unit.
 ##
 ## The overlay is a live read-out. The measured, reproducible numbers come from the benchmark scenarios
 ## (simulation_demo_2d, simulation_demo_3d); see docs/performance/simulation-demo/README.md.
@@ -19,6 +21,7 @@ const SAMPLE_WINDOW := 120
 
 var world: SimulationDemoWorld
 var _label: Label
+var _attack_move_button: Button
 var _frame_ms := PackedFloat32Array()
 
 
@@ -30,6 +33,17 @@ func _ready() -> void:
 	_label.add_theme_constant_override(&"shadow_offset_y", 1)
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
+	_attack_move_button = Button.new()
+	_attack_move_button.text = "Attack-move"
+	_attack_move_button.focus_mode = Control.FOCUS_NONE
+	_attack_move_button.anchor_top = 1.0
+	_attack_move_button.anchor_bottom = 1.0
+	_attack_move_button.offset_left = 12.0
+	_attack_move_button.offset_top = -48.0
+	_attack_move_button.offset_right = 132.0
+	_attack_move_button.offset_bottom = -12.0
+	_attack_move_button.pressed.connect(_on_attack_move_pressed)
+	layer.add_child(_attack_move_button)
 	add_child(layer)
 	_start()
 
@@ -67,8 +81,10 @@ func _process(delta: float) -> void:
 		"tick %d: simulation %.2f ms, snapshot %.2f ms, presentation %.2f ms" % [world.total_ticks, world.last_sim_usec / 1000.0, world.last_snapshot_usec / 1000.0, world.last_present_usec / 1000.0],
 		"stages (ms): " + ", ".join(stages),
 		"frame p95 (last %d): %.2f ms; FPS %d; instances %d; nodes %d" % [sorted.size(), p95, Engine.get_frames_per_second(), world.backend.instance_count(), world.node_count()],
-		"selected %d   [click/drag] select  [right click] move  [shift + right click] add waypoint  [A + right click] attack-move  [H] hold  [ctrl + A] all  [R] restart" % world.selection.get_selected_ids().size(),
+		"selected %d   [Attack-move button] then click: attack-move   [click/drag] select  [right click] move  [shift + right click] add waypoint  [A + right click] attack-move  [H] hold  [ctrl + A] all  [R] restart" % world.selection.get_selected_ids().size(),
 	]
+	if world.is_built() and world.commands.is_targeting():
+		lines.append("targeting %s: [click] the point  [shift + click] append  [right click / Esc] cancel" % world.commands.get_targeting_type())
 	if not world.get_error().is_empty():
 		lines.append("ERROR: " + world.get_error())
 	_label.text = "\n".join(lines)
@@ -90,6 +106,14 @@ func _start() -> void:
 		push_error("SimulationDemo: " + error)
 		return
 	world.add_fixed_camera()
+	world.commands.targeting_cursors = {Command.ATTACK_MOVE: Input.CURSOR_CROSS}
+
+
+## The command card's "Attack-move": targeting starts (nothing happens without a selection), and the next
+## click on the map is the order.
+func _on_attack_move_pressed() -> void:
+	if world != null and world.is_built():
+		world.commands.begin_targeting(Command.ATTACK_MOVE)
 
 
 ## One MOVE for the whole selection to the ground point under the cursor: one command, one batch. With

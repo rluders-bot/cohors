@@ -36,6 +36,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   lists an owner's live slots in slot order (`slot`, `ability_id`, `target_kind`, `passive`,
   `cooldown_remaining`, `charges`), empty for an unknown owner; `AbilityRuntime.CopySlots` is the C# read
   behind it.
+- **Targeting mode for orders that need a target (#408).** `CommandManager.begin_targeting(order_type,
+  payload)` lets a button start a `MOVE`, `ATTACK_MOVE` or the new `Command.ABILITY`: the next left click on
+  the world issues it through the usual queue, validation and batch (Shift appends it, a replay is unchanged),
+  and right click, Esc (`cancel_targeting_action`) or `cancel_targeting()` cancels. `is_targeting()` and the
+  `targeting_changed(order_type)` signal follow it, `targeting_cursors` shows a cursor per order type (with
+  `targeting_cursor_hotspots`, and `default_cursor` for a game's own arrow at the end), and
+  clicks on HUD controls neither fire nor end it. An `ABILITY` command is submitted to the manager's
+  `abilities` (`AbilityRuntimeBridge`) with the clicked point or entity. The simulation demo has an
+  on-screen "Attack-move" button that uses it.
 - **Team stocks and stock change events (#406).** `EconomyModule.create_team_stock(team, capacity)` creates
   the one stock a team owns (a second call, or a negative team, returns -1), `stock_of_team(team)` returns its
   handle and `team_of_stock(stock)` its owner (-1 for either when there is none); the handle API is unchanged.

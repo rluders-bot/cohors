@@ -63,7 +63,8 @@ Subclass it for game rules and call `super.validate()` first.
 - **Dispatch** (each frame while the queue is not empty):
   - accepted commands emit `ORDER_ISSUED` on `order_events`;
   - each recorded recipient that is still alive and owned gets
-    `_on_command_issued(type, target, context)`, where `target` is the position or the target entity;
+    `_on_command_issued(type, target, context)`, where `target` is the position or the target entity
+    and `context.payload` the command's payload when it has one;
   - rejected commands emit `ORDER_FAILED` with the reason and are never dispatched.
 - **Queued orders (M8-02):** MOVE carries a `policy` and `STOP` cancels the recipients' orders; both reach
   simulated units in the same batched call (one MOVE batch and one STOP batch per run, in queue order).
@@ -80,7 +81,29 @@ Subclass it for game rules and call `super.validate()` first.
   Shift held. Simulated units take both in the same one batch per dispatch as their MOVEs, one kind per row
   (`submit_move_orders(..., kinds)`); Node entities get `_on_command_issued("attack_move", position, context)`
   and `_on_command_issued("hold", null, context)`. What the orders do is in [orders.md](orders.md#attack-move-and-hold-position-340).
+- **Targeting (#408):** `begin_targeting(order_type, payload := {})` lets a button start an order that needs a
+  target (`TARGETED_TYPES`: MOVE, ATTACK_MOVE, ABILITY). While `is_targeting()`, the next `select` press that
+  reaches the world (left click) issues it through `issue_hit` with the held modifiers' policy (Shift
+  appends), the formation, the validator and the one batch per dispatch, so the simulation's command log
+  gets the same rows as from A + right click and a replay is unchanged. A `command` press (right click),
+  `cancel_targeting_action` (`ui_cancel`, Esc) or `cancel_targeting()` cancels; an empty selection cancels
+  too. `targeting_changed(order_type)` reports the start and the end (`&""`). The input is read in
+  `_unhandled_input`, so a click on a HUD control neither fires nor ends targeting (#383); the manager must
+  come after the SelectionManager in the tree to take the click first. A click where nothing is pickable
+  targets the ground point under the cursor (`Picking.screen_to_world`). `targeting_cursors` maps an order
+  type to an `Input.CursorShape` or a `Texture2D` shown while targeting (the arrow comes back at the end).
+  A texture's hotspot is its centre unless `targeting_cursor_hotspots` gives one; at the end it gives way
+  to `default_cursor` (with `default_cursor_hotspot`), or the system arrow when that is null, because
+  Godot cannot read back a game's own arrow. A game that manages its own cursor can leave
+  `targeting_cursors` empty and follow `targeting_changed`.
+- **Abilities (#408):** `Command.ABILITY` activates `payload.slot` of `payload.owner` (default: the first
+  selected entity) at the clicked point (`payload.target_kind` `Command.ABILITY_TARGET_POINT`, the default)
+  or entity (`ABILITY_TARGET_ENTITY`). It is validated (`invalid_ability` without a slot,
+  `target_missing`, `invalid_target_kind`, `out_of_bounds`) and queued like any command, and dispatch
+  submits it to `abilities` (an `AbilityRuntimeBridge`), whose rules decide the activation at its next tick.
+  Without `abilities` it fails with `no_ability_runtime`.
 - **Clearing:** the queue clears when the selection becomes empty or the team changes.
 
 Tests: `tests/gdscript/test_command_queue.gd`, including an end-to-end move in the 3D sandbox;
-`tests/gdscript/test_attack_move_and_hold.gd` for attack-move and hold.
+`tests/gdscript/test_attack_move_and_hold.gd` for attack-move and hold; `tests/gdscript/test_command_targeting.gd`
+for targeting, with real input events and a HUD button.

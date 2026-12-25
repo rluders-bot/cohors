@@ -22,7 +22,10 @@ seeded, so a run repeats from the commit and the seed.
 **Controls:** left click or drag selects units (by ID, through the spatial index); right click sends the
 selection to the point as one command; Shift + right click appends the point as a waypoint
 (`OrderPolicy.APPEND`); `A` + right click attack-moves the selection (`Command.ATTACK_MOVE`, #340) and `H`
-holds position (`Command.HOLD`; Shift + `H` holds at the end of the routes); `Ctrl` + `A` selects every unit;
+holds position (`Command.HOLD`; Shift + `H` holds at the end of the routes); the on-screen **Attack-move**
+button starts the `CommandManager`'s targeting mode (#408, with a cross cursor): the next left click on the map
+attack-moves the selection there (Shift + click appends it), right click or Esc cancels, and a click on the
+button itself never selects or orders; `Ctrl` + `A` selects every unit;
 `R` restarts the scenario. The routes of the selected units are drawn with numbered markers (`RouteMarkers2D` /
 `RouteMarkers3D`, see `docs/orders.md`), attack-move legs in their own colour; the next scripted leg replaces
 them. The demo has no enemies, so an attack-move walks like a move here: the engagement itself is

@@ -8,7 +8,8 @@ class_name CommandManager
 ##
 ## Recipients must implement `_on_command_issued(command: String, target: Variant, context:
 ## Dictionary)`; target is the position for MOVE and ATTACK_MOVE, the target entity for ATTACK and FOLLOW,
-## and null for STOP and HOLD.
+## and null for STOP and HOLD. A command with a payload (formation slot, targeting payload) passes it as
+## `context.payload`.
 ##
 ## With a `formation` layout, a MOVE for two or more units becomes a group order (M3-07):
 ## FormationAssignment places the units in the layout's slots around the picked point, and the
@@ -42,10 +43,37 @@ class_name CommandManager
 ## (SimulationFacade.ORDER_KIND_ATTACK_MOVE / ORDER_KIND_HOLD) in the same one batch per dispatch as their
 ## MOVEs, one kind per row; Node entities get `_on_command_issued("attack_move", position, context)` and
 ## `_on_command_issued("hold", null, context)`.
+##
+## Targeting (#408): `begin_targeting(order_type, payload)` lets a button start an order that needs a target
+## (MOVE, ATTACK_MOVE or ABILITY). While it lasts, the next `select` press that reaches the world (left
+## click) issues that order at the clicked point or entity through `issue_hit`, so it takes the queue policy
+## of the held modifiers (Shift appends), the formation, the validation and the one batch per dispatch of
+## a right-click order, and the simulation's command log records the same rows: a replay is unchanged. A
+## `command` press (right click) or `cancel_targeting_action` (Esc) cancels instead; either way targeting
+## ends and `targeting_changed` reports it. The input is read in `_unhandled_input`, so a click a control
+## handled (a HUD button) neither fires nor ends it (#383). The manager takes the click before the
+## SelectionManager only when it comes after it in the tree (later nodes get unhandled input first), as in
+## the demos. `targeting_cursors` can show a cursor per order type while targeting. A point order the
+## picking misses (no collider under the cursor) goes to the ground point under it
+## (`Picking.screen_to_world`), so targeting also works on a map without ground colliders.
+##
+## Abilities (#408): ABILITY targeting needs `abilities` (an AbilityRuntimeBridge) and `payload.slot`;
+## `payload.target_kind` is Command.ABILITY_TARGET_POINT (default) or ABILITY_TARGET_ENTITY, and
+## `payload.owner` the caster (default: the first selected entity). The command is validated and queued like
+## any order, and dispatch submits it to the bridge with the clicked point or entity; the bridge's own rules
+## (range, target rule, cooldown) decide the activation at its next tick.
+
+## Emitted when targeting starts (the order type) and when it ends, by a click, a cancel or a selection that
+## became empty (&"").
+signal targeting_changed(order_type: StringName)
 
 const REASON_QUEUE_FULL := "queue_full"
 ## A formation MOVE whose layout yields no slot for the live, owned recipients (an invalid layout).
 const REASON_NO_FORMATION_SLOTS := "no_formation_slots"
+## An ABILITY command and no `abilities` bridge to submit it to.
+const REASON_NO_ABILITY_RUNTIME := "no_ability_runtime"
+## The order types `begin_targeting` accepts: the ones that take a clicked point or entity.
+const TARGETED_TYPES: Array[StringName] = [Command.MOVE, Command.ATTACK_MOVE, Command.ABILITY]
 ## The simulation order kind of each command type a simulated unit takes in the order batch.
 const SIM_KINDS := {
 	Command.MOVE: SimulationFacade.ORDER_KIND_MOVE,
@@ -87,6 +115,25 @@ const SIM_KINDS := {
 @export var attack_move_action: StringName = &"attack_move"
 ## InputMap action that issues a HOLD for the selection (#340). A missing action means no hold from input.
 @export var hold_action: StringName = &"hold_position"
+## InputMap action that cancels targeting (#408), besides a right click. A missing action means only the
+## right click and `cancel_targeting()` cancel.
+@export var cancel_targeting_action: StringName = &"ui_cancel"
+## Cursor per targeted order type while targeting (#408): order type -> Input.CursorShape (int) or a
+## Texture2D. When targeting ends, a shape is set back to Input.CURSOR_ARROW and a texture replaced by
+## `default_cursor`. Order types without an entry keep the cursor. A game that manages its own cursor
+## can leave this empty and follow `targeting_changed` instead.
+@export var targeting_cursors: Dictionary = {}
+## Hotspot per order type for a Texture2D in `targeting_cursors`: order type -> Vector2 in texture
+## pixels. An order type without an entry uses the texture's centre, which suits a crosshair.
+@export var targeting_cursor_hotspots: Dictionary = {}
+## The custom arrow cursor a targeting texture gives way to when targeting ends; null restores the
+## system arrow. Set it when the game uses its own arrow (Godot cannot read back the previous one).
+@export var default_cursor: Texture2D
+## Hotspot of `default_cursor`, in texture pixels.
+@export var default_cursor_hotspot := Vector2.ZERO
+
+## The AbilityRuntimeBridge ABILITY commands are submitted to; optional (#408).
+var abilities: RefCounted
 
 var validator := CommandValidator.new()
 var queue: CommandQueue
@@ -97,6 +144,11 @@ var sim_batch_count := 0
 
 var _selection: Array[int] = []
 var _registry: EntityRegistry
+## The order type being targeted, or &"" (#408), and its payload.
+var _targeting_type: StringName = &""
+var _targeting_payload := {}
+## The cursor `targeting_cursors` applied for the current targeting, or null.
+var _targeting_cursor: Variant = null
 
 
 func _ready() -> void:
@@ -107,18 +159,122 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	cancel_targeting()
 	if selection_events != null:
 		selection_events.unsubscribe(_on_selection_event)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("command"):
+	if is_targeting() and _targeting_input(event):
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("command"):
 		var screen_position: Vector2 = event.position if event is InputEventMouse else get_viewport().get_mouse_position()
 		issue_at(screen_position, input_policy(), input_order_type())
 	elif _has_action(hold_action) and event.is_action_pressed(hold_action) and not _selection.is_empty():
 		# Not an exact match: Shift + H is the appended hold.
 		issue_hold(input_policy())
 		get_viewport().set_input_as_handled()
+
+
+## While targeting: a `select` press issues the targeted order, a `command` press or `cancel_targeting_action`
+## cancels. True when the event was used.
+func _targeting_input(event: InputEvent) -> bool:
+	if event.is_action_pressed("select"):
+		issue_targeted(event.position if event is InputEventMouse else get_viewport().get_mouse_position(), input_policy())
+		return true
+	if event.is_action_pressed("command") or (_has_action(cancel_targeting_action) and event.is_action_pressed(cancel_targeting_action)):
+		cancel_targeting()
+		return true
+	return false
+
+
+## Starts targeting `order_type` (one of TARGETED_TYPES) for the current selection (#408): the next world
+## click issues it with `payload` (see the class notes). A new call replaces the current targeting. Returns
+## false, and changes nothing, for another type, an empty selection, or an ABILITY without `abilities` or
+## an integer `payload.slot`.
+func begin_targeting(order_type: StringName, payload: Dictionary = {}) -> bool:
+	if not order_type in TARGETED_TYPES:
+		push_error("CommandManager: %s is not a targeted order type" % order_type)
+		return false
+	if _selection.is_empty():
+		return false
+	if order_type == Command.ABILITY and (abilities == null or not payload.get("slot") is int):
+		push_error("CommandManager: ability targeting needs `abilities` and an integer payload.slot")
+		return false
+	_restore_cursor()
+	_targeting_type = order_type
+	_targeting_payload = payload.duplicate(true)
+	var cursor: Variant = targeting_cursors.get(order_type)
+	if cursor is Texture2D:
+		var hotspot: Variant = targeting_cursor_hotspots.get(order_type)
+		if not hotspot is Vector2:
+			hotspot = Vector2(cursor.get_size()) / 2.0
+		_apply_custom_cursor(cursor, hotspot)
+		_targeting_cursor = cursor
+	elif cursor is int:
+		Input.set_default_cursor_shape(cursor)
+		_targeting_cursor = cursor
+	targeting_changed.emit(order_type)
+	return true
+
+
+## Ends targeting without issuing anything; does nothing when not targeting.
+func cancel_targeting() -> void:
+	if is_targeting():
+		_end_targeting()
+
+
+func is_targeting() -> bool:
+	return not _targeting_type.is_empty()
+
+
+## The order type being targeted, or &"".
+func get_targeting_type() -> StringName:
+	return _targeting_type
+
+
+## The cursor applied for the current targeting (an Input.CursorShape or a Texture2D), or null.
+func get_targeting_cursor() -> Variant:
+	return _targeting_cursor
+
+
+## Ends targeting and issues the targeted order at `screen_position` with `policy`, as the targeting click
+## does. Returns the commands that entered the queue; empty when not targeting.
+func issue_targeted(screen_position: Vector2, policy: int = Command.POLICY_REPLACE) -> Array[Command]:
+	if not is_targeting():
+		return [] as Array[Command]
+	var order_type := _targeting_type
+	var payload := _targeting_payload
+	_end_targeting()
+	pick_count += 1
+	var picking := Picking.for_viewport(get_viewport())
+	var hit: Dictionary = picking.pick(screen_position, picking_profile.command_mask)
+	if hit.get("collider") == null:
+		# Nothing pickable under the cursor: a point order goes to the ground point there.
+		var ground: Variant = picking.screen_to_world(screen_position)
+		if ground != null:
+			hit = {"position": ground}
+	return issue_hit(hit, policy, order_type, payload)
+
+
+func _end_targeting() -> void:
+	_restore_cursor()
+	_targeting_type = &""
+	_targeting_payload = {}
+	targeting_changed.emit(&"")
+
+
+func _restore_cursor() -> void:
+	if _targeting_cursor is Texture2D:
+		_apply_custom_cursor(default_cursor, default_cursor_hotspot if default_cursor != null else Vector2.ZERO)
+	elif _targeting_cursor is int:
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	_targeting_cursor = null
+
+
+## Sets the custom arrow cursor (null: the system arrow). The one place targeting changes a texture cursor.
+func _apply_custom_cursor(texture: Texture2D, hotspot: Vector2) -> void:
+	Input.set_custom_mouse_cursor(texture, Input.CURSOR_ARROW, hotspot)
 
 
 ## The policy the held modifiers ask for (MOVE, ATTACK_MOVE, HOLD): POLICY_APPEND while `queue_action` is
@@ -148,15 +304,29 @@ func get_selection() -> Array[int]:
 
 
 ## Picks the target under `screen_position`, builds a command for the current selection, and
-## enqueues it. `order_type` is Command.MOVE (a MOVE, ATTACK or FOLLOW by what is under the cursor) or
-## Command.ATTACK_MOVE (to the picked point whatever is there). With a `formation`, a group MOVE or
-## ATTACK_MOVE is split into one command per slot first, queued as one batch. `policy` (Command.POLICY_*)
-## is the queue policy of a MOVE or ATTACK_MOVE, slot orders included; other types ignore it. Returns the
-## commands that entered the queue (also those that will be rejected); empty when the queue was full.
-func issue_at(screen_position: Vector2, policy: int = Command.POLICY_REPLACE, order_type: StringName = Command.MOVE) -> Array[Command]:
+## enqueues it. `order_type` is Command.MOVE (a MOVE, ATTACK or FOLLOW by what is under the cursor),
+## Command.ATTACK_MOVE (to the picked point whatever is there) or Command.ABILITY (see build_command). With a
+## `formation`, a group MOVE or ATTACK_MOVE is split into one command per slot first, queued as one batch.
+## `policy` (Command.POLICY_*) is the queue policy of a MOVE or ATTACK_MOVE, slot orders included; other
+## types ignore it. `payload` is copied into each command's payload. Returns the commands that entered the
+## queue (also those that will be rejected); empty when the queue was full or an ABILITY has no `abilities`
+## bridge.
+func issue_at(screen_position: Vector2, policy: int = Command.POLICY_REPLACE, order_type: StringName = Command.MOVE,
+		payload: Dictionary = {}) -> Array[Command]:
 	pick_count += 1
 	var hit: Dictionary = Picking.for_viewport(get_viewport()).pick(screen_position, picking_profile.command_mask)
-	var command := build_command(hit, order_type)
+	return issue_hit(hit, policy, order_type, payload)
+
+
+## issue_at for a picking hit already made (`collider` and `position`, or only a ground `position`).
+func issue_hit(hit: Dictionary, policy: int = Command.POLICY_REPLACE, order_type: StringName = Command.MOVE,
+		payload: Dictionary = {}) -> Array[Command]:
+	var command := build_command(hit, order_type, payload)
+	for key in payload:
+		command.payload[key] = payload[key]
+	if command.type == Command.ABILITY and abilities == null:
+		_on_rejected(command, REASON_NO_ABILITY_RUNTIME)
+		return [] as Array[Command]
 	if command.type in Command.QUEUEABLE:
 		command.policy = policy
 	if formation != null and command.type in [Command.MOVE, Command.ATTACK_MOVE] and command.recipients.size() > 1:
@@ -171,6 +341,9 @@ func issue_at(screen_position: Vector2, policy: int = Command.POLICY_REPLACE, or
 		for slot_command in slot_commands:
 			slot_command.issuer = command.issuer.duplicate()
 			slot_command.policy = policy
+			for key in payload:
+				if not slot_command.payload.has(key):
+					slot_command.payload[key] = payload[key]
 		return slot_commands if enqueue_batch(slot_commands) else [] as Array[Command]
 	return [command] as Array[Command] if enqueue(command) else [] as Array[Command]
 
@@ -186,15 +359,31 @@ func issue_hold(policy: int = Command.POLICY_REPLACE) -> Array[Command]:
 
 ## A command for the current selection from a picking hit: MOVE on a surface, ATTACK on another
 ## team's entity, FOLLOW on an own entity. With `order_type` Command.ATTACK_MOVE it is an ATTACK_MOVE to
-## the hit position, on a surface or an entity. Unknown targets leave the type empty, so validation fails.
-func build_command(hit: Dictionary, order_type: StringName = Command.MOVE) -> Command:
+## the hit position, on a surface or an entity. A hit with a position and no collider (the ground point
+## under the cursor) is a point: a MOVE or ATTACK_MOVE to it. With Command.ABILITY it is an ABILITY of
+## `payload.owner` (default: the first selected entity) at the hit position and, for an
+## ABILITY_TARGET_ENTITY `payload.target_kind`, the entity hit. Unknown targets leave the type empty, so
+## validation fails.
+func build_command(hit: Dictionary, order_type: StringName = Command.MOVE, payload: Dictionary = {}) -> Command:
 	var command := Command.create(&"", team, _selection)
 	command.issuer = _issuer()
 	var collider: Node = hit.get("collider")
-	if collider == null:
+	if collider == null and hit.get("position") == null:
 		return command
 	if order_type == Command.ATTACK_MOVE:
 		command.type = Command.ATTACK_MOVE
+		command.target_position = hit.get("position")
+		return command
+	if order_type == Command.ABILITY:
+		command.type = Command.ABILITY
+		var owner: Variant = payload.get("owner", _selection[0] if not _selection.is_empty() else EntityId.INVALID)
+		command.recipients.assign([owner] if owner is int and EntityId.is_valid(owner) else [])
+		command.target_position = hit.get("position")
+		if payload.get("target_kind", Command.ABILITY_TARGET_POINT) == Command.ABILITY_TARGET_ENTITY and collider != null:
+			command.target_id = _entity_id_for(collider)
+		return command
+	if collider == null:
+		command.type = Command.MOVE
 		command.target_position = hit.get("position")
 		return command
 	var target_id := _entity_id_for(collider)
@@ -296,6 +485,9 @@ func dispatch() -> void:
 	world.prefetch(queue.pending_recipients())
 	for command in queue.drain_valid(validator, world, _on_rejected):
 		_emit_issued(command)
+		if command.type == Command.ABILITY:
+			_submit_ability(command, world)
+			continue
 		var target: Variant = null
 		if command.type in [Command.MOVE, Command.ATTACK_MOVE]:
 			target = command.target_position
@@ -318,6 +510,8 @@ func dispatch() -> void:
 			stop_offsets = PackedInt32Array([0])
 		if command.payload.has("formation_slot"):
 			context["formation_slot"] = command.payload["formation_slot"]
+		if not command.payload.is_empty():
+			context["payload"] = command.payload
 		var row_start := stop_ids.size() if is_stop else sim_ids.size()
 		for id in command.recipients:
 			# Recorded IDs only; a recipient that died or changed team since validation is skipped.
@@ -349,6 +543,20 @@ func dispatch() -> void:
 		_submit_stops(stop_ids, stop_offsets)
 
 
+## Submits a validated ABILITY to `abilities` for each recipient still usable: the slot, the target kind,
+## the target entity and the point on the simulation plane.
+func _submit_ability(command: Command, world: EntityRegistryView) -> void:
+	if abilities == null:
+		_on_rejected(command, REASON_NO_ABILITY_RUNTIME)
+		return
+	var kind: int = command.payload.get("target_kind", Command.ABILITY_TARGET_POINT)
+	var point := _to_plane(command.target_position) if command.target_position != null else Vector2.ZERO
+	var target := command.target_id if kind == Command.ABILITY_TARGET_ENTITY else EntityId.INVALID
+	for id in command.recipients:
+		if validator.recipient_problem(command, id, world).is_empty():
+			abilities.submit(id, command.payload["slot"], kind, target, point.x, point.y)
+
+
 func _submit_moves(ids: PackedInt64Array, offsets: PackedInt32Array, targets: PackedVector2Array, policies: PackedInt32Array,
 		kinds: PackedInt32Array) -> void:
 	simulation.submit_move_orders(ids, offsets, targets, policies, kinds)
@@ -364,8 +572,10 @@ func _on_selection_event(event: GameEvent) -> void:
 	if event.name != GameEvents.SELECTION_CHANGED:
 		return
 	_selection.assign(event.payload["selected"])
-	if _selection.is_empty() and queue != null:
-		queue.clear()
+	if _selection.is_empty():
+		cancel_targeting()
+		if queue != null:
+			queue.clear()
 
 
 func _on_rejected(command: Command, reason: String) -> void:
