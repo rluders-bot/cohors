@@ -28,6 +28,11 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Minimap background (#386).** `Minimap.background_texture` (optional) stretches a picture of the ground
+  over the map rectangle, below the fog and the markers, over `Minimap.background_color` (default: the old
+  red fill, so a minimap without a texture looks as before). Both can be changed at runtime. The background
+  `ColorRect` in `minimap.tscn` is now named `BackgroundColor`. The 3D sandbox shows its ground texture on
+  the minimap.
 - **Battlefield marks (#377).** `BattlefieldMarks2D` and `BattlefieldMarks3D`: a destroyed entity throws
   pooled debris (meshes or sprites, no physics bodies) that lands on the ground and fades, and leaves a fading
   ground mark (a decal in 3D). A `DebrisProfile` per entity kind sets the pieces, their count, size, speed,
