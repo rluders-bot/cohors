@@ -309,6 +309,78 @@ public class GridVisionHeightTest
 		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue();
 	}
 
+	/// <summary>#421: a height-aware backend with blockers but no environment snapshot.</summary>
+	private static (NavigationWorld World, GridVisionBackend Vision) WallWithoutEnvironment(float top)
+	{
+		var world = new NavigationWorld(24, 24, 1f, 8);
+		var vision = new GridVisionBackend();
+		vision.Configure(world, 2);
+		vision.EnableHeightAware();
+		for (var y = 0; y < 24; y++)
+		{
+			world.SetBlocked(C(8, y), true);
+			vision.SetBlockerTop(C(8, y), top);
+		}
+		vision.SyncBlockers(world);
+		return (world, vision);
+	}
+
+	[TestCase]
+	public void BlockerTopsAreHeightDataWithoutAnEnvironment()
+	{
+		var (_, vision) = WallWithoutEnvironment(4f);
+		AssertThat(vision.Policy).IsEqual(VisionPolicy.HeightAware2_5D);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsFalse();
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 8, 12)).IsTrue(); // the wall itself is seen
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 20f), 14, 12)).IsTrue(); // from above it looks past
+	}
+
+	[TestCase]
+	public void BlockersWithoutATopUseTheDefaultHeightOnceAnyHasOne()
+	{
+		var (world, vision) = WallWithoutEnvironment(float.NaN);
+		AssertThat(vision.Policy).IsEqual(VisionPolicy.Flat); // no height data
+		world.SetBlocked(C(23, 23), true);
+		vision.SetBlockerTop(C(23, 23), 4f);
+		vision.SyncBlockers(world);
+		AssertThat(vision.Policy).IsEqual(VisionPolicy.HeightAware2_5D);
+		// Default blocker height 2: an eye at 5 crosses the wall (6 of 12 cells along) at 2.5, an eye at 1.6 at 0.8.
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsFalse();
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 5f), 14, 12)).IsTrue();
+	}
+
+	[TestCase]
+	public void EnvironmentWinsOverBlockerTops()
+	{
+		var (world, vision) = WallWithoutEnvironment(0.5f);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue(); // the eye looks over the 0.5 wall
+		for (var y = 0; y < 24; y++)
+		{
+			PublisherOf(world).StageOcclusion(C(8, y), OcclusionState.Occluder, 8f);
+		}
+		vision.SetEnvironment(PublisherOf(world).Commit());
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsFalse();
+		vision.SetEnvironment(null);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsTrue(); // back to the blockers' own tops
+	}
+
+	[TestCase]
+	public void ClearingBlockerTopsReturnsToFlat()
+	{
+		var (world, vision) = WallWithoutEnvironment(4f);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 1.6f), 14, 12)).IsFalse();
+		for (var y = 0; y < 24; y++)
+		{
+			vision.SetBlockerTop(C(8, y), float.NaN);
+		}
+		AssertThat(vision.Policy).IsEqual(VisionPolicy.Flat);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 20f), 14, 12)).IsFalse(); // the flat wall hides it at any height
+		world.SetBlocked(C(8, 12), false);
+		vision.SyncBlockers(world);
+		AssertThat(Sees(vision, Viewer(1, 2, 12, 20f), 14, 12)).IsTrue();
+		AssertThrown(() => vision.SetBlockerTop(C(8, 12), float.PositiveInfinity)).IsInstanceOf<ArgumentOutOfRangeException>();
+	}
+
 	[TestCase]
 	public void SnapshotWithAnotherLayoutIsRejected()
 	{

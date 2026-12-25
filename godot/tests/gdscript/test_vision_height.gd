@@ -101,6 +101,108 @@ func test_height_aware_without_an_environment_stays_flat() -> void:
 	enemy.free()
 
 
+# --- #421: say when height-aware vision has no height data; heights for blocked cells -------------------------
+
+func _wall(x: int) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for y in 40:
+		cells.append(Vector2i(x, y))
+	return cells
+
+
+func test_height_aware_without_height_data_warns_once() -> void:
+	manager.height_aware = true
+	manager.set_blocked_cells(_wall(10)) # blocked, but no height: still no height data
+	for i in 3:
+		manager.step_backend()
+	assert_int(manager._height_data_warnings).is_equal(1)
+	assert_bool(manager.get_vision_grid().is_height_aware()).is_false()
+
+
+func test_no_height_data_warning_when_flat_or_given_heights() -> void:
+	manager.step_backend() # height_aware off
+	assert_int(manager._height_data_warnings).is_equal(0)
+	manager.height_aware = true
+	manager.set_blocked_cells(_wall(10), true, 4.0)
+	manager.step_backend()
+	assert_int(manager._height_data_warnings).is_equal(0)
+
+
+func test_no_height_data_warning_with_an_environment() -> void:
+	manager.height_aware = true
+	_ridge(8.0)
+	manager.step_backend()
+	assert_int(manager._height_data_warnings).is_equal(0)
+
+
+func test_editor_warning_when_height_aware_has_no_environment() -> void:
+	var warnings := manager._get_configuration_warnings()
+	assert_str(" ".join(warnings)).not_contains("environment")
+	manager.height_aware = true
+	assert_str(" ".join(manager._get_configuration_warnings())).contains("environment").contains("top_height")
+	_ridge(8.0)
+	assert_str(" ".join(manager._get_configuration_warnings())).not_contains("height_aware")
+
+
+func test_blocked_cells_with_a_height_hide_from_the_ground_and_not_from_above() -> void:
+	manager.height_aware = true
+	assert_int(manager.set_blocked_cells(_wall(10), true, 4.0)).is_equal(40)
+	var tank := _unit(0, Vector3(5.5, 0, 12.5))
+	var aircraft := _unit(1, Vector3(5.5, 20, 13.5))
+	var boat := _unit(2, Vector3(15.5, 0, 12.5))
+	manager.team_count = 3
+	manager.resize(Vector2(40, 40)) # three teams; the walls and their height survive the reconfigure
+	manager.step_backend()
+	var grid: RefCounted = manager.get_vision_grid()
+	assert_bool(grid.is_height_aware()).is_true()
+	assert_bool(grid.is_entity_visible(0, boat.entity_id)).override_failure_message("the tank saw through the 4 m wall").is_false()
+	assert_bool(grid.is_entity_visible(1, boat.entity_id)).override_failure_message("the aircraft did not see over the wall").is_true()
+	assert_int(manager._height_data_warnings).is_equal(0)
+	tank.free()
+	aircraft.free()
+	boat.free()
+
+
+func test_blocked_cells_without_a_height_use_the_default_blocker_height() -> void:
+	manager.height_aware = true
+	manager.set_blocked_cells([Vector2i(39, 39)] as Array[Vector2i], true, 4.0) # height data elsewhere
+	manager.set_blocked_cells(_wall(10)) # no height: default_blocker_height (2 m)
+	var viewer := _unit(0, Vector3(5.5, 0, 12.5))
+	var enemy := _unit(1, Vector3(15.5, 0, 12.5))
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_false() # the ray crosses the wall at 0.8 < 2
+	manager.viewer_eye_height = 5.0 # crosses it at 2.5
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_true()
+	viewer.free()
+	enemy.free()
+
+
+func test_the_environment_wins_over_blocked_cell_heights() -> void:
+	manager.height_aware = true
+	manager.set_blocked_cells(_wall(10), true, 0.5) # low enough for the eye at 1.6 to look over
+	_ridge(8.0)
+	var viewer := _unit(0, Vector3(5.5, 0, 12.5))
+	var enemy := _unit(1, Vector3(15.5, 0, 12.5))
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_false()
+	# Without the environment the blocked cells' own height applies again.
+	manager.environment = null
+	manager.step_backend()
+	assert_bool(manager.is_entity_visible(enemy.entity_id)).is_true()
+	viewer.free()
+	enemy.free()
+
+
+func test_clearing_the_cells_drops_their_height() -> void:
+	manager.height_aware = true
+	manager.set_blocked_cells(_wall(10), true, 4.0)
+	manager.set_blocked_cells(_wall(10), false)
+	assert_bool(manager.get_vision_grid().is_height_aware()).is_false()
+	manager.step_backend()
+	assert_int(manager._height_data_warnings).is_equal(1)
+
+
 func test_ridge_hides_an_enemy_from_a_low_viewer_and_a_hill_reveals_it() -> void:
 	manager.height_aware = true
 	_ridge(8.0)

@@ -45,11 +45,24 @@ public partial class VisionGrid : RefCounted
 		return true;
 	}
 
-	/// <summary>Marks cells (x, y as a Vector2 of whole numbers) as sight blockers (walls) or clears them; out-of-grid cells are ignored. Returns how many were applied.</summary>
-	public int set_blocked(Vector2[] cells, bool blocked)
+	/// <summary>Marks cells (x, y as a Vector2 of whole numbers) as sight blockers (walls) or clears them; out-of-grid cells are ignored. Returns how many were applied. The cells have no occluder top (see <see cref="set_blocked_height"/>).</summary>
+	public int set_blocked(Vector2[] cells, bool blocked) => set_blocked_height(cells, blocked, float.NaN);
+
+	/// <summary>
+	/// <see cref="set_blocked"/> with the blockers' occluder top <paramref name="top_height"/> (#421: absolute Y; the
+	/// ground is at 0 without an environment), read by the height-aware policy when no environment is set. NaN, or
+	/// clearing the cells, drops it; a blocker without a top occludes up to the default blocker height. While an
+	/// environment is set its occluders and tops win. An infinite top applies nothing.
+	/// </summary>
+	public int set_blocked_height(Vector2[] cells, bool blocked, float top_height)
 	{
 		if (_world == null)
 		{
+			return 0;
+		}
+		if (float.IsInfinity(top_height))
+		{
+			GD.PushError("VisionGrid.set_blocked_height: top_height must be finite, or NaN for the default blocker height");
 			return 0;
 		}
 		var applied = 0;
@@ -60,6 +73,7 @@ public partial class VisionGrid : RefCounted
 			if (x >= 0 && y >= 0 && x < _world.WidthCells && y < _world.HeightCells)
 			{
 				_world.SetBlocked(new CellCoord(x, y), blocked);
+				_backend.SetBlockerTop(new CellCoord(x, y), blocked ? top_height : float.NaN);
 				applied++;
 			}
 		}
