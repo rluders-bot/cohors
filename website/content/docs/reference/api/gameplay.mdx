@@ -532,6 +532,7 @@ Plain C# types for gameplay code in the `Cohors` assembly.
 | `AbilityOutcome` | enum | How an activation ended; every submitted request ends in exactly one outcome, such as succeeded, on cooldown, target layer, out of range, cost rejected, cancelled, or interrupted. | C-19 |
 | `AbilityResult` | record struct | The terminal event of one request, emitted after the cost was committed or released. | C-19 |
 | `AbilityRuntime` | class | Tick-owned ability execution: shared immutable specs, per-owner slots with cooldown, charges and cast state, requests staged by `Submit` and resolved inside `Tick` in submission order. Not thread-safe. | C-19 |
+| `AbilitySlotState` | record struct | One live slot of an owner as `AbilityRuntime.CopySlots` reads it: the slot index, ability id, target kind and passive flag from the registered spec, and the slot's remaining cooldown and charges. `AbilityRuntimeBridge.get_slots` turns each into a Dictionary. | C-19 |
 | `AbilitySpec` | record | A shared, immutable ability definition: target kind, rule and layers, range, cooldown, cast time, charges, passive flag, cost, and payload. `FromDefinition` builds one from an `AbilityDefinition`. | C-19 |
 | `AbilityTarget` | record struct | A resolved activation target: none, self, an entity, or a ground-plane point. | C-19 |
 | `AbilityTargetKind` | enum | What an ability aims at: none, self, entity, or ground point. | C-19 |

@@ -305,6 +305,32 @@ func test_a_member_that_changes_team_leaves_on_the_ownership_event() -> void:
 	channel.unsubscribe(manager._on_ownership_event)
 
 
+func test_a_manager_outside_the_tree_stops_watching_and_watches_again_on_reentry() -> void:
+	var a := _soldier(Vector3(-4, 0, 0))
+	var b := _soldier(Vector3(4, 0, 0))
+	var a_id := a.entity_id
+	manager.select_ids([a_id, b.entity_id])
+	manager.save_control_group(1)
+	var changed: Array[int] = []
+	manager.control_groups_changed.connect(func(digit: int) -> void: changed.append(digit))
+	viewport.remove_child(manager)
+	assert_dict(manager._group_watchers).is_empty()
+	# A member that leaves the tree while the manager is detached changes nothing.
+	viewport.remove_child(a)
+	assert_array(changed).is_empty()
+	assert_array(manager.control_groups.stored(1)).contains_exactly([a_id, b.entity_id])
+	a.free()
+	# Back in the tree, the members still in the tree are watched again.
+	var b_id := b.entity_id
+	viewport.add_child(manager)
+	assert_array(manager._group_watchers.keys()).contains_exactly([b_id])
+	viewport.remove_child(b)
+	assert_array(changed).contains_exactly([1])
+	assert_array(manager.control_groups.stored(1)).contains_exactly([a_id])
+	assert_array(manager.get_control_group(1)).is_empty()
+	b.free()
+
+
 func test_double_recall_centres_the_camera_on_the_centroid() -> void:
 	var a := _soldier(Vector3(-4, 0, 2))
 	var b := _soldier(Vector3(8, 0, 6))

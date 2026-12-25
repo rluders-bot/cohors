@@ -24,7 +24,7 @@ class_name SelectionManager
 ## buildings) and simulated units; they are pruned on use, so despawned or converted members drop out.
 ## For a HUD (#407), `get_control_group(digit)` and `get_control_group_count(digit)` read a group's live
 ## members, and `control_groups_changed(digit)` fires once per change: on save or clear, as soon as a Node
-## member leaves the tree (it died or despawned) or, on `ownership_events`, leaves this team, and when a
+## member leaves the tree (it died, despawned, or was removed or reparented) or, on `ownership_events`, leaves this team, and when a
 ## read prunes a member that left another way (a simulated unit).
 
 ## Emitted once per actual change with the new selection, in insertion order.
@@ -101,9 +101,15 @@ func _ready() -> void:
 		ownership_events.subscribe(_on_ownership_event)
 
 
+func _enter_tree() -> void:
+	_sync_group_watchers()
+
+
 func _exit_tree() -> void:
 	if ownership_events != null:
 		ownership_events.unsubscribe(_on_ownership_event)
+	for id in _group_watchers.keys():
+		_unwatch_group_member(id)
 
 
 ## While a drag is on, the pointer motion and the `select` release are read here, before the interface
@@ -234,7 +240,10 @@ func _on_control_group_changed(digit: int) -> void:
 
 
 ## Connects a watcher to each Node member of any group and drops the watchers of IDs no group holds.
+## Outside the tree no member is watched; `_enter_tree` connects them again.
 func _sync_group_watchers() -> void:
+	if not is_inside_tree():
+		return
 	var held := {}
 	for digit in ControlGroups.DIGIT_COUNT:
 		for id in control_groups.stored(digit):
