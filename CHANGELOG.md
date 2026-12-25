@@ -57,6 +57,17 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `Requested` is the resolved amount that reached health; `DamageModelBridge.apply_typed_damage` adds `absorbed`
   and `layers` to its result. Results for entities without a layer are unchanged.
 
+### Fixed
+
+- **A weapon change keeps the running cooldown (#385).** Setting a weapon property of `AttackComponent`
+  (`damage`, `attack_range`, `cooldown`, ...) no longer makes the unit ready at once: `AttackBridge.configure`
+  keeps its `AttackModel`, and setting `AttackModel.Profile` keeps `CooldownRemaining`. When the cooldown value
+  itself changes, the remaining time is scaled by new / old, so the progress stays the same; a cooldown of 0
+  makes the attacker ready. Attribute-bound cooldowns follow the same rule: `AttackSystem.Tick(attacker, model,
+  delta)` (new) and `TryAttack` rescale the running cooldown to the evaluated value (`AttackModel.Rescale`).
+  `AttackModel.ResetCooldown()`, `AttackBridge.reset_cooldown()` and `AttackComponent.reset_cooldown()` end a
+  cooldown on purpose.
+
 ## [0.1.0] - 2026-12-24
 
 First tagged release. Nothing was released before it, so there are no compatibility shims (ADR-027). Where the old `components/`, `managers/`, and `states/`

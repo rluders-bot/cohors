@@ -234,6 +234,14 @@ attacker may hit a target and then apply damage through the damage model above. 
   default (ignored); when finite, `|Δheight|` above it fails with `height_out_of_range`.
 - **Cooldown:** `AttackModel.Start()` after a landed attack, `Tick(delta)` with caller-supplied seconds.
   Refused attacks never start it.
+- **Changing a weapon keeps the cooldown (#385):** setting `AttackModel.Profile` (or any weapon property of
+  `AttackComponent`, which reconfigures its `AttackBridge`) keeps `CooldownRemaining`, so a damage buff or a
+  range upgrade between two shots does not let the unit fire again at once. When the cooldown value itself
+  changes, the remaining time is scaled by new / old: the fraction already waited stays the same (0.5 s left
+  of 1 s becomes 1 s left of 2 s). A new cooldown of 0 makes the attacker ready; a change while ready changes
+  nothing. With attributes, `AttackSystem.Tick(attacker, model, delta)` and `TryAttack` apply the same rule to
+  the evaluated cooldown (`AttackModel.Rescale`), so a haste modifier mid-cooldown keeps the progress too.
+  `AttackModel.ResetCooldown()` (`reset_cooldown()` on the bridge and the component) ends a cooldown on purpose.
 - Failure reasons (the E-03 `ORDER_FAILED` `payload.reason`): `no_target`, `target_missing`,
   `target_dead`, `target_friendly`, `target_layer`, `out_of_range`, `height_out_of_range`, `on_cooldown`,
   `line_of_fire_blocked`, `line_of_fire_unavailable` (direct-fire weapons only, see below).
