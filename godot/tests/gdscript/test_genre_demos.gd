@@ -60,7 +60,8 @@ func test_base_builder_team_stock_forwards_stock_changed(dimension: int, _name: 
 	assert_int(stock).is_not_equal(-1)
 	assert_int(demo.economy.create_team_stock(demo.TEAM, -1)).is_equal(-1)
 	demo.place_building(Vector2(-4, 0))
-	while demo.gold() < demo.UNIT_COST:
+	var cost: int = demo.unit_entry().cost["gold"]
+	while demo.gold() < cost:
 		demo.step()
 	demo.economy_events.clear()
 	var before: int = demo.gold()
@@ -69,10 +70,10 @@ func test_base_builder_team_stock_forwards_stock_changed(dimension: int, _name: 
 	assert_int(stock_events.size()).is_equal(1)
 	var event: GameEvent = stock_events[0]
 	assert_str(event.validate()).is_empty()
-	assert_dict(event.payload).is_equal({"team": demo.TEAM, "type": "gold", "amount": before - demo.UNIT_COST, "delta": -demo.UNIT_COST})
+	assert_dict(event.payload).is_equal({"team": demo.TEAM, "type": "gold", "amount": before - cost, "delta": -cost})
 	# A harvest drop-off deposits into the same stock and is forwarded too.
 	demo.economy_events.clear()
-	while demo.gold() == before - demo.UNIT_COST:
+	while demo.gold() == before - cost:
 		demo.step()
 	var deposits: Array = demo.economy_events.filter(func(e: GameEvent) -> bool: return e.name == GameEvents.STOCK_CHANGED)
 	assert_int(deposits.size()).is_equal(1)
