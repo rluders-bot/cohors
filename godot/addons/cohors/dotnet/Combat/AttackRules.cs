@@ -108,6 +108,25 @@ public readonly record struct TargetExtent(float Radius, Vec2 HalfSize)
 		return new Vec2(x, y);
 	}
 
+	/// <summary>
+	/// The squared distance from <paramref name="from"/> to the nearest point of the extent centred on
+	/// <paramref name="center"/>: 0 inside. Uses the offsets outside the rectangle and subtracts the radius from their
+	/// length, so it never subtracts a rounded <see cref="NearestPoint"/>.
+	/// </summary>
+	public float DistanceSquared(Vec2 center, Vec2 from)
+	{
+		float dx = MathF.Max(MathF.Abs(from.X - center.X) - Positive(HalfSize.X), 0f);
+		float dy = MathF.Max(MathF.Abs(from.Y - center.Y) - Positive(HalfSize.Y), 0f);
+		float d2 = dx * dx + dy * dy;
+		float r = Positive(Radius);
+		if (r == 0f)
+		{
+			return d2;
+		}
+		float d = MathF.Sqrt(d2) - r;
+		return d > 0f ? d * d : 0f;
+	}
+
 	private static float Positive(float value) => value > 0f && float.IsFinite(value) ? value : 0f;
 }
 
@@ -232,14 +251,12 @@ public static class AttackRules
 	public static bool InRange(Vec2 from, in TargetState target, float range) =>
 		DistanceSquared(from, target) <= range * range;
 
-	/// <summary>The squared ground distance from <paramref name="from"/> to the nearest point of <paramref name="target"/>'s extent.</summary>
-	public static float DistanceSquared(Vec2 from, in TargetState target)
-	{
-		var nearest = target.NearestPoint(from);
-		float dx = nearest.X - from.X;
-		float dy = nearest.Y - from.Y;
-		return dx * dx + dy * dy;
-	}
+	/// <summary>
+	/// The squared ground distance from <paramref name="from"/> to the nearest point of <paramref name="target"/>'s extent.
+	/// Computed from the offsets to the target's centre, never from a rounded world-space nearest point, so boundary
+	/// cases stay exact; for a point target it is <c>dx² + dy²</c>, as before.
+	/// </summary>
+	public static float DistanceSquared(Vec2 from, in TargetState target) => target.Extent.DistanceSquared(target.Ground, from);
 
 	/// <summary>
 	/// The direct-fire segment of an attack (M8-08, #380): from the attacker to the nearest point of the target's

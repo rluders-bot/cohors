@@ -90,7 +90,9 @@ public class TargetExtentTest
 		AssertThat(Check(6.49f, 0f, circle)).IsEqual(AttackFailure.OutOfRange);
 		// Off-axis: the rim point toward (7, 4) is at distance 5 - 2 = 3 from it.
 		AssertThat(AttackRules.DistanceSquared(new Vec2(7f, 4f), Target(circle))).IsEqualApprox(9f, 1e-4f);
-		AssertThat(AttackRules.InRange(new Vec2(7f, 4f), Target(circle), 3.001f)).IsTrue();
+		// Exactly 3 away: the boundary is inclusive, with no rounding of a world-space nearest point.
+		AssertThat(AttackRules.InRange(new Vec2(7f, 4f), Target(circle), 3f)).IsTrue();
+		AssertThat(Check(7f, 4f, circle, range: 3f)).IsEqual(AttackFailure.None);
 		AssertThat(AttackRules.InRange(new Vec2(7f, 4f), Target(circle), 2.99f)).IsFalse();
 	}
 
@@ -221,6 +223,22 @@ public class TargetExtentTest
 			Targets.Set(id, new TargetState(at, 0f, team, true, true, TargetLayer.Ground, extent));
 			Index.Set(id.ToGodot(), at.X, at.Y);
 		}
+	}
+
+	[TestCase]
+	public void TheScanAgreesWithTheRangeRuleAtTheQueryEdge()
+	{
+		// The padded query radius (0.6 + 0.7) must not round below the centre distance (about 1.3000000).
+		var world = new World();
+		world.Add(Attacker, Vec2.Zero, 0);
+		var target = new EntityId(3, 1);
+		world.Add(target, new Vec2(1.3f, 0.0003f), 1, TargetExtent.Circle(0.7f));
+		world.Acquisition.MaxTargetExtent = 0.7f;
+		var weapon = new AttackProfile(0.6f, 1, 0f);
+		world.Targets.TryGetTarget(target, out var state);
+		bool inRange = AttackRules.InRange(Vec2.Zero, state, 0.6f);
+		AssertThat(inRange).IsTrue();
+		AssertThat(world.Acquisition.Acquire(Attacker, At(0f, 0f), weapon, 0.6f)).IsEqual(target);
 	}
 
 	[TestCase]

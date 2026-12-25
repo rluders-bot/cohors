@@ -441,7 +441,8 @@ public sealed class TargetAcquisition
 		{
 			return EntityId.Invalid;
 		}
-		int count = Query(attackerId, attacker.Ground, radius + _maxTargetExtent);
+		// The padded sum is rounded up one ulp so float rounding never drops a target the edge filter below accepts.
+		int count = Query(attackerId, attacker.Ground, _maxTargetExtent > 0f ? MathF.BitIncrement(radius + _maxTargetExtent) : radius);
 		bool any = false;
 		TargetCandidate best = default;
 		for (int i = 0; i < count; i++)
