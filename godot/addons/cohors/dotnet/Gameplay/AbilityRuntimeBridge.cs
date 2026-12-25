@@ -150,6 +150,31 @@ public partial class AbilityRuntimeBridge : RefCounted
 	public int get_cooldown_remaining(long owner, int slot) => _runtime.CooldownRemaining(EntityId.FromGodot(owner), slot);
 	public int get_charges(long owner, int slot) => _runtime.Charges(EntityId.FromGodot(owner), slot);
 
+	/// <summary>
+	/// The owner's live slots in slot order, as Dictionaries: slot, ability_id, target_kind (from the registered
+	/// definition), passive, cooldown_remaining, charges. Revoked slots are skipped; an unknown owner gives an empty
+	/// Array. Read-only: for a command card (#407).
+	/// </summary>
+	public Array<Dictionary> get_slots(long owner)
+	{
+		var slots = new System.Collections.Generic.List<AbilitySlotState>();
+		_runtime.CopySlots(EntityId.FromGodot(owner), slots);
+		var list = new Array<Dictionary>();
+		foreach (var s in slots)
+		{
+			list.Add(new Dictionary
+			{
+				["slot"] = s.Slot,
+				["ability_id"] = s.AbilityId,
+				["target_kind"] = (int)s.TargetKind,
+				["passive"] = s.Passive,
+				["cooldown_remaining"] = s.CooldownRemaining,
+				["charges"] = s.Charges,
+			});
+		}
+		return list;
+	}
+
 	/// <summary>All terminal results since the last call, as Dictionaries: tick, sequence, owner, slot, ability, outcome (name), reason, payload.</summary>
 	public Array<Dictionary> drain_results()
 	{

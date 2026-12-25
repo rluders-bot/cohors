@@ -28,6 +28,14 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Read APIs for a HUD (#407).** `SelectionManager.get_control_group(digit)` returns a control group's live
+  members (the ones a recall selects) and `get_control_group_count(digit)` their number. The new signal
+  `control_groups_changed(digit)` fires once per change: on save or clear, as soon as a Node member leaves the
+  tree (it died or despawned) or, on `ownership_events`, this team, and when a read prunes a member.
+  `ControlGroups` gains `count(digit)`, `stored(digit)` and `remove(id)`. `AbilityRuntimeBridge.get_slots(owner)`
+  lists an owner's live slots in slot order (`slot`, `ability_id`, `target_kind`, `passive`,
+  `cooldown_remaining`, `charges`), empty for an unknown owner; `AbilityRuntime.CopySlots` is the C# read
+  behind it.
 - **Team stocks and stock change events (#406).** `EconomyModule.create_team_stock(team, capacity)` creates
   the one stock a team owns (a second call, or a negative team, returns -1), `stock_of_team(team)` returns its
   handle and `team_of_stock(stock)` its owner (-1 for either when there is none); the handle API is unchanged.
