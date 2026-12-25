@@ -376,7 +376,7 @@ Source: `addons/cohors/dotnet/Combat/DamageTypeMatrixResource.cs`. Contracts and
 
 #### `EconomyModule`
 
-The Godot face of the resource economy: `add_node`, `collect`, `create_stock`, `deposit`, `withdraw`, `collect_into`, and the `resource_collected` and `resource_depleted` signals.
+The Godot face of the resource economy: `add_node`, `collect`, `create_stock`, `deposit`, `withdraw`, `collect_into`, and the `resource_collected` and `resource_depleted` signals. A global class: create it with `EconomyModule.new()`.
 Source: `addons/cohors/dotnet/Economy/EconomyModule.cs`. Contracts and events: C-17, E-05.
 
 - **Signals:** `resource_collected`, `resource_depleted`
@@ -385,7 +385,7 @@ Source: `addons/cohors/dotnet/Economy/EconomyModule.cs`. Contracts and events: C
 
 #### `PopulationModule`
 
-The Godot face of `PopulationLedger`: per-team population capacity (the providers' sum, capped at a hard maximum, 200 by default) and used count (consumers plus what production has reserved). Call `add` when a unit spawns or a building's construction completes and `remove` when it dies; give it to `ProductionComponent.use_population`.
+The Godot face of `PopulationLedger`: per-team population capacity (the providers' sum, capped at a hard maximum, 200 by default) and used count (consumers plus what production has reserved). Call `add` when a unit spawns or a building's construction completes and `remove` when it dies; give it to `ProductionComponent.use_population`. A global class: create it with `PopulationModule.new()`.
 Source: `addons/cohors/dotnet/Economy/PopulationModule.cs`. Contracts and events: E-05 (`POPULATION_CHANGED`).
 
 - **Signals:** `population_changed(team, used, capacity)`

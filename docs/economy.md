@@ -1,7 +1,7 @@
 # Resource economy (C-17, M6-04)
 
 Source: `godot/addons/cohors/dotnet/Economy/`. Tests: `tests/csharp/ResourceEconomyTest.cs`,
-`tests/gdscript/test_collectable_component.gd`.
+`tests/gdscript/test_collectable_component.gd`, `tests/gdscript/test_economy_global_classes.gd`.
 
 ## Resource node versus stockpile or wallet
 
@@ -53,7 +53,7 @@ sources are not implemented yet.
   call order, each seeing the result of the previous one.
 - Task workflows (M8-01/M8-03) call `ExtractInto`; selecting a source is theirs. GDScript reaches this through
   `EconomyModule` (`add_source`, `add_salvage`, `extract`, `extract_into`, `revision`, `remaining_of`,
-  `is_depleted_of`).
+  `is_depleted_of`), a C# global class: `var economy := EconomyModule.new()` (#388).
 
 ## GDScript side
 
