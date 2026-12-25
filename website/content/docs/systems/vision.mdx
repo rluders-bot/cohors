@@ -105,6 +105,39 @@ The **vision overlay** shows why a cell is visible. Add `VisionOverlay2D` or `Vi
 the manager and the grid, queries the grid once per redraw, and costs nothing while disabled. Toggling
 it does not leave nodes behind.
 
+## Team memory
+
+A computer player that respects fog needs to remember what its units saw. `TeamMemoryBridge` keeps, per team:
+
+- **Sightings**: the last known position, tick, kind and team of every enemy the team has seen. A sighting is
+  forgotten when the team sees its place empty, sees the enemy die (`report_death`), or after an optional
+  expiry; buildings never expire.
+- **A danger map**: a coarse grid the game adds to (`add_danger(team, position, amount, radius)`: a loss, a
+  known enemy and its reach) that fades every tick. Read it with `get_danger`, `find_safest_point` and
+  `find_most_dangerous_point`.
+
+Memory is fed only by what the team sees, so a hidden enemy never appears in it. Set it on the manager and
+it is updated at its own interval of ticks:
+
+```gdscript
+var memory = load("res://addons/cohors/dotnet/Vision/TeamMemoryBridge.cs").new()
+# 2 teams, a 32 × 32 danger grid of 4 m cells, update every 10 ticks, forget after 600, fade 0.01 per tick.
+memory.configure(2, Vector2i(32, 32), 4.0, Vector2.ZERO, 10, 600, 0.01)
+vision_manager.team_memory = memory
+
+# When a unit of team 1 dies: forget it for whoever saw it, and remember the place as dangerous for team 1.
+memory.report_death(unit.entity_id, Vector2(unit.position.x, unit.position.z), vision_manager.get_vision_grid())
+memory.add_danger(1, Vector2(unit.position.x, unit.position.z), 5.0, 12.0)
+
+# A scout that avoids it: each grid cell costs danger × 50 more (100 = one normal cell).
+var path = memory.find_path(grid_navigation_backend, 1, scout.position, goal, 50.0)
+```
+
+An entity's kind is its `memory_kind` property, and a `BuildingEntity` (or `memory_permanent = true`) is kept
+for good. `DangerMapOverlay2D` and `DangerMapOverlay3D` draw a team's danger and its sightings, and the
+`Minimap` shows a "last seen here" mark for each remembered enemy out of sight. The rules are in
+[docs/vision.md](https://github.com/rluders/cohors/blob/main/docs/vision.md#team-memory-seen-enemies-and-danger-454).
+
 ## What changed
 
 The legacy `legacy_vision` path is gone: `DynamicCircle2D`, `VisibilityShape3D`, and the per-unit

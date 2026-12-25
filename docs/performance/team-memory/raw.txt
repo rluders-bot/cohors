@@ -1,0 +1,2 @@
+team_memory entities=100 teams=2 grid=128x128 danger=32x32 iterations=300 sightings_team0=7 sightings_team1=8 memory_p50=0.2095ms memory_p95=0.3229ms memory_p99=2.5801ms vision_p50=3.3437ms vision_p95=6.3514ms alloc_per_update=7B
+team_memory entities=1000 teams=2 grid=128x128 danger=32x32 iterations=300 sightings_team0=213 sightings_team1=226 memory_p50=1.3609ms memory_p95=2.3500ms memory_p99=3.7772ms vision_p50=20.7990ms vision_p95=35.9040ms alloc_per_update=86B

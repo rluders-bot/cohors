@@ -108,6 +108,11 @@ var simulation_sight_range : float = 2.0
 ## A ContainmentBridge, optional (M9-02): entities inside a container neither see nor are seen; they leave
 ## the backend like despawned entities and come back when they exit.
 var containment : RefCounted
+## A TeamMemoryBridge, optional (#454): when set, each step at its update interval hands it every tracked entity
+## with a team, after the vision compute, so each team remembers the enemies it saw. An entity's kind is its
+## `memory_kind` (int, 0 without one); a BuildingEntity, or an entity with `memory_permanent` true, is never
+## forgotten by expiry. Configure it with this manager's team_count.
+var team_memory : RefCounted
 
 @export_category("Debug Values")
 ## Reveals the whole fog: every texel of the fog texture reads visible. Vision itself is unchanged.
@@ -141,6 +146,13 @@ var _fog_image : Image
 var _fog_texture := ImageTexture.new()
 var _fog_uploads : int = 0
 var _height_data_warnings : int = 0 # how often the no-height-data warning was pushed: at most once
+# What team_memory gets this step (filled only when it is due).
+var _memory_due := false
+var _mem_ids := PackedInt64Array()
+var _mem_teams := PackedInt32Array()
+var _mem_kinds := PackedInt32Array()
+var _mem_pos := PackedVector2Array()
+var _mem_permanent := PackedByteArray()
 
 func _ready() -> void:
 	if not Engine.is_editor_hint():
@@ -367,6 +379,8 @@ func _step_backend() -> void:
 	_feed_backend()
 	var batch : Dictionary = _grid.compute(_tick)
 	_apply_batch(batch)
+	if _memory_due:
+		team_memory.update(_tick, _grid, _mem_ids, _mem_teams, _mem_kinds, _mem_pos, _mem_permanent)
 	if _fog_dirty:
 		_paint_fog()
 
@@ -390,6 +404,13 @@ func _feed_backend() -> void:
 	var t_heights := PackedFloat32Array()
 	var own_now := {}
 	var contained := _contained_ids()
+	_memory_due = team_memory != null and team_memory.is_due(_tick)
+	if _memory_due:
+		_mem_ids = PackedInt64Array()
+		_mem_teams = PackedInt32Array()
+		_mem_kinds = PackedInt32Array()
+		_mem_pos = PackedVector2Array()
+		_mem_permanent = PackedByteArray()
 	if _registry != null:
 		for id in _registry.live_ids():
 			var entity := _registry.resolve(id) as Node
@@ -403,6 +424,13 @@ func _feed_backend() -> void:
 			t_ids.append(id)
 			t_pos.append(pos)
 			t_heights.append(height)
+			if _memory_due and team != null:
+				var kind = entity.get("memory_kind")
+				_mem_ids.append(id)
+				_mem_teams.append(int(team))
+				_mem_kinds.append(int(kind) if kind != null else 0)
+				_mem_pos.append(pos)
+				_mem_permanent.append(1 if entity is BuildingEntity or entity.get("memory_permanent") == true else 0)
 			if team != null and int(team) == observing_team:
 				own_now[id] = true
 				if not _own_ids.has(id):
@@ -439,6 +467,12 @@ func _feed_backend() -> void:
 			# Snapshot height (#350): the surface for ground and water units, the altitude for air units.
 			var sim_height : float = heights[i] if i < heights.size() else NAN
 			t_heights.append(sim_height)
+			if _memory_due:
+				_mem_ids.append(ids[i])
+				_mem_teams.append(simulation_team)
+				_mem_kinds.append(0)
+				_mem_pos.append(positions[i])
+				_mem_permanent.append(0)
 			v_ids.append(ids[i])
 			v_teams.append(simulation_team)
 			v_pos.append(positions[i])

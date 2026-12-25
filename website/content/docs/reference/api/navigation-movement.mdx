@@ -187,6 +187,7 @@ Plain C# types for gameplay code in the `Cohors` assembly.
 | `GridPathfinder` | class | A* and Dijkstra over a NavigationWorld (C# interim tier). |  |
 | `GridPathfinderImplementation` | enum | Which grid search implementation GridNavigationBackend uses. |  |
 | `GridSearchAlgorithm` | enum | Which search `GridPathfinder` runs: A* or Dijkstra. |  |
+| `IGridCostOverlay` | interface | An extra cost per cell for one `GridPathfinder.Find` (#454: a team's danger map), in cell cost units; below zero counts as zero. |  |
 | `ICachedFlowField` | interface | What FlowFieldCache\{TField\} needs from a field: managed or native. |  |
 | `MovementAttributes` | record struct | Which attributes feed a unit's max speed and max acceleration: `Resolve` applies the entity's modifiers over the profile values (#342). | C-09 |
 | `MovementIntegrator` | class | The integration step: moves velocity toward the desired velocity within the acceleration limit, caps it at max speed, advances the position, and updates the facing. | C-09 |

@@ -31,6 +31,9 @@ public partial class VisionGrid : RefCounted
 	/// <summary>The backend, for C# consumers that read visibility directly (target acquisition, #339).</summary>
 	internal IVisionBackend Backend => _backend;
 
+	/// <summary>What each team sees now, for <see cref="TeamMemory"/> (#454); null before <see cref="configure"/>.</summary>
+	internal ITeamSight? Sight { get; private set; }
+
 	/// <summary>Builds a width × height grid of <paramref name="cell_size"/> world units from <paramref name="origin"/>; clears all state. False on bad arguments.</summary>
 	public bool configure(int width, int height, float cell_size, Vector2 origin, int teams)
 	{
@@ -42,6 +45,7 @@ public partial class VisionGrid : RefCounted
 		}
 		_world = new NavigationWorld(width, height, cell_size, 16, origin.X, origin.Y);
 		_backend.Configure(_world, teams);
+		Sight = new VisionBackendSight(_backend, _world);
 		return true;
 	}
 
