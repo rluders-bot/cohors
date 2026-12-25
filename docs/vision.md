@@ -63,8 +63,8 @@ mapping of the grid is unchanged; cell mapping and negative/boundary rules are s
 
 | Datum | Source |
 |---|---|
-| ground elevation per cell | `EnvironmentCell.GroundElevation` of the shared environment snapshot (M8-10, absolute Y) |
-| occluder bit and top per cell | `EnvironmentCell.Occlusion` / `OccluderTopHeight` of the same snapshot (absolute Y); `Unknown` and `Open` cells occlude as terrain only; an occluder with unknown top uses `DefaultBlockerHeight` |
+| ground elevation per cell | `EnvironmentCell.GroundElevation` of the shared environment snapshot (M8-10, absolute Y); 0 without a snapshot |
+| occluder bit and top per cell | `EnvironmentCell.Occlusion` / `OccluderTopHeight` of the same snapshot (absolute Y); `Unknown` and `Open` cells occlude as terrain only; an occluder with unknown top uses `DefaultBlockerHeight`. Without a snapshot: the flat blockers and their `SetBlockerTop` tops (#421, see below) |
 | viewer eye | `VisionViewer.Height`: the viewer's own absolute height (3D `y`, an aircraft's altitude), NaN for a viewer on the ground; `VisionViewer.EyeHeight`: the eye offset above that. Absolute eye = `max(ground, Height) + EyeHeight` (ground + offset for NaN) |
 | target point (cells) | the target cell's occluder top if it has one above its ground (walls are seen by their top), else ground + `CellSampleHeight` |
 | target point (entities) | `VisionTarget.Height`: the entity's own absolute height, NaN on the ground |
@@ -88,7 +88,29 @@ before.
 `EnvironmentGeometrySnapshot` (its size and cell layout must match the vision grid), and `Compute` / `TraceRay` pin
 that one snapshot for the whole batch. A new snapshot (a host commit at the tick boundary: terrain, occluders, tops)
 replaces the old at the next `Compute`, which still emits one E-07 `VisionChanged` / `EntityRevealed` /
-`EntityHidden` per team with the existing ordering. Without a snapshot the height-aware policy stays `Flat`.
+`EntityHidden` per team with the existing ordering.
+
+**Two ways to supply heights (#421).** A game with environment geometry binds it as above
+(`VisionManager.environment`). A game without one gives its walls a height directly:
+`GridVisionBackend.SetBlockerTop(cell, top)` (`VisionGrid.set_blocked_height(cells, blocked, top_height)`,
+`VisionManager.set_blocked_cells(cells, true, top_height)`). Without a snapshot the ground is at 0, the flat
+blockers are the occluders, a blocker with a top occludes up to it, and a blocker without one up to
+`DefaultBlockerHeight`; a top is read only while its cell is a blocker, and unblocking a cell through
+`VisionGrid` / `VisionManager` drops its top. **The environment wins:** while a snapshot is set, its occluders and
+tops are the only height data, and blocker tops are kept but not read (clearing the snapshot uses them again).
+With neither a snapshot nor any blocker top the height-aware policy stays `Flat`. `VisionManager` says so: a
+configuration warning in the editor while `height_aware` is on and `environment` is empty, and one `push_warning`
+at run time on the first update with no height data (so `environment` may still be set after `_ready`).
+
+```gdscript
+# Environment geometry (ground elevation, occluders and tops from M8-10):
+vision.height_aware = true
+vision.environment = $EnvironmentGeometryRuntime
+# Or, without an environment: the ridge occludes up to 4 m, the other walls up to default_blocker_height.
+vision.height_aware = true
+vision.set_blocked_cells(ridge_cells, true, 4.0)
+vision.set_blocked_cells(wall_cells)
+```
 Entities are revealed when their *cell* is visible. An entity with a `Height` above its cell's target point (an
 aircraft) is also revealed to a team when one of its viewers, in range and cone, has a clear ray from its eye to that
 height: an aircraft behind a ridge is seen from the ground while the ground under it stays fogged. Raising a ray's

@@ -75,9 +75,14 @@ public sealed class GridVisionBackend : IVisionBackend
 	private float[] _ground = Array.Empty<float>();
 	private float[] _tops = Array.Empty<float>();
 	private byte[] _occluders = Array.Empty<byte>();
+	// Occluder tops given with the flat blockers (#421), NaN where none: the height data without an environment.
+	private float[] _blockerTops = Array.Empty<float>();
+	private int _blockerTopCount;
 	private bool _heightAware;
 	private EnvironmentGeometrySnapshot? _environment;
-	private EnvironmentGeometrySnapshot? _pinned;
+	// What the flat height arrays were last read from: the environment snapshot, or BlockerSource.
+	private object? _pinned;
+	private static readonly object BlockerSource = new();
 	private HeightAwareOptions _options = new();
 	private long[] _seenChunkRevisions = Array.Empty<long>();
 	private byte[][] _state = Array.Empty<byte[]>();
@@ -119,6 +124,9 @@ public sealed class GridVisionBackend : IVisionBackend
 		_tops = new float[_width * _height];
 		Array.Fill(_tops, float.NaN);
 		_occluders = new byte[_width * _height];
+		_blockerTops = new float[_width * _height];
+		Array.Fill(_blockerTops, float.NaN);
+		_blockerTopCount = 0;
 		_environment = null;
 		_pinned = null;
 		_seenChunkRevisions = new long[world.ChunksX * world.ChunksY];
@@ -144,16 +152,19 @@ public sealed class GridVisionBackend : IVisionBackend
 
 	/// <summary>
 	/// The active occlusion policy: <see cref="VisionPolicy.HeightAware2_5D"/> once <see cref="EnableHeightAware"/>
-	/// was called and an environment snapshot is set, else <see cref="VisionPolicy.Flat"/> (the default).
+	/// was called and there is height data (an environment snapshot, or a blocker with a top from
+	/// <see cref="SetBlockerTop"/>), else <see cref="VisionPolicy.Flat"/> (the default).
 	/// </summary>
 	public VisionPolicy Policy => HeightActive ? VisionPolicy.HeightAware2_5D : VisionPolicy.Flat;
 
-	private bool HeightActive => _heightAware && _environment != null;
+	private bool HeightActive => _heightAware && (_environment != null || _blockerTopCount > 0);
 
 	/// <summary>
 	/// Opts in to the <see cref="VisionPolicy.HeightAware2_5D"/> policy. Ground elevation, occluder bit and
 	/// occluder top all come from the shared <see cref="EnvironmentGeometrySnapshot"/> given to
-	/// <see cref="SetEnvironment"/>; without one the policy stays Flat. Visibility is recomputed on the next
+	/// <see cref="SetEnvironment"/>. Without one, the flat blockers occlude on flat ground (elevation 0) up to their
+	/// <see cref="SetBlockerTop"/> top or <see cref="HeightAwareOptions.DefaultBlockerHeight"/>, once at least one
+	/// blocker has a top; with no height data at all the policy stays Flat. Visibility is recomputed on the next
 	/// <see cref="Compute"/>.
 	/// </summary>
 	public void EnableHeightAware(HeightAwareOptions? options = null)
@@ -212,17 +223,71 @@ public sealed class GridVisionBackend : IVisionBackend
 	}
 
 	/// <summary>
-	/// Pins <see cref="SetEnvironment"/>'s snapshot for this batch: when it is a different generation than the one
-	/// the flat arrays were read from, they are rebuilt from it in one pass and visibility is invalidated.
+	/// Sets the occluder top (absolute Y) of a flat blocker for the height-aware policy without an environment (#421);
+	/// NaN clears it, and the blocker then occludes up to <see cref="HeightAwareOptions.DefaultBlockerHeight"/>. A top
+	/// is read only while its cell is a blocker, but it counts as height data until cleared. Ignored while an environment is set:
+	/// the environment's occluders and tops win. Out-of-grid cells are ignored.
 	/// </summary>
-	private void PinEnvironment()
+	public void SetBlockerTop(CellCoord cell, float top)
 	{
-		if (!HeightActive || ReferenceEquals(_pinned, _environment))
+		RequireConfigured();
+		if (float.IsInfinity(top))
+		{
+			throw new ArgumentOutOfRangeException(nameof(top), "a blocker top must be finite, or NaN for none");
+		}
+		if (!InBounds(cell.X, cell.Y))
 		{
 			return;
 		}
-		var snapshot = _environment!;
-		_pinned = snapshot;
+		var i = cell.Y * _width + cell.X;
+		var old = _blockerTops[i];
+		if (float.IsNaN(old) ? float.IsNaN(top) : old == top)
+		{
+			return;
+		}
+		_blockerTopCount += (float.IsNaN(top) ? -1 : 0) + (float.IsNaN(old) ? 1 : 0);
+		_blockerTops[i] = top;
+		InvalidateBlockerHeights();
+	}
+
+	private void InvalidateBlockerHeights()
+	{
+		if (ReferenceEquals(_pinned, BlockerSource))
+		{
+			_pinned = null;
+		}
+		_dirty |= _heightAware && _environment == null;
+	}
+
+	/// <summary>
+	/// Pins the height data for this batch: <see cref="SetEnvironment"/>'s snapshot, or without one the flat blockers
+	/// and their tops on flat ground. When it differs from what the flat arrays were read from, they are rebuilt in one
+	/// pass and visibility is invalidated.
+	/// </summary>
+	private void PinEnvironment()
+	{
+		if (!HeightActive)
+		{
+			return;
+		}
+		var source = (object?)_environment ?? BlockerSource;
+		if (ReferenceEquals(_pinned, source))
+		{
+			return;
+		}
+		_pinned = source;
+		_dirty = true;
+		if (_environment == null)
+		{
+			Array.Clear(_ground);
+			Array.Copy(_blockers, _occluders, _blockers.Length);
+			for (var c = 0; c < _tops.Length; c++)
+			{
+				_tops[c] = _blockers[c] != 0 ? _blockerTops[c] : float.NaN;
+			}
+			return;
+		}
+		var snapshot = _environment;
 		var i = 0;
 		for (var y = 0; y < _height; y++)
 		{
@@ -234,7 +299,6 @@ public sealed class GridVisionBackend : IVisionBackend
 				_tops[i] = cell.HasTopHeight ? cell.OccluderTopHeight : float.NaN;
 			}
 		}
-		_dirty = true;
 	}
 
 	/// <summary>
@@ -288,6 +352,10 @@ public sealed class GridVisionBackend : IVisionBackend
 						{
 							_blockers[y * _width + x] = blocked;
 							_dirty = true;
+							if (ReferenceEquals(_pinned, BlockerSource))
+							{
+								_pinned = null;
+							}
 						}
 					}
 				}

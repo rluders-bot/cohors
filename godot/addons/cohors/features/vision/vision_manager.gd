@@ -54,7 +54,9 @@ signal entity_hidden(team: int, ids: PackedInt64Array)
 @export_range(0.25, 16.0, 0.25, "suffix:m") var grid_cell_size : float = 1.0
 ## Opt-in 2.5D height-aware line of sight (M8-07). Off: elevation never affects visibility (the flat
 ## 2D rule, unchanged). On: ground elevation, occluder bits and occluder tops read from `environment` can
-## block or permit sight (flat until `environment` is set). See docs/vision.md "Height-aware line of sight".
+## block or permit sight; without an `environment`, the cells given to set_blocked_cells() occlude on flat
+## ground up to their `top_height` (or `default_blocker_height`) once one of them has a height. With neither,
+## vision stays flat and the manager warns once. See docs/vision.md "Height-aware line of sight".
 @export var height_aware : bool = false:
 	set(value):
 		height_aware = value
@@ -118,7 +120,7 @@ var _registry : EntityRegistry
 var _tick : int = 0
 var _fog_dirty : bool = true
 var _own_ids : Dictionary = {}      # id -> true, tracked entities of observing_team last tick
-var _blocked : Dictionary = {}      # Vector2i -> true, wall cells kept across a reconfigure
+var _blocked : Dictionary = {}      # Vector2i -> top height (NAN: none), wall cells kept across a reconfigure
 var _viewer_ids : Dictionary = {}   # id -> true, viewers pushed last tick
 var _target_ids : Dictionary = {}   # id -> true, targets pushed last tick
 # Viewers pushed last tick as packed arrays; get_viewers() builds dictionaries only when asked.
@@ -134,6 +136,7 @@ var _visible_ids : Dictionary = {}  # id -> true, tracked entities visible to ob
 var _fog_image : Image
 var _fog_texture := ImageTexture.new()
 var _fog_uploads : int = 0
+var _height_data_warnings : int = 0 # how often the no-height-data warning was pushed: at most once
 
 func _ready() -> void:
 	if not Engine.is_editor_hint():
@@ -201,6 +204,9 @@ func _get_configuration_warnings() -> PackedStringArray:
 	var warnings : Array[String] = []
 	if fog_size == DEFAULT_SIZE:
 		warnings.append("Fog of war size is default size")
+	if height_aware and environment == null:
+		warnings.append("height_aware is on but environment is empty: vision stays flat unless environment is set "
+			+ "at run time or set_blocked_cells() is given a top_height")
 	return PackedStringArray(warnings)
 
 
@@ -223,9 +229,15 @@ func is_entity_visible(id : int) -> bool:
 
 
 ## Marks cells (Vector2i) as sight blockers, or clears them. Walls are not read from navigation data;
-## the demo or game passes its blocked cells here.
-func set_blocked_cells(cells : Array[Vector2i], blocked : bool = true) -> int:
+## the demo or game passes its blocked cells here. `top_height` (world units, Y) is how high the blockers
+## occlude when `height_aware` runs without an `environment` (the ground is at 0 there); NAN (the default)
+## uses `default_blocker_height`. Re-blocking a cell replaces its height; clearing it drops it. While an
+## `environment` is set, its occluders and tops win and these heights are not read.
+func set_blocked_cells(cells : Array[Vector2i], blocked : bool = true, top_height : float = NAN) -> int:
 	if _grid == null:
+		return 0
+	if is_inf(top_height):
+		push_error("VisionManager.set_blocked_cells: top_height must be finite, or NAN for default_blocker_height")
 		return 0
 	var points := PackedVector2Array()
 	for cell in cells:
@@ -233,10 +245,10 @@ func set_blocked_cells(cells : Array[Vector2i], blocked : bool = true) -> int:
 	_fog_dirty = true
 	for cell in cells:
 		if blocked:
-			_blocked[cell] = true
+			_blocked[cell] = top_height
 		else:
 			_blocked.erase(cell)
-	return _grid.set_blocked(points, blocked)
+	return _grid.set_blocked_height(points, blocked, top_height)
 
 
 ## Debug: why can (or can't) a viewer in `viewer_cell` at `eye_height` see `target_cell`? Returns the
@@ -307,15 +319,34 @@ func _configure_grid() -> bool:
 	_visible_ids.clear()
 	_own_ids.clear()
 	if not _blocked.is_empty():
-		var walls := PackedVector2Array()
+		var walls := {} # top height -> cells; NAN keys never compare equal, so they get their own list
+		var plain := PackedVector2Array()
 		for cell in _blocked:
-			walls.append(Vector2(cell))
-		_grid.set_blocked(walls, true)
+			var top : float = _blocked[cell]
+			if is_nan(top):
+				plain.append(Vector2(cell))
+			else:
+				if not walls.has(top):
+					walls[top] = PackedVector2Array()
+				walls[top].append(Vector2(cell))
+		_grid.set_blocked(plain, true)
+		for top in walls:
+			_grid.set_blocked_height(walls[top], true, top)
 	_bind_environment()
 	if height_aware:
 		_apply_height_policy()
 	_fog_dirty = true
 	return true
+
+
+# Height-aware vision with no height data is flat: say so once, on the first update in that state (#421), so
+# a game may still set `environment` after _ready.
+func _warn_without_height_data() -> void:
+	if _height_data_warnings > 0 or not height_aware or environment != null or _grid.is_height_aware():
+		return
+	_height_data_warnings += 1
+	push_warning("VisionManager: height_aware is on but there is no height data, so vision stays flat. Set "
+		+ "`environment` (an EnvironmentGeometryRuntime), or pass a top_height to set_blocked_cells(cells, true, top_height).")
 
 
 func _resolve(id : int) -> Object:
@@ -328,6 +359,7 @@ func _step_backend() -> void:
 	if _grid == null:
 		return
 	_tick += 1
+	_warn_without_height_data()
 	_feed_backend()
 	var batch : Dictionary = _grid.compute(_tick)
 	_apply_batch(batch)

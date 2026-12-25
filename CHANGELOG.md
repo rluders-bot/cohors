@@ -95,6 +95,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   combat demo's target is a building with a footprint that Alpha strikes from beside its wall.
 - `AttackTarget.get_target_entity()` returns the held entity (#380).
 
+- **Vision: heights for blocked cells (#421).** `VisionManager.set_blocked_cells(cells, blocked, top_height)` takes an
+  optional occluder height: with `height_aware` on and no `environment`, the blocked cells occlude on flat ground up to
+  it (cells without one up to `default_blocker_height`), so an aircraft above a 4 m wall sees past it and a ground
+  unit does not. When `environment` is set it wins and these heights are not read. Backend: `VisionGrid.set_blocked_height`
+  and `GridVisionBackend.SetBlockerTop`. Existing `set_blocked_cells` calls and flat vision are unchanged.
+- **Vision: say when height-aware vision has no height data (#421).** `VisionManager` shows a configuration warning
+  while `height_aware` is on and `environment` is empty, and pushes one warning on the first update with no height
+  data (no environment, no blocked cell with a height), naming both ways to supply heights.
+
 ### Changed
 
 - **Breaking (#387):** `ShieldComponent.auto_tick` and `ConstructionSidebar.auto_advance` are renamed

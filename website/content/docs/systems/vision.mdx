@@ -61,9 +61,16 @@ stateDiagram-v2
 ## Height-aware line of sight
 
 By default elevation never affects visibility. Turn on `height_aware` on the Vision manager to let terrain and
-walls with height block or allow sight. Heights are read from the shared environment geometry: set the
-manager's `environment` to an `EnvironmentGeometryRuntime` (ground elevation, occluder bit and occluder top, world
-units on the Y axis; without it vision stays flat). Each viewer looks from its own height (a 3D unit's `y`, so an
+walls with height block or allow sight. Heights come from one of two places (world units on the Y axis):
+
+- **Environment geometry.** Set the manager's `environment` to an `EnvironmentGeometryRuntime` (ground
+  elevation, occluder bit and occluder top per cell). When it is set, it wins: the heights below are not read.
+- **Blocked cells with a height.** Without an environment, pass a height with the walls:
+  `vision.set_blocked_cells(ridge_cells, true, 4.0)` makes them occlude up to 4 m on flat ground (elevation 0).
+  Blocked cells given without a height occlude up to `default_blocker_height`.
+
+With neither (no environment, and no blocked cell with a height) vision stays flat: the editor shows a
+configuration warning, and the manager pushes one warning on its first update in that state. Each viewer looks from its own height (a 3D unit's `y`, so an
 aircraft looks from its altitude; never below its cell's ground; 2D units stand on the ground) plus an eye offset:
 the unit's optional `vision_eye_offset` property, else the manager's `viewer_eye_height`. A viewer on low ground
 cannot see behind a tall ridge; a viewer on a hill or in the air sees over it. Units are also seen at their own
