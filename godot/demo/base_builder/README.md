@@ -11,6 +11,11 @@ An example built **only from public modules**, not framework internals: `Collect
 **B** place the building, **Q** queue a unit, **K** remove a unit. A worker moves 10 gold every 0.5 s from
 the mine into the stockpile; a unit costs 40 and takes 2 s. Cancelling a queued unit refunds its cost.
 
+**Game data (#405).** The unit is the `footman` entry of a `Catalog` (`base_builder_catalog_2d.tres` and
+`base_builder_catalog_3d.tres`: the same cost, time and population, a 2D or 3D scene). The building is a
+`barracks` producer (`ProductionComponent.producer_kind`) with the stock attached (`use_economy`), so
+`request_entry()` charges the entry's cost and a cancel puts it back; the demo holds no cost of its own.
+
 The label shows **population used/capacity**. The building provides 2 and each unit costs 1, so the third
 unit waits as **population blocked** (queued, not refused) until **K** removes a unit; then it is produced.
 

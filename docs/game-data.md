@@ -1,0 +1,40 @@
+# Game data: Catalog and CatalogEntry (#405)
+
+One record of **what a game can make and do**, read by production, requirements and (later) the editor table
+(#399), the tech-tree graph (#400), the HUD command card (#401) and match setup (#402). Before it, cost, time
+and population were call arguments of `ProductionComponent.request`, and prerequisites were registered in code.
+
+User docs: [Game data](../website/content/docs/systems/game-data.mdx). Tests: `godot/tests/gdscript/test_catalog.gd`.
+
+## Pieces
+
+| Piece | Where | Role |
+|---|---|---|
+| `CatalogEntry` | `addons/cohors/features/catalog/catalog_entry.gd` | One unit, building, upgrade, ability or order: display, `scene` / `definition`, `cost` / `time` / `population`, `requires`, `hotkey`, `producer_kinds`. Data only. |
+| `Catalog` | `addons/cohors/features/catalog/catalog.gd` | Ordered `entries`, custom `requirements`; lookups by id and producer kind; `get_warnings()`; `register_requirements()`. |
+| `ProductionComponent` | `addons/cohors/features/construction/production_component.gd` | `producer_kind`, `use_economy(economy, stock)`, `request_entry(entry)`, `can_afford(entry)`, `get_entry(index)`. |
+| `CohorsValidation` | `addons/cohors/editor/cohors_validation.gd` | Reports `Catalog.get_warnings()` as errors, in the inspector and `validate_project.gd`. |
+
+## Decisions
+
+- **GDScript Resources**, like `MovementProfile` and `FormationLayout`: authored in the inspector, saved as
+  `.tres`, no C# needed. `cost` is a typed `Dictionary[String, int]` keyed by the `EconomyModule` resource type.
+- **`requires` resolution.** An id that is an entry becomes an `unlocked` predicate (the context's `unlocked`
+  list says what the player has built or researched). Any other id must be a key of `Catalog.requirements`,
+  whose definition Dictionary is inlined: `RequirementModule` has no predicate that refers to another stored
+  requirement, so inlining keeps one evaluation per check. An id that is neither is a validation error, so a
+  typo is never a silent "always locked". Every entry is defined, even with no `requires` (an empty `all`,
+  which passes), so a consumer can check any entry id.
+- **Cycles** are found by a depth-first walk over entry ids only (custom requirements cannot refer back), one
+  message per back edge: `requires cycle: a -> b -> a`.
+- **Producer kinds are an allow-list.** An entry is made only by the kinds it lists; a `ProductionComponent`
+  with an empty `producer_kind` accepts any entry (tests, single-producer games).
+- **Charging is opt-in and all-or-nothing.** `request_entry` charges only after `use_economy`, checks every
+  amount before withdrawing any, and gives the charge back if the queue rejects the item. The queue model still
+  stores one integer cost (the entry's total), so the reported cancel refund is `floor(total * fraction)`;
+  the stock gets `floor(amount * fraction)` per type. Each item remembers the stock it was charged from.
+  `request()` items are never charged, as before.
+- **`request_entry` needs a scene.** The queue maps items to `PackedScene`s and its signals carry them, so
+  upgrade research without a scene is not queued here yet.
+- **Base-builder demo.** It has one catalog per dimension (`base_builder_catalog_2d.tres`, `_3d.tres`) because
+  the unit scene is a `Node2D` or a `Node3D`; `test_catalog.gd` checks both hold the same numbers.

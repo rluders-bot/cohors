@@ -34,6 +34,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How does framework code read positions in 2D and 3D? | [spatial.md](spatial.md) |
 | Contributors | How does an entity change owner (capture, conversion, neutralization) and who is told? | [ownership.md](ownership.md) |
 | Contributors | How do production queues work and who spawns the result? | [production.md](production.md) |
+| Contributors | Where does a game describe what it can make and do (costs, requirements, producers)? | [game-data.md](game-data.md) |
 | Contributors | How do numeric attributes and modifiers compose, expire and get evaluated? | [attributes.md](attributes.md) |
 | Contributors | How do timed effects start, stack, tick and end, and how do they feed attribute modifiers? | [status-effects.md](status-effects.md) |
 | Contributors | How is an upgrade applied atomically (cost, effects, scope, revoke)? | [upgrades.md](upgrades.md) |

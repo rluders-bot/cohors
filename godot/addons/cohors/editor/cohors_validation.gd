@@ -35,6 +35,9 @@ static func validate_resource(resource: Resource) -> Array[Dictionary]:
 		else:
 			for message in (resource as FormationLayout).get_warnings():
 				results.append(_result(ModuleRegistry.Severity.ERROR, label, message))
+	elif resource is Catalog:
+		for message in (resource as Catalog).get_warnings():
+			results.append(_result(ModuleRegistry.Severity.ERROR, label, message))
 	return results
 
 
@@ -115,7 +118,7 @@ static func validate_paths(paths: PackedStringArray, extra_specs: Array = []) ->
 
 
 static func is_supported(resource: Resource) -> bool:
-	return resource is ModuleSpec or resource is NavigationProfile or resource is FormationLayout or resource is MovementProfile
+	return resource is ModuleSpec or resource is NavigationProfile or resource is FormationLayout or resource is MovementProfile or resource is Catalog
 
 
 static func _scan(directory: String, paths: PackedStringArray) -> void:

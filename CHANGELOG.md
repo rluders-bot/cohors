@@ -35,6 +35,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   every particle node in the scene; stopping calls `stop()`, or ends their emission. `durations` sets how
   long each burst kind stays busy (default `CombatFxCore.DURATIONS`), and `CombatFx3D` gains `effect_scale`.
   The combat demo's destruction burst is now a scene of its own.
+- **Game data: `Catalog` and `CatalogEntry` (#405).** A `CatalogEntry` Resource describes one unit, building,
+  upgrade, ability or order (display name, description, icon, kind, scene or definition, cost, time, population,
+  `requires`, hotkey, producer kinds); a `Catalog` lists them in order, looks them up by id and by producer kind,
+  and `register_requirements(requirement_module)` defines each entry's `requires` in a `RequirementModule`.
+  `CohorsValidation` reports duplicate ids, unknown `requires`, cycles, and a unit or building without a scene.
+  `ProductionComponent` has `producer_kind`, `use_economy(economy, stock)` and `request_entry(entry)`, which
+  charges the entry's cost from the stock (and refunds it on cancel) and queues it with the entry's time and
+  population; `request(...)` is unchanged. The base-builder demo reads its unit from a catalog. See
+  *Game data* (`website/content/docs/systems/game-data.mdx`).
 - **One switch for automatic stepping (#387).** `VisionManager`, `AttackComponent` and `ProductionComponent`
   have `auto_step` (default `true`), with the meaning it has on `MovementSystem`: on, the node steps itself in
   `_physics_process`; off, nothing advances it and your fixed tick calls its public step (`step_backend()`,

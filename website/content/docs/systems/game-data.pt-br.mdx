@@ -1,0 +1,67 @@
+---
+title: Dados do jogo
+description: Descreva o que um jogo pode produzir e fazer em um único recurso Catalog, lido pela produção, pelos requisitos e pelo editor.
+---
+
+<Status state="done" milestone="#405" />
+
+Um `Catalog` é um Resource que lista **o que um jogo pode produzir e fazer**: unidades, construções,
+upgrades, habilidades e ordens, um `CatalogEntry` para cada. O runtime e o editor leem os mesmos registros,
+então um custo ou um pré-requisito fica em um só lugar, e não no código que enfileira uma unidade.
+
+## Entradas
+
+Um `CatalogEntry` contém:
+
+| Grupo | Campos |
+|---|---|
+| Identidade e exibição | `id` (único no catálogo), `display_name`, `description`, `icon`, `kind` (`UNIT`, `BUILDING`, `UPGRADE`, `ABILITY`, `ORDER`) |
+| O que produz | `scene` (unidades e construções), ou `definition` (um `BuildingDefinition` ou `AbilityDefinition`) |
+| Produção | `cost` (tipo de recurso para quantidade, por exemplo `{"gold": 40}`), `time` (segundos), `population` |
+| Requisitos e entrada | `requires` (ids de outras entradas e ids de requisitos próprios), `hotkey`, `producer_kinds` (quais produtores podem fazê-la) |
+
+Busque entradas com `get_entry(id)` e `get_entries_for_producer(kind)` (na ordem do catálogo). O arquivo
+`demo/base_builder/base_builder_catalog_2d.tres` da demo base-builder é um exemplo pequeno.
+
+## Produzir uma entrada
+
+Dê a um `ProductionComponent` um `producer_kind` e, para cobrar custos, um estoque da economia:
+
+```gdscript
+production.producer_kind = &"barracks"
+production.use_economy(economy, stock)  # um EconomyModule e um dos seus estoques
+if not production.request_entry(catalog.get_entry(&"footman")):
+	print("não dá agora")  # produtor errado, fila cheia ou o estoque não paga
+```
+
+`request_entry` confere que `producer_kind` está em `producer_kinds` da entrada (um produtor com
+`producer_kind` vazio aceita qualquer entrada), que a fila tem espaço e que o estoque tem **todas** as
+quantidades do custo. Então retira o custo e enfileira a cena da entrada por `request()`, com `time`,
+`population` e o custo total da entrada. Um cancelamento devolve `floor(quantidade * cancel_refund_fraction)`
+de cada tipo ao estoque. Sem `use_economy` nada é cobrado. `request(scene, duration, cost, population)` não
+mudou: seus itens nunca são cobrados, e quem escuta paga e reembolsa como antes. `get_entry(index)` devolve a
+entrada enfileirada em uma posição.
+
+## Requisitos
+
+`register_requirements(requirement_module)` define um requisito do `RequirementModule` por entrada, com o id
+da entrada. Ele passa quando todos os `requires` da entrada passam:
+
+- **o id de outra entrada** passa quando o contexto o lista em `unlocked`;
+- **um id próprio** é uma chave de `Catalog.requirements`, um Dictionary de definição de requisito que é
+  incorporado, por exemplo `{&"age_2": {"type": "integer_at_least", "key": "age", "value": 2}}`.
+
+```gdscript
+var requirements: RefCounted = load("res://addons/cohors/dotnet/Requirements/RequirementModule.cs").new()
+catalog.register_requirements(requirements)
+var result: Dictionary = requirements.check("armor", {"unlocked": ["footman"], "values": {"age": 2}})
+```
+
+## Validação
+
+`CohorsValidation` (o inspetor e o `validate_project.gd` headless) relata os problemas de um catálogo:
+entradas ou ids vazios, ids duplicados, um `requires` que não nomeia nem uma entrada nem um requisito próprio,
+um id que é os dois, ciclos em `requires` e uma unidade ou construção sem `scene`.
+
+A tabela do editor, o grafo da árvore tecnológica e o painel de comandos do HUD leem estes dados; são
+funcionalidades separadas.
