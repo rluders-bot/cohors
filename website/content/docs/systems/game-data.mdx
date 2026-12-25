@@ -1,0 +1,76 @@
+---
+title: Game data
+description: Describe what a game can make and do in one Catalog resource that production, requirements and the editor read.
+---
+
+<Status state="done" milestone="#405" />
+
+A `Catalog` is a Resource that lists **what a game can make and do**: its units, buildings, upgrades,
+abilities and orders, one `CatalogEntry` each. The runtime and the editor read the same records, so a cost or
+a prerequisite lives in one place, not in the code that queues a unit.
+
+## Entries
+
+A `CatalogEntry` holds:
+
+| Group | Fields |
+|---|---|
+| Identity and display | `id` (unique in the catalog), `display_name`, `description`, `icon`, `kind` (`UNIT`, `BUILDING`, `UPGRADE`, `ABILITY`, `ORDER`) |
+| What it makes | `scene` (units and buildings), or `definition` (a `BuildingDefinition` or `AbilityDefinition`) |
+| Production | `cost` (resource type to amount, e.g. `{"gold": 40}`), `time` (seconds), `population` |
+| Gating and input | `requires` (other entry ids, and custom requirement ids), `hotkey`, `producer_kinds` (which producers may make it) |
+
+Look entries up with `get_entry(id)` and `get_entries_for_producer(kind)` (catalog order). The base-builder
+demo's `demo/base_builder/base_builder_catalog_2d.tres` is a small example.
+
+## Producing an entry
+
+Give a `ProductionComponent` a `producer_kind` and, to charge costs, an economy stock:
+
+```gdscript
+production.producer_kind = &"barracks"
+production.use_economy(economy, stock)  # an EconomyModule and one of its stocks
+var footman := catalog.get_entry(&"footman")
+# request_entry does not check `requires`: ask the RequirementModule first (see Requirements below).
+if requirements.check(String(footman.id), context)["passed"] and not production.request_entry(footman):
+	print("cannot make it now")  # wrong producer, queue full, or the stock cannot pay
+```
+
+**`request_entry` does not check the entry's `requires`**: the component has no requirement context (what
+the player has unlocked). The caller checks them first, as above.
+
+`request_entry` checks that `producer_kind` is in the entry's `producer_kinds` (a producer with an empty
+`producer_kind` takes any entry), that the queue has room and that the stock holds **every** amount of the
+cost. Then it withdraws the cost and queues the entry's scene through `request()` with the entry's `time`,
+`population` and total cost. A cancel puts `floor(amount * cancel_refund_fraction)` of each type back into the
+stock, and reports a refund of **0** (from `cancel()` and `production_cancelled`), so a listener that pays out
+the reported refund never pays twice. `use_population()` drops queued items and gives their cost back in full;
+freeing the component (a destroyed building) refunds nothing. A refund that a capacity-bound stock cannot
+take is lost, as for any deposit, with a warning. An entry with a negative or non-finite `time`, or a
+negative `population` or cost, is refused before anything is charged. Without `use_economy` nothing is charged. `request(scene, duration, cost, population)` is unchanged:
+its items are never charged, and their listener pays and refunds as before. `get_entry(index)` returns the
+entry queued at an index.
+
+## Requirements
+
+`register_requirements(requirement_module)` defines one `RequirementModule` requirement per entry, under the
+entry's id. It passes when all of the entry's `requires` pass:
+
+- **another entry's id** passes when the context lists it in `unlocked`;
+- **a custom id** is a key of `Catalog.requirements`, a requirement definition Dictionary that is inlined,
+  e.g. `{&"age_2": {"type": "integer_at_least", "key": "age", "value": 2}}`.
+
+```gdscript
+var requirements: RefCounted = load("res://addons/cohors/dotnet/Requirements/RequirementModule.cs").new()
+catalog.register_requirements(requirements)
+var result: Dictionary = requirements.check("armor", {"unlocked": ["footman"], "values": {"age": 2}})
+```
+
+## Validation
+
+`CohorsValidation` (the inspector and the headless `validate_project.gd`) reports a catalog's problems:
+empty entries or ids, duplicate ids, a `requires` that names neither an entry nor a custom requirement, an id
+that is both, cycles through `requires`, and a unit or building without a `scene`.
+
+Production and requirements read this data today. The editor table (#399), the tech-tree graph (#400) and
+the HUD command card (#401) will read it too; they are planned as separate features.

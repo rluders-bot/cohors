@@ -35,6 +35,17 @@ class_name ProductionComponent
 ## (`production_blocked`, is_population_blocked()) and starts it on the first advance that fits. Cancel
 ## releases the reservation; completion releases it right before `production_completed`, so the
 ## listener adds the spawned unit to the module in its place. Freeing the component releases it too.
+##
+## Catalog entries (#405): request_entry(entry) queues a CatalogEntry with its own time, population and
+## scene, if `producer_kind` is one of the entry's producer_kinds (an empty producer_kind takes any
+## entry). After use_economy(economy, stock) it also charges the entry's cost from the EconomyModule
+## stock first (nothing is queued if the stock cannot pay all of it), and a cancel gives
+## floor(amount * cancel_refund_fraction) of each type back to that stock itself. The component is then
+## the only refunder: cancel() returns, and production_cancelled reports, a refund of 0 for a charged
+## item, so a listener that pays out `refund` never pays it twice. use_population() (and the queue
+## reconfiguring in _ready) drops queued items and gives their charges back in full. Freeing the
+## component refunds nothing: a destroyed building loses what it had paid for. request() items are
+## never charged: their listener pays and refunds, as before.
 
 signal production_queued(scene: PackedScene, index: int)
 signal production_started(scene: PackedScene)
@@ -68,6 +79,9 @@ const RALLY_ENTITY := &"entity"
 @export_range(0.01, 100.0, 0.01, "or_greater") var exit_cell_size := 1.0
 ## Rings of cells around the footprint tried for the exit before giving up (Vector2.INF).
 @export_range(1, 64, 1, "or_greater") var exit_search_rings := 3
+## Which producer this is (e.g. &"barracks"): request_entry() only takes entries whose producer_kinds
+## list it. Empty: any entry.
+@export var producer_kind: StringName
 ## Advance on its own: in _physics_process, or from the followed driver's tick (follow_simulation). Turn it
 ## off to drive advance() yourself (tests, a fixed-tick world).
 @export var auto_step := true
@@ -83,6 +97,10 @@ const MODEL_SCRIPT := "res://addons/cohors/dotnet/Production/ProductionModel.cs"
 var _model: RefCounted = load(MODEL_SCRIPT).new()
 var _scenes: Dictionary = {}
 var _durations: Dictionary = {}
+var _entries: Dictionary = {}  # handle -> CatalogEntry (request_entry items)
+var _charged: Dictionary = {}  # handle -> {economy, stock, cost} it was charged from
+var _economy: RefCounted
+var _stock := -1
 var _next_handle: int = 1
 var _driver: Node
 var _step_seconds: float = 0.0
@@ -107,13 +125,23 @@ func _notification(what: int) -> void:
 
 
 ## Items reserve their population from `population` (a PopulationModule) for `team`; null removes
-## the limit. Drops anything queued (and what it held); call it before queueing.
+## the limit. Drops anything queued (and what it held; costs charged by request_entry() go back to their
+## stock in full); call it before queueing.
 func use_population(population: RefCounted, team: int) -> void:
 	_population = population
 	_team = team
 	_ensure_configured()
 	_scenes.clear()
 	_model.use_population(_population, _team)
+	_entries.clear()
+	_return_charges()
+
+
+## request_entry() charges entry costs from `stock` of `economy` (an EconomyModule) and cancels refund
+## there; null stops charging. Items already queued keep how they were charged.
+func use_economy(economy: RefCounted, stock: int) -> void:
+	_economy = economy
+	_stock = stock
 
 
 ## True while the head item waits for population capacity.
@@ -130,22 +158,75 @@ func request(scene: PackedScene, duration: float = -1.0, cost: int = 0, populati
 		return false
 	_ensure_configured()
 	var handle := _next_handle
+	_next_handle += 1  # reserved before enqueue: a production_queued listener may queue again
 	var seconds := default_production_time if duration < 0.0 else duration
 	_scenes[handle] = scene
 	if not _model.enqueue_with_population(handle, scene.resource_path, seconds, cost, population):
 		_scenes.erase(handle)
 		return false
-	_next_handle += 1
+	return true
+
+
+## Queues a CatalogEntry: its scene, `time`, total cost (for the refund) and `population`, through
+## request(). With use_economy() it first charges `entry.cost` from the stock. Returns false, charging
+## nothing, when the entry is null, has no scene or invalid numbers (negative or non-finite time,
+## negative population or cost), this producer_kind may not make it, the queue is full, or the stock
+## cannot pay; the charge is given back if the queue still rejects the item.
+## It does not check the entry's `requires`: the component has no requirement context. Check them
+## first, e.g. `requirement_module.check(entry.id, context)["passed"]` after Catalog.register_requirements().
+func request_entry(entry: CatalogEntry) -> bool:
+	if entry == null or entry.scene == null:
+		push_warning("ProductionComponent: request_entry needs an entry with a scene.")
+		return false
+	if not producer_kind.is_empty() and not entry.is_made_by(producer_kind):
+		push_warning("ProductionComponent: '%s' cannot make '%s'." % [producer_kind, entry.id])
+		return false
+	if not is_finite(entry.time) or entry.time < 0.0 or entry.population < 0 or entry.cost.values().any(func(amount: int) -> bool: return amount < 0):
+		push_warning("ProductionComponent: '%s' has a negative or non-finite time, population or cost." % entry.id)
+		return false
+	_ensure_configured()  # before anything is recorded: configuring drops the queue and its records
+	if is_full() or not can_afford(entry):
+		return false
+	var charge := {"economy": _economy, "stock": _stock, "cost": entry.cost.duplicate()}
+	if _economy != null:
+		for type: String in entry.cost:
+			_economy.withdraw(_stock, type, entry.cost[type])
+	var handle := _next_handle  # request() takes this handle; it reserves it before production_queued fires
+	_entries[handle] = entry  # before request(), so production_queued listeners can read get_entry()
+	if _economy != null:
+		_charged[handle] = charge
+	if not request(entry.scene, entry.time, entry.total_cost(), entry.population):
+		_entries.erase(handle)
+		_charged.erase(handle)
+		_refund(charge, 1.0)
+		return false
+	return true
+
+
+## True when the economy stock holds every amount of `entry.cost` (always true without use_economy()).
+func can_afford(entry: CatalogEntry) -> bool:
+	if _economy == null or entry == null:
+		return true
+	for type: String in entry.cost:
+		if _economy.stock_amount(_stock, type) < entry.cost[type]:
+			return false
 	return true
 
 
 ## Cancels the item at `index` (0 = in progress). Returns the refund (0 by default), -1 if no such item.
+## An item charged by request_entry() is refunded into its stock here, so its returned (and emitted)
+## refund is 0: do not pay it out again.
 func cancel(index: int = 0) -> int:
 	var scene := get_scene(index)
 	var handle: int = _model.get_handle(index)
 	var refund: int = _model.cancel(index)
 	if refund >= 0:
 		_scenes.erase(handle)
+		_entries.erase(handle)
+		if _charged.has(handle):
+			_refund(_charged[handle], cancel_refund_fraction)
+			_charged.erase(handle)
+			refund = 0  # the component refunded the stock itself
 		production_cancelled.emit(scene, refund)
 	return refund
 
@@ -199,6 +280,11 @@ func get_progress() -> float:
 ## The scene queued at `index` (0 = in progress), or null.
 func get_scene(index: int) -> PackedScene:
 	return _scenes.get(_model.get_handle(index)) as PackedScene
+
+
+## The CatalogEntry queued at `index` (0 = in progress), or null (no such item, or queued with request()).
+func get_entry(index: int) -> CatalogEntry:
+	return _entries.get(_model.get_handle(index)) as CatalogEntry
 
 
 ## The rally point: {"kind": RALLY_NONE / RALLY_POINT / RALLY_ENTITY, "position": Vector2 (the point, or
@@ -316,6 +402,8 @@ func _configure() -> void:
 	if _model != null:
 		_model.clear()  # releases the population the replaced queue held
 	_model = load(MODEL_SCRIPT).new()
+	_entries.clear()
+	_return_charges()
 	_model.configure(producer, max_queue_size, cancel_refund_fraction)
 	if _population != null:
 		_model.use_population(_population, _team)
@@ -346,6 +434,8 @@ func _on_completed(handle: int) -> void:
 	var exit := find_exit_position()
 	_emit_event(GameEvents.PRODUCTION_COMPLETED, handle, {"scene": scene, "exit_position": exit, "rally": get_rally()})
 	_scenes.erase(handle)
+	_entries.erase(handle)
+	_charged.erase(handle)
 	production_completed.emit(scene, exit, get_rally())
 
 
@@ -360,6 +450,28 @@ func _emit_event(event_name: StringName, handle: int, data: Dictionary) -> void:
 	var scene: PackedScene = _scenes.get(handle)
 	data["kind"] = scene.resource_path if scene != null else ""
 	channel.emit(GameEvent.create(event_name, owner.entity_id, EntityId.INVALID, null, data))
+
+
+## The queue was dropped: every charged item gets its whole cost back.
+func _return_charges() -> void:
+	for handle: int in _charged:
+		_refund(_charged[handle], 1.0)
+	_charged.clear()
+
+
+## Gives floor(amount * fraction) of each type of a charge back to the stock it was charged from. What
+## a full (capacity-bound) stock does not accept is lost, as for any deposit, and named in a warning.
+func _refund(charge: Dictionary, fraction: float) -> void:
+	var economy: RefCounted = charge["economy"]
+	if economy == null:
+		return
+	var cost: Dictionary = charge["cost"]
+	for type: String in cost:
+		var amount := floori(cost[type] * fraction)
+		if amount > 0:
+			var accepted: int = economy.deposit(charge["stock"], type, amount)
+			if accepted < amount:
+				push_warning("ProductionComponent: the stock is full; %d %s of the refund was lost." % [amount - accepted, type])
 
 
 func _set_rally(kind: StringName, position: Vector2, target: int) -> void:

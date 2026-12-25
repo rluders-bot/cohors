@@ -1,7 +1,7 @@
 extends SceneTree
 ## Headless Cohors validation (C-21, M7-01): the same CohorsValidation the editor shows. Loads the
 ## built-in module specs and every supported Resource (ModuleSpec, NavigationProfile, FormationLayout,
-## MovementProfile) under res:// (or the res:// paths given after `--`), prints the module graph and
+## MovementProfile, Catalog) under res:// (or the res:// paths given after `--`), prints the module graph and
 ## every problem, and exits 1 when any is an error. Never instantiates a scene.
 ##
 ##   godot --headless --path godot --script res://addons/cohors/editor/validate_project.gd -- [res://a.tres ...]

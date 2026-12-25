@@ -1,7 +1,7 @@
 @tool
 extends EditorModule
 ## Shows CohorsValidation problems at the top of the inspector for every supported Resource
-## (ModuleSpec, NavigationProfile, FormationLayout, MovementProfile) (M7-01). Nodes keep using
+## (ModuleSpec, NavigationProfile, FormationLayout, MovementProfile, Catalog) (M7-01). Nodes keep using
 ## _get_configuration_warnings.
 
 const InspectorPlugin := preload("res://addons/cohors/editor/modules/resource_warnings_inspector_plugin.gd")

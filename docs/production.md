@@ -18,6 +18,9 @@ instantiates a scene.
 
 Both paths run the same `ProductionQueue`, so a Node building and a simulation building follow the same rules.
 
+`ProductionComponent.request_entry(entry)` queues a `CatalogEntry` with its own time, population and cost and,
+after `use_economy(economy, stock)`, charges and refunds that stock itself; see [game-data.md](game-data.md) (#405).
+
 ## Rules
 
 - An item is `(Handle, Kind, DurationSeconds, Cost)`. `Handle` is an opaque key the caller owns (the component

@@ -2,7 +2,8 @@
 
 Two small examples that show the M6 modules working together. They live in `godot/demo/base_builder/`
 and `godot/demo/combat/`, run in 2D and 3D from one script set each (`dimension` is the only difference
-between a pair of scenes), and are **examples built on the public API, not framework internals**.
+between a pair of scenes, except that each base-builder scene also sets its matching `catalog`:
+`base_builder_catalog_2d.tres` makes a `Node2D` footman, `base_builder_catalog_3d.tres` a `Node3D` one), and are **examples built on the public API, not framework internals**.
 `demo/common/genre/demo_view.gd` holds the only dimension-specific code (markers, camera); the combat
 demo's overlay also draws per dimension.
 
@@ -10,7 +11,7 @@ demo's overlay also draws per dimension.
 
 | Genre reference | Demo | Public modules used |
 |---|---|---|
-| Base builder (place, harvest, produce, rally) | `base_builder` | `CollectableComponent` + `EconomyModule` stock (C-17, E-05), `PopulationModule` (#343), `ProductionComponent` (C-18, E-06) with exit cell and rally point (#344), `RouteMarkers2D` / `RouteMarkers3D` |
+| Base builder (place, harvest, produce, rally) | `base_builder` | `CollectableComponent` + `EconomyModule` stock (C-17, E-05), `PopulationModule` (#343), `ProductionComponent` (C-18, E-06) with exit cell and rally point (#344), `Catalog` / `CatalogEntry` and `request_entry` (#405), `RouteMarkers2D` / `RouteMarkers3D` |
 | Squads, abilities, mixed melee and ranged fire (form up, attack, destroy) | `combat` | `SquadRegistryBridge` / `SquadBridge` (C-19), `FormationLayout` (C-11), `AttackBridge` and `DamageableComponent` (C-16), `ProjectileSimulationBridge` + `ProjectilePresenter` (M6-03), `AbilityLibraryBridge` / `AbilityBridge` (C-19), E-03/E-04 on `EventChannel` |
 
 `godot/demo/combat/README.md` maps each combat mechanic to the reference styles of plan/09 §4.

@@ -10,20 +10,23 @@ extends Node
 ##
 ## Built from public modules only: the economy (C-17: CollectableComponent + EconomyModule stock),
 ## the population ledger (#343: PopulationModule), the production queue (C-18: ProductionComponent)
-## and the event channels (E-05, E-06). The building provides BUILDING_POPULATION and each unit costs
-## UNIT_POPULATION, so the third unit waits (population blocked) until one is removed. The demo
+## and the event channels (E-05, E-06). What a unit costs, takes and needs is data: the `footman`
+## entry of `catalog` (#405: a Catalog per dimension, base_builder_catalog_2d.tres / _3d.tres, the same
+## numbers and a 2D or 3D scene). The building is a `barracks` producer that charges the stock through
+## ProductionComponent.request_entry(). The building provides BUILDING_POPULATION and each unit costs
+## the entry's population, so the third unit waits (population blocked) until one is removed. The demo
 ## never reads a framework field that starts with an underscore. Time advances in step(), a fixed
 ## step, so a run is the same on every machine and tests call it directly.
 
 const STEP := 1.0 / 30.0
 const START_GOLD := 120
-const UNIT_COST := 40
-const UNIT_SECONDS := 2.0
 const HARVEST_AMOUNT := 10
 const HARVEST_EVERY := 0.5
 const TEAM := 0
 const BUILDING_POPULATION := 2
-const UNIT_POPULATION := 1
+## The catalog entry the building produces, and the producer kind the building is.
+const UNIT_ID := &"footman"
+const PRODUCER_KIND := &"barracks"
 ## World units a produced unit walks per second.
 const UNIT_SPEED := 4.0
 const BUILDING_GROUND := Vector2(-4, 0)
@@ -36,6 +39,8 @@ const MINE_PICK_RADIUS := 1.5
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## Steps itself from _process when true; tests turn it off and call step().
 @export var autoplay := true
+## What the demo can make: the `footman` entry (scene, cost, time, population).
+@export var catalog: Catalog
 
 signal unit_produced(unit: Node)
 
@@ -61,7 +66,6 @@ var _acc := 0.0
 var _harvest_timer := 0.0
 var _worker := EntityId.pack(900, 1)
 var _label := Label.new()
-var _unit_scene: PackedScene
 var _next_entity := 100
 var _unit_targets := {} # unit -> ground position it walks to
 var _unit_harvests := {} # unit -> true once it is harvesting at the mine
@@ -87,7 +91,6 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
 	add_child(layer)
-	_unit_scene = _pack_unit()
 	_refresh()
 
 
@@ -144,6 +147,7 @@ func place_building(ground: Vector2) -> bool:
 	production.max_queue_size = 3
 	production.cancel_refund_fraction = 1.0
 	production.channel = production_channel
+	production.producer_kind = PRODUCER_KIND
 	var unit_size := 1.0 if dimension == 3 else GenreDemoView.SCALE_2D
 	production.footprint_size = Vector2(2, 2) * unit_size
 	production.exit_cell_size = unit_size
@@ -157,6 +161,7 @@ func place_building(ground: Vector2) -> bool:
 	production.rally_changed.connect(_on_rally_changed)
 	add_child(host)  # after the owner is set, so the queue configures with the building's EntityId
 	production.use_population(population, TEAM)
+	production.use_economy(economy, stock)
 	# Placement is instant here, so construction completes now: the building starts providing.
 	population.add(host.entity_id, TEAM, BUILDING_POPULATION, 0)
 	rally_markers.markers.set_selection([host.entity_id] as Array[int])  # the one producer is always selected
@@ -165,26 +170,30 @@ func place_building(ground: Vector2) -> bool:
 	return true
 
 
-## Pays for and queues one unit. False when there is no building, the queue is full, or gold is short.
+## The catalog entry of the produced unit.
+func unit_entry() -> CatalogEntry:
+	return catalog.get_entry(UNIT_ID)
+
+
+## Pays for and queues one unit (the building charges the entry's cost). False when there is no
+## building, the queue is full, or gold is short.
 func queue_unit() -> bool:
-	if production == null or production.is_full() or economy.stock_amount(stock, "gold") < UNIT_COST:
-		return false
-	economy.withdraw(stock, "gold", UNIT_COST)
-	if not production.request(_unit_scene, UNIT_SECONDS, UNIT_COST, UNIT_POPULATION):
-		economy.deposit(stock, "gold", UNIT_COST)
+	if production == null or not production.request_entry(unit_entry()):
 		return false
 	_refresh()
 	return true
 
 
-## Cancels the unit in progress and gives back what the queue reports as refund.
+## Cancels the unit in progress; the building gives the refund back to the stock itself (its reported
+## refund is 0 for a charged item). Returns the gold that came back, -1 when nothing was cancelled.
 func cancel_unit() -> int:
 	if production == null:
 		return -1
-	var refund := production.cancel(0)
-	if refund > 0:
-		economy.deposit(stock, "gold", refund)
-	return refund
+	var before := gold()
+	if production.cancel(0) < 0:
+		return -1
+	_refresh()
+	return gold() - before
 
 
 func gold() -> int:
@@ -289,15 +298,6 @@ func _make_host(ground: Vector2) -> Node:
 	return host
 
 
-func _pack_unit() -> PackedScene:
-	var root: Node = Node2D.new() if dimension == 2 else Node3D.new()
-	root.name = "Footman"
-	var scene := PackedScene.new()
-	scene.pack(root)
-	root.free()
-	return scene
-
-
 ## The game's spawner: the unit appears on the exit cell and walks to the rally (a point: a move; the
 ## mine: walk there and harvest). No free cell: it waits on the building's doorstep.
 func _on_produced(scene: PackedScene, exit: Vector2, rally: Dictionary) -> void:
@@ -313,7 +313,7 @@ func _on_produced(scene: PackedScene, exit: Vector2, rally: Dictionary) -> void:
 	_next_entity += 1
 	var id := EntityId.pack(_next_entity, 1)
 	unit_ids.append(id)
-	population.add(id, TEAM, 0, UNIT_POPULATION)
+	population.add(id, TEAM, 0, unit_entry().population)
 	unit_produced.emit(unit)
 	_refresh()
 

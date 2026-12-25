@@ -32,6 +32,26 @@ Extends `Resource`. Contracts and events: C-16. Source: `addons/cohors/features/
 
 - **Methods:** `get_target_position() -> Vector3`, `has_target() -> bool`, `get_target_entity() -> BaseEntity` (the held entity, #380), `get_target_unit() -> UnitEntity` (the held entity when it is a unit, otherwise null)
 
+### `Catalog`
+
+What a game can make and do: an ordered `Array[CatalogEntry]` looked up by id and by producer kind, plus the custom requirement ids its entries may name. `register_requirements(requirement_module)` defines one `RequirementModule` requirement per entry (all of its `requires`: an `unlocked` predicate for another entry, the inlined definition for a custom id), so the runtime and the editor read the same data. `CohorsValidation` reports its `get_warnings()`: empty or duplicate ids, unknown `requires`, cycles, and a unit or building without a scene. See [Game data](../../systems/game-data).
+
+Extends `Resource`. Source: `addons/cohors/features/catalog/catalog.gd`.
+
+- **Exports:** `entries` (`Array[CatalogEntry]`, in display order), `requirements` (`Dictionary[StringName, Dictionary]`: custom id to a `RequirementModule` definition)
+
+- **Methods:** `get_entry(id) -> CatalogEntry`, `has_entry(id) -> bool`, `get_entries_for_producer(producer_kind) -> Array[CatalogEntry]`, `get_warnings() -> PackedStringArray`, `requirement_definition(entry) -> Dictionary`, `register_requirements(requirement_module) -> bool`
+
+### `CatalogEntry`
+
+One thing a game can make or do (a unit, building, upgrade, ability or order): display data, what it makes, its production cost and what gates it. `ProductionComponent.request_entry` queues it.
+
+Extends `Resource`. Source: `addons/cohors/features/catalog/catalog_entry.gd`.
+
+- **Exports:** `id`, `display_name`, `description`, `icon`, `kind` (`Kind.UNIT`, `BUILDING`, `UPGRADE`, `ABILITY`, `ORDER`), `scene`, `definition` (a `BuildingDefinition` or `AbilityDefinition`), `cost` (`Dictionary[String, int]`, resource type to amount), `time`, `population`, `requires` (`Array[StringName]`: entry ids and custom requirement ids), `hotkey` (`Key`), `producer_kinds` (`Array[StringName]`)
+
+- **Methods:** `is_made_by(producer_kind) -> bool`, `total_cost() -> int`
+
 ### `CollectableComponent`
 
 A resource node on an entity: the amount lives in the C# economy. Collect with `collect_into(stock, amount, collector)`; emits `on_collected` and `on_depleted`, and E-05 events on a channel.
@@ -178,17 +198,17 @@ Extends `AttackComponent`. Source: `addons/cohors/features/combat/melee_attack_c
 
 ### `ProductionComponent`
 
-One building's production queue. `request(scene, seconds, cost, population)` queues; it emits `production_queued`, `production_started`, `production_progress`, `production_completed(scene, exit, rally)`, `production_cancelled`, and `production_blocked`, and E-06 events on a channel. After `use_population(module, team)` an item reserves its population from a `PopulationModule` when it would start; if it does not fit the queue holds (`production_blocked`) and starts it on the first advance that fits. The completion carries the first free cell around `footprint_size` (asked of `placement_world`, `Vector2.INF` when none) and the rally point (a ground position or an entity target), so your spawner can place the unit and send it on.
+One building's production queue. `request(scene, seconds, cost, population)` queues; `request_entry(entry)` queues a `CatalogEntry` with its own scene, time and population if `producer_kind` is one of the entry's `producer_kinds` (an empty `producer_kind` takes any entry), and after `use_economy(economy, stock)` it first charges the entry's cost from an `EconomyModule` stock (all or nothing) and a cancel puts `floor(amount * cancel_refund_fraction)` of each type back and reports a refund of 0 (the component is the only refunder of a charged item). `request_entry` does not check the entry's `requires`; check them with the `RequirementModule` first. It emits `production_queued`, `production_started`, `production_progress`, `production_completed(scene, exit, rally)`, `production_cancelled`, and `production_blocked`, and E-06 events on a channel. After `use_population(module, team)` an item reserves its population from a `PopulationModule` when it would start; if it does not fit the queue holds (`production_blocked`) and starts it on the first advance that fits. The completion carries the first free cell around `footprint_size` (asked of `placement_world`, `Vector2.INF` when none) and the rally point (a ground position or an entity target), so your spawner can place the unit and send it on.
 
 Extends `BaseComponent`. Contracts and events: C-18, E-06. Source: `addons/cohors/features/construction/production_component.gd`.
 
-- **Exports:** `max_queue_size`, `default_production_time`, `cancel_refund_fraction`, `channel`, `footprint_size`, `exit_cell_size`, `exit_search_rings`, `auto_step` (advances in `_physics_process`, or on the tick of the driver given to `follow_simulation`, never both; off: only `advance(seconds)` moves it, see [one fixed tick](../../systems/fixed-tick))
+- **Exports:** `max_queue_size`, `default_production_time`, `cancel_refund_fraction`, `channel`, `footprint_size`, `producer_kind`, `exit_cell_size`, `exit_search_rings`, `auto_step` (advances in `_physics_process`, or on the tick of the driver given to `follow_simulation`, never both; off: only `advance(seconds)` moves it, see [one fixed tick](../../systems/fixed-tick))
 
 - **Properties:** `placement_world` (an object with `query(outline) -> int`, as `ConstructionBridge.configure()` takes)
 
 - **Signals:** `production_queued`, `production_started`, `production_progress`, `production_completed`, `production_cancelled`, `production_blocked`, `rally_changed`
 
-- **Methods:** `request(scene, duration, cost, population) -> bool`, `cancel(index) -> int`, `advance(seconds) -> int`, `use_population(population, team) -> void`, `follow_simulation(driver) -> void`, `unfollow_simulation() -> void`, `is_full() -> bool`, `is_empty() -> bool`, `is_producing() -> bool`, `is_population_blocked() -> bool`, `get_count() -> int`, `get_progress() -> float`, `get_scene(index) -> PackedScene`, `get_rally() -> Dictionary`, `has_rally() -> bool`, `set_rally_point(position) -> void`, `set_rally_target(target, position) -> void`, `clear_rally() -> void`, `apply_command(command, target, context) -> bool`, `get_ground_position() -> Vector2`, `find_exit_position() -> Vector2`, `rally_route() -> Dictionary`
+- **Methods:** `request(scene, duration, cost, population) -> bool`, `request_entry(entry) -> bool`, `can_afford(entry) -> bool`, `cancel(index) -> int`, `advance(seconds) -> int`, `use_population(population, team) -> void`, `use_economy(economy, stock) -> void`, `get_entry(index) -> CatalogEntry`, `follow_simulation(driver) -> void`, `unfollow_simulation() -> void`, `is_full() -> bool`, `is_empty() -> bool`, `is_producing() -> bool`, `is_population_blocked() -> bool`, `get_count() -> int`, `get_progress() -> float`, `get_scene(index) -> PackedScene`, `get_rally() -> Dictionary`, `has_rally() -> bool`, `set_rally_point(position) -> void`, `set_rally_target(target, position) -> void`, `clear_rally() -> void`, `apply_command(command, target, context) -> bool`, `get_ground_position() -> Vector2`, `find_exit_position() -> Vector2`, `rally_route() -> Dictionary`
 
 ### `ProjectileAdapter2D`
 

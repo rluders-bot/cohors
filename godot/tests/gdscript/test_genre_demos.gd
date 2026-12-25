@@ -47,8 +47,8 @@ func test_base_builder_resource_depletes_and_cancel_refunds(dimension: int, _nam
 	assert_array(demo.log_economy).contains([GameEvents.RESOURCE_DEPLETED])
 	var before: int = demo.gold()
 	assert_bool(demo.queue_unit()).is_true()
-	assert_int(demo.gold()).is_equal(before - demo.UNIT_COST)
-	assert_int(demo.cancel_unit()).is_equal(demo.UNIT_COST)
+	assert_int(demo.gold()).is_equal(before - demo.unit_entry().cost["gold"])
+	assert_int(demo.cancel_unit()).is_equal(demo.unit_entry().cost["gold"])
 	assert_int(demo.gold()).is_equal(before)
 	assert_bool(demo.production.is_empty()).is_true()
 

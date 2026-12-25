@@ -21,7 +21,7 @@ cohors/
 │   │   │   └── spatial/          # spatial adapters (C-03) and the picking seam
 │   │   ├── entities/             # BaseEntity, UnitEntity, UnitEntity2D, BuildingEntity, ResourceEntity
 │   │   ├── features/             # one folder per module, GDScript side:
-│   │   │                         # authoring, camera, combat, command, construction, formation, movement,
+│   │   │                         # authoring, camera, catalog, combat, command, construction, formation, movement,
 │   │   │                         # navigation, presentation/{2d,3d}, resource, selection, simulation,
 │   │   │                         # state_machine, vision
 │   │   ├── dotnet/<Module>/      # C# side per module: Attributes, Combat, Construction, Core, Economy, Environment,
