@@ -30,10 +30,13 @@ User docs: [Game data](../website/content/docs/systems/game-data.mdx). Tests: `g
 - **Producer kinds are an allow-list.** An entry is made only by the kinds it lists; a `ProductionComponent`
   with an empty `producer_kind` accepts any entry (tests, single-producer games).
 - **Charging is opt-in and all-or-nothing.** `request_entry` charges only after `use_economy`, checks every
-  amount before withdrawing any, and gives the charge back if the queue rejects the item. The queue model still
-  stores one integer cost (the entry's total), so the reported cancel refund is `floor(total * fraction)`;
-  the stock gets `floor(amount * fraction)` per type. Each item remembers the stock it was charged from.
-  `request()` items are never charged, as before.
+  amount before withdrawing any, and gives the charge back if the queue rejects the item. On cancel the stock
+  gets `floor(amount * fraction)` per type, and the component is the **only refunder**: `cancel()` returns,
+  and `production_cancelled` reports, a refund of 0 for a charged item, so a listener written for `request()`
+  items that pays out `refund` cannot refund twice. Each item remembers the stock it was charged from.
+  `use_population()` and the queue's reconfiguration in `_ready` drop queued items and return their charges in
+  full (the player never got them). Freeing the component refunds nothing: a destroyed building loses what it
+  had paid for. `request()` items are never charged, as before.
 - **`request_entry` needs a scene.** The queue maps items to `PackedScene`s and its signals carry them, so
   upgrade research without a scene is not queued here yet.
 - **Base-builder demo.** It has one catalog per dimension (`base_builder_catalog_2d.tres`, `_3d.tres`) because

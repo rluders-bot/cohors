@@ -184,13 +184,16 @@ func queue_unit() -> bool:
 	return true
 
 
-## Cancels the unit in progress; the building gives the refund back to the stock. Returns the refund.
+## Cancels the unit in progress; the building gives the refund back to the stock itself (its reported
+## refund is 0 for a charged item). Returns the gold that came back, -1 when nothing was cancelled.
 func cancel_unit() -> int:
 	if production == null:
 		return -1
-	var refund := production.cancel(0)
+	var before := gold()
+	if production.cancel(0) < 0:
+		return -1
 	_refresh()
-	return refund
+	return gold() - before
 
 
 func gold() -> int:

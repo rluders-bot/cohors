@@ -40,7 +40,11 @@ class_name ProductionComponent
 ## scene, if `producer_kind` is one of the entry's producer_kinds (an empty producer_kind takes any
 ## entry). After use_economy(economy, stock) it also charges the entry's cost from the EconomyModule
 ## stock first (nothing is queued if the stock cannot pay all of it), and a cancel gives
-## floor(amount * cancel_refund_fraction) of each type back to that stock itself. request() items are
+## floor(amount * cancel_refund_fraction) of each type back to that stock itself. The component is then
+## the only refunder: cancel() returns, and production_cancelled reports, a refund of 0 for a charged
+## item, so a listener that pays out `refund` never pays it twice. use_population() (and the queue
+## reconfiguring in _ready) drops queued items and gives their charges back in full. Freeing the
+## component refunds nothing: a destroyed building loses what it had paid for. request() items are
 ## never charged: their listener pays and refunds, as before.
 
 signal production_queued(scene: PackedScene, index: int)
@@ -121,7 +125,8 @@ func _notification(what: int) -> void:
 
 
 ## Items reserve their population from `population` (a PopulationModule) for `team`; null removes
-## the limit. Drops anything queued (and what it held); call it before queueing.
+## the limit. Drops anything queued (and what it held; costs charged by request_entry() go back to their
+## stock in full); call it before queueing.
 func use_population(population: RefCounted, team: int) -> void:
 	_population = population
 	_team = team
@@ -129,7 +134,7 @@ func use_population(population: RefCounted, team: int) -> void:
 	_scenes.clear()
 	_model.use_population(_population, _team)
 	_entries.clear()
-	_charged.clear()
+	_return_charges()
 
 
 ## request_entry() charges entry costs from `stock` of `economy` (an EconomyModule) and cancels refund
@@ -202,6 +207,8 @@ func can_afford(entry: CatalogEntry) -> bool:
 
 
 ## Cancels the item at `index` (0 = in progress). Returns the refund (0 by default), -1 if no such item.
+## An item charged by request_entry() is refunded into its stock here, so its returned (and emitted)
+## refund is 0: do not pay it out again.
 func cancel(index: int = 0) -> int:
 	var scene := get_scene(index)
 	var handle: int = _model.get_handle(index)
@@ -212,6 +219,7 @@ func cancel(index: int = 0) -> int:
 		if _charged.has(handle):
 			_refund(_charged[handle], cancel_refund_fraction)
 			_charged.erase(handle)
+			refund = 0  # the component refunded the stock itself
 		production_cancelled.emit(scene, refund)
 	return refund
 
@@ -388,7 +396,7 @@ func _configure() -> void:
 		_model.clear()  # releases the population the replaced queue held
 	_model = load(MODEL_SCRIPT).new()
 	_entries.clear()
-	_charged.clear()
+	_return_charges()
 	_model.configure(producer, max_queue_size, cancel_refund_fraction)
 	if _population != null:
 		_model.use_population(_population, _team)
@@ -435,6 +443,13 @@ func _emit_event(event_name: StringName, handle: int, data: Dictionary) -> void:
 	var scene: PackedScene = _scenes.get(handle)
 	data["kind"] = scene.resource_path if scene != null else ""
 	channel.emit(GameEvent.create(event_name, owner.entity_id, EntityId.INVALID, null, data))
+
+
+## The queue was dropped: every charged item gets its whole cost back.
+func _return_charges() -> void:
+	for handle: int in _charged:
+		_refund(_charged[handle], 1.0)
+	_charged.clear()
 
 
 ## Gives floor(amount * fraction) of each type of a charge back to the stock it was charged from.

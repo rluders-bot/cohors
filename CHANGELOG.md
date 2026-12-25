@@ -41,7 +41,7 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   and `register_requirements(requirement_module)` defines each entry's `requires` in a `RequirementModule`.
   `CohorsValidation` reports duplicate ids, unknown `requires`, cycles, and a unit or building without a scene.
   `ProductionComponent` has `producer_kind`, `use_economy(economy, stock)` and `request_entry(entry)`, which
-  charges the entry's cost from the stock (and refunds it on cancel) and queues it with the entry's time and
+  charges the entry's cost from the stock (and refunds it on cancel itself, reporting a refund of 0) and queues it with the entry's time and
   population; `request(...)` is unchanged. The base-builder demo reads its unit from a catalog. See
   *Game data* (`website/content/docs/systems/game-data.mdx`).
 - **One switch for automatic stepping (#387).** `VisionManager`, `AttackComponent` and `ProductionComponent`

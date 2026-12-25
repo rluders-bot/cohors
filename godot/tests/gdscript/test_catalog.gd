@@ -203,9 +203,41 @@ func test_cancel_refunds_each_type_into_the_charged_stock() -> void:
 	var production := _producer(&"barracks", 5, 0.5)
 	production.use_economy(economy, stock)
 	assert_bool(production.request_entry(_priced({"gold": 40, "wood": 15}))).is_true()
-	assert_int(production.cancel(0)).override_failure_message("the reported refund is of the total cost").is_equal(27)
+	assert_int(production.cancel(0)).override_failure_message("the component refunded; it reports 0").is_equal(0)
 	assert_int(economy.stock_amount(stock, "gold")).is_equal(20)
 	assert_int(economy.stock_amount(stock, "wood")).is_equal(7)
+
+
+func test_a_listener_paying_out_the_reported_refund_does_not_refund_twice() -> void:
+	var economy := EconomyModule.new()
+	var stock := economy.create_stock(-1)
+	economy.deposit(stock, "gold", 100)
+	var production := _producer(&"barracks", 5, 0.5)
+	production.use_economy(economy, stock)
+	# A listener written for request() items: it pays out whatever refund is reported.
+	var reported: Array[int] = []
+	production.production_cancelled.connect(func(_s: PackedScene, refund: int) -> void:
+		reported.append(refund)
+		economy.deposit(stock, "gold", refund))
+	assert_bool(production.request_entry(_priced({"gold": 40}))).is_true()
+	assert_int(production.cancel(0)).is_equal(0)
+	assert_array(reported).is_equal([0])
+	# 40 paid, half refunded once: 100 - 20.
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(80)
+
+
+func test_use_population_drops_the_queue_and_returns_its_charges_in_full() -> void:
+	var economy := EconomyModule.new()
+	var stock := economy.create_stock(-1)
+	economy.deposit(stock, "gold", 100)
+	var production := _producer(&"barracks")
+	production.use_economy(economy, stock)
+	assert_bool(production.request_entry(_priced({"gold": 40}))).is_true()
+	assert_bool(production.request_entry(_priced({"gold": 40}))).is_true()
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(20)
+	production.use_population(PopulationModule.new(), 0)
+	assert_bool(production.is_empty()).is_true()
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(100)
 
 
 func test_request_entry_without_an_economy_only_queues() -> void:

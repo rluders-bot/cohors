@@ -38,7 +38,9 @@ if not production.request_entry(catalog.get_entry(&"footman")):
 `producer_kind` takes any entry), that the queue has room and that the stock holds **every** amount of the
 cost. Then it withdraws the cost and queues the entry's scene through `request()` with the entry's `time`,
 `population` and total cost. A cancel puts `floor(amount * cancel_refund_fraction)` of each type back into the
-stock. Without `use_economy` nothing is charged. `request(scene, duration, cost, population)` is unchanged:
+stock, and reports a refund of **0** (from `cancel()` and `production_cancelled`), so a listener that pays out
+the reported refund never pays twice. `use_population()` drops queued items and gives their cost back in full;
+freeing the component (a destroyed building) refunds nothing. Without `use_economy` nothing is charged. `request(scene, duration, cost, population)` is unchanged:
 its items are never charged, and their listener pays and refunds as before. `get_entry(index)` returns the
 entry queued at an index.
 

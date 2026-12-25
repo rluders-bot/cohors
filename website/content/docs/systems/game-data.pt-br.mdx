@@ -38,7 +38,9 @@ if not production.request_entry(catalog.get_entry(&"footman")):
 `producer_kind` vazio aceita qualquer entrada), que a fila tem espaço e que o estoque tem **todas** as
 quantidades do custo. Então retira o custo e enfileira a cena da entrada por `request()`, com `time`,
 `population` e o custo total da entrada. Um cancelamento devolve `floor(quantidade * cancel_refund_fraction)`
-de cada tipo ao estoque. Sem `use_economy` nada é cobrado. `request(scene, duration, cost, population)` não
+de cada tipo ao estoque e informa um reembolso de **0** (em `cancel()` e `production_cancelled`), então quem
+escuta e paga o reembolso informado nunca paga duas vezes. `use_population()` descarta os itens na fila e
+devolve o custo deles inteiro; liberar o componente (uma construção destruída) não devolve nada. Sem `use_economy` nada é cobrado. `request(scene, duration, cost, population)` não
 mudou: seus itens nunca são cobrados, e quem escuta paga e reembolsa como antes. `get_entry(index)` devolve a
 entrada enfileirada em uma posição.
 
