@@ -75,6 +75,14 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Fixed
 
+- **A weapon change keeps the running cooldown (#385).** Setting a weapon property of `AttackComponent`
+  (`damage`, `attack_range`, `cooldown`, ...) no longer makes the unit ready at once: `AttackBridge.configure`
+  keeps its `AttackModel`, and setting `AttackModel.Profile` keeps `CooldownRemaining`. When the cooldown value
+  itself changes, the remaining time is scaled by new / old, so the progress stays the same; a cooldown of 0
+  makes the attacker ready. Attribute-bound cooldowns follow the same rule: `AttackSystem.Tick(attacker, model,
+  delta)` (new) and `TryAttack` rescale the running cooldown to the evaluated value (`AttackModel.Rescale`).
+  `AttackModel.ResetCooldown()`, `AttackBridge.reset_cooldown()` and `AttackComponent.reset_cooldown()` end a
+  cooldown on purpose.
 - **3D edge scrolling with a scaled interface (#381).** `CameraController` compared the mouse position (canvas
   units) with the viewport size in pixels, so with a stretch mode or a content scale factor other than 1 it
   scrolled too early or drifted all the time. It now uses the viewport's visible rectangle, through
