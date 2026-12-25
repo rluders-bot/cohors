@@ -23,6 +23,15 @@ holds keeps the content (nothing is dropped); `Room` is then 0 and that type acc
 withdrawals bring it under the capacity. A negative capacity is refused (`SetCapacity` throws,
 `set_stock_capacity` returns false), as in the constructor; `ResourceStock.Unlimited` (2147483647) removes the limit.
 
+**Team stocks and change events (#406).** `EconomyModule.create_team_stock(team, capacity)` creates the one stock a
+team owns and `stock_of_team(team)` returns its handle, so a game does not keep the handle itself; a second create
+for the team (or a negative team) returns -1 and creates nothing, and `team_of_stock(stock)` gives the owner (-1 for
+a stock created with `create_stock`). Every stock raises `ResourceStock.Changed(type, amount, delta)` once for each
+deposit or withdrawal that changes an amount, whichever path made it (`deposit`, `withdraw`, `ExtractInto`, a
+harvest drop-off); a refused or zero change, and a capacity change, raise nothing. `EconomyModule` re-emits it as
+`stock_changed(stock, type, amount, delta)`, and the host forwards that as E-05 `STOCK_CHANGED` (payload `team`,
+`type`, `amount`, `delta`) on its economy channel, as the base-builder demo does.
+
 ## Contract
 
 - `Extract(node, type, requested, collector)` returns the amount actually taken. Zero, negative, unknown and
