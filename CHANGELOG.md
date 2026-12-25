@@ -77,6 +77,11 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `CameraEdgeScroll.direction`, the edge test it shares with `CameraController2D`. `CameraController` gains
   `edge_direction(mouse_position, viewport_size)` and `edge_scroll_enabled`; its margin is now capped at a quarter
   of the smaller viewport side, as in 2D.
+- A click on the interface no longer changes the selection (#383). `SelectionManager` reads the `select`
+  press in `_unhandled_input` instead of polling `Input`, so a press a control handles is ignored. After a
+  press on the world, the box follows the pointer over controls and the release ends the drag over a
+  control or outside the window. Its `_process` is gone: a game that turned processing off to work around
+  this can drop that. `CommandManager` already read `command` in `_unhandled_input`; a test now covers it.
 
 ## [0.1.0] - 2026-12-24
 
