@@ -59,7 +59,7 @@ The single movement owner of a world: units register their `UnitMover`, and once
 
 Extends `Node`. Contracts and events: C-03, C-07, C-09, C-10. Source: `addons/cohors/features/movement/movement_system.gd`.
 
-- **Exports:** `navigation_backend`, `navigation_profile`, `obstacles`, `auto_step`
+- **Exports:** `navigation_backend`, `navigation_profile`, `obstacles`, `auto_step` (off: call `step(delta)` from your own tick, see [one fixed tick](../../systems/fixed-tick))
 
 - **Methods:** `find_for(node) -> MovementSystem`, `register(mover) -> void`, `unregister(mover) -> void`, `get_mover_count() -> int`, `bind_attributes(attributes, max_speed_key, max_acceleration_key = "") -> String`, `get_attributes() -> AttributeBridge`, `get_step_timings() -> Dictionary`, `step(delta) -> void`
 

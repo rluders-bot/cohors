@@ -1,4 +1,4 @@
 {
   "title": "Systems",
-  "pages": ["navigation", "movement", "simulation-and-presentation", "vision", "ownership", "upgrades", "construction", "logistics", "gameplay", "map-authoring"]
+  "pages": ["navigation", "movement", "simulation-and-presentation", "fixed-tick", "vision", "ownership", "upgrades", "construction", "logistics", "gameplay", "map-authoring"]
 }

@@ -145,7 +145,7 @@ entities publish `GameEvents.DAMAGE_ABSORBED`, `SHIELD_BROKEN` and `SHIELD_RESTO
 | Entity | Add a layer | Advance | Read |
 |---|---|---|---|
 | Simulation entity | `DamageSystem.AddLayer(id, spec)`, `RemoveLayer(id, key)`; `DamageSystem.Attributes` for attribute-driven layers | `DamageSystem.Tick(delta)` | `TryGetModel(id, out model)`, `model.Layers` / `FindLayer(key)` |
-| Node entity | a `ShieldComponent` next to the `DamageableComponent` (exports `max_shield`, `regeneration_per_second`, `regeneration_delay`, `armor_class` (a name in `damage_types`), `stops_overflow`, `order`); `bind_attributes(attributes, max_key, regeneration_key)` | `_physics_process` (`auto_tick`) or `tick(delta)` from a fixed-step host | `get_current()`, `get_maximum()`, `get_fraction()`, `is_broken()` |
+| Node entity | a `ShieldComponent` next to the `DamageableComponent` (exports `max_shield`, `regeneration_per_second`, `regeneration_delay`, `armor_class` (a name in `damage_types`), `stops_overflow`, `order`); `bind_attributes(attributes, max_key, regeneration_key)` | `_physics_process` (`auto_step`) or `tick(delta)` from a fixed-step host | `get_current()`, `get_maximum()`, `get_fraction()`, `is_broken()` |
 
 `ShieldComponent` holds no shield arithmetic: it adds its layer to the `DamageableComponent`, whose
 `DamageModelBridge` owns the model (`add_layer`, `tick_layer`, `get_layer`, `bind_attributes`). A temporary barrier

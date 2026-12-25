@@ -46,7 +46,7 @@ flow: the building is produced first, then placed already built.
 1. Add it to a `CanvasLayer` and call `configure(bridge, producer, [definitions])`; `producer` is the packed `EntityId`
    of the construction yard. It lists one button per `BuildingDefinition`.
 2. A click queues a building. Progress runs at `work_per_second` (a building takes `RequiredWork / work_per_second`
-   seconds) on the C# production queue; call `advance(seconds)` from your tick, or leave `auto_advance` on. While a
+   seconds) on the C# production queue; call `advance(seconds)` from your tick, or leave `auto_step` on. While a
    building is ready the queue holds.
 3. Click a ready building to place it. Set `screen_to_ground` (`func(screen_position, definition) -> Vector2`, snapped
    as you like) and draw a ghost from `placement_updated(definition, position, rotation, result)`: `result.accepted`

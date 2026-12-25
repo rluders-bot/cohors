@@ -124,7 +124,7 @@ taking work; local runs only, not the reference machine).
 player-facing Command & Conquer flow on top of the facade: build first, then place the finished building.
 
 - **Queue and progress** are a C# `ProductionModel` (C-18) keyed by the sidebar's own handles; a building takes
-  `RequiredWork / work_per_second` seconds. `advance(seconds)` is the only clock (`auto_advance` calls it from
+  `RequiredWork / work_per_second` seconds. `advance(seconds)` is the only clock (`auto_step` calls it from
   `_physics_process`; a host with a tick turns that off). While any building is ready, `advance` does nothing: the
   next one waits until the ready one is placed or dropped.
 - **Placement** is the bridge's: every ghost move is `preview()` (read-only), the click is `commit()` with

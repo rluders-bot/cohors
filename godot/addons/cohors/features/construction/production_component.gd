@@ -21,9 +21,11 @@ class_name ProductionComponent
 ## the selection; a selected producer forwards it to apply_command(), which sets the rally (BuildingEntity
 ## does this in its `_on_command_issued`). RouteMarkers draws a selected producer's rally as a waypoint.
 ##
-## Time: by default the node advances in _physics_process with the physics step. Call
+## Time: by default (`auto_step`) the node advances in _physics_process with the physics step. Call
 ## follow_simulation(driver) to advance from the simulation tick instead (a fixed step per tick, never
-## the frame delta). Both paths call the same ProductionModel.advance, so the rules are identical.
+## the frame delta); while it follows a driver, _physics_process does not advance it, so it never
+## advances twice. Turn `auto_step` off to call advance() yourself from your own fixed tick: then
+## neither path advances it. All of them call the same ProductionModel.advance, so the rules are identical.
 ##
 ## Cancel refunds nothing unless `cancel_refund_fraction` > 0; the refund is only reported
 ## (`production_cancelled`), the listener applies it to its economy.
@@ -66,6 +68,9 @@ const RALLY_ENTITY := &"entity"
 @export_range(0.01, 100.0, 0.01, "or_greater") var exit_cell_size := 1.0
 ## Rings of cells around the footprint tried for the exit before giving up (Vector2.INF).
 @export_range(1, 64, 1, "or_greater") var exit_search_rings := 3
+## Advance on its own: in _physics_process, or from the followed driver's tick (follow_simulation). Turn it
+## off to drive advance() yourself (tests, a fixed-tick world).
+@export var auto_step := true
 
 ## The placement adapter asked for free exit cells: any object with `query(outline: PackedVector2Array)
 ## -> int` (0 free, 1 out of bounds, 2 blocked), e.g. the one ConstructionBridge.configure() takes. Null:
@@ -145,12 +150,15 @@ func cancel(index: int = 0) -> int:
 	return refund
 
 
-## Advances the queue by `seconds`. Called by the node or the simulation tick; call it directly in tests.
+## One production step: advances the queue by `seconds`; returns what ProductionModel.advance returns. Runs
+## in _physics_process (or on the followed driver's tick) while `auto_step` is on; turn `auto_step` off and
+## call it from your own fixed tick instead.
 func advance(seconds: float) -> int:
 	return _model.advance(seconds)
 
 
-## Advance from the simulation tick of `driver` (a SimulationDriver or SimulationFacade.driver) instead of _physics_process.
+## Advance from the simulation tick of `driver` (a SimulationDriver or SimulationFacade.driver) instead of
+## _physics_process, while `auto_step` is on.
 func follow_simulation(driver: Node) -> void:
 	unfollow_simulation()
 	if driver == null:
@@ -158,14 +166,13 @@ func follow_simulation(driver: Node) -> void:
 	_driver = driver
 	_step_seconds = float(driver.get_step_seconds())
 	driver.connect(&"stepped", _on_simulation_stepped)
-	set_physics_process(false)
 
 
+## Back to advancing in _physics_process (while `auto_step` is on).
 func unfollow_simulation() -> void:
 	if is_instance_valid(_driver) and _driver.is_connected(&"stepped", _on_simulation_stepped):
 		_driver.disconnect(&"stepped", _on_simulation_stepped)
 	_driver = null
-	set_physics_process(true)
 
 
 func is_full() -> bool:
@@ -287,10 +294,13 @@ func rally_route() -> Dictionary:
 
 
 func _physics_process(delta: float) -> void:
-	_model.advance(delta)
+	if auto_step and _driver == null:
+		_model.advance(delta)
 
 
 func _on_simulation_stepped(_tick: int, steps_run: int, _dropped: int) -> void:
+	if not auto_step:
+		return
 	for i in steps_run:
 		_model.advance(_step_seconds)
 

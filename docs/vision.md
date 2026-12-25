@@ -245,7 +245,8 @@ facade over `GridVisionBackend`. No circle or shape node is created per unit.
 - **Viewers and targets** come from the `EntityRegistry` (every live Node entity is a target; one with
   a `sight_range`, `is_active` and `is_revealing()` is a viewer of its `team`) and, optionally, from a
   `SimulationFacade` (`simulation`, `simulation_team`, `simulation_sight_range`). The manager pushes
-  them in two batches per physics frame.
+  them in two batches per physics frame (`step_backend()`; turn `auto_step` off to drive it from your own
+  tick, #387).
 - **Fog texture (#313).** One L8 image with one pixel per cell, built from the backend state of
   `observing_team` in one boundary call (`VisionGrid.get_fog_pixels`): 255 visible, `explored_alpha`
   (default 64) explored, 0 unexplored. It is uploaded to one `ImageTexture` with `update()` (or

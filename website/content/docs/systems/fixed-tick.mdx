@@ -1,0 +1,77 @@
+---
+title: Drive everything from one fixed tick
+description: Turn off automatic stepping with auto_step and call each system's step from your own fixed tick, in a known order.
+---
+
+By default every Cohors node that changes over time steps itself in `_physics_process`, with the physics
+delta. That is enough for a prototype, but the order in which Godot runs those callbacks is the scene
+tree order, so it is not something your game controls. A game with its own fixed tick (lockstep, replays,
+a deterministic match loop) turns that off and calls each step itself.
+
+## One switch: `auto_step`
+
+Every self-stepping node has the same export and the same meaning:
+
+- `auto_step = true` (the default): the node steps itself in `_physics_process`.
+- `auto_step = false`: nothing advances it by itself. You call its public step from your tick.
+
+| Node | Its step | What one step does |
+|---|---|---|
+| `MovementSystem` | `step(delta)` | path queries, steering and integration for every registered unit |
+| `VisionManager` | `step_backend()` | feeds the units to the vision backend, computes the tick's batch (E-07), repaints the fog when it changed |
+| `AttackComponent` (and `MeleeAttackComponent`, `ProjectileAttackComponent`) | `tick(delta)` | advances the attack cooldown |
+| `ShieldComponent` | `tick(delta)` | advances the regeneration delay and the regeneration |
+| `ProductionComponent` | `advance(seconds)` | advances the production queue (start, progress, completion) |
+| `ConstructionSidebar` | `advance(seconds)` | advances the construction queue of the build menu |
+
+Use `auto_step`, not `set_process(false)` or `set_physics_process(false)`: the property says what you mean,
+survives `_ready()`, and is the switch the nodes check.
+
+`ProductionComponent` has a second automatic source: `follow_simulation(driver)` advances it from a
+`SimulationDriver`'s tick (a fixed step per tick) instead of `_physics_process`. While it follows a driver,
+`_physics_process` never advances it too, so it cannot advance twice. With `auto_step` off it ignores the
+driver as well; then only `advance()` moves it.
+
+`TargetAcquisitionFeed.step(entities, tick)` and `SimulationFacade.step_once()` were never automatic: the
+host always calls them (a `SimulationDriver` steps itself unless its `Paused` export is set).
+
+## The recommended order
+
+One fixed tick of a match, with `dt` the tick length (for example `1.0 / 30.0`):
+
+1. **Commands.** Apply the orders issued since the last tick.
+2. **Cooldowns.** `tick(dt)` on every `AttackComponent` and `ShieldComponent`, in a stable order (by
+   `EntityId`). A weapon whose cooldown ends this tick can fire this tick.
+3. **Movement.** `MovementSystem.step(dt)` (and `SimulationFacade.step_once()` for simulated crowds).
+4. **Vision.** `VisionManager.step_backend()`, from the positions movement just wrote.
+5. **Target acquisition and attacks.** `TargetAcquisitionFeed.step(entities, tick)`, then your scripted
+   attacks (`try_attack`). Acquisition then reads this tick's vision.
+6. **Production.** `advance(dt)` on every `ProductionComponent` (and the `ConstructionSidebar`). A unit
+   completed here joins on the next tick.
+
+```gdscript
+# Your match node; every Cohors node in it has auto_step = false.
+const DT := 1.0 / 30.0
+var _tick := 0
+
+func match_tick() -> void:
+	_tick += 1
+	_apply_commands()
+	for attack: AttackComponent in _attacks_by_id():
+		attack.tick(DT)
+	movement.step(DT)
+	vision.step_backend()
+	acquisition.step(_entities(), _tick)
+	for production: ProductionComponent in _producers_by_id():
+		production.advance(DT)
+```
+
+Call `match_tick()` from your own accumulator (a fixed number of times per frame, capped), from a
+lockstep turn, or from a replay. No step then depends on the frame rate or on the scene tree order, so the
+same inputs, ticks and order give the same match.
+
+## See also
+
+- [Movement](./movement) — what `MovementSystem.step` does.
+- [Vision](./vision) and [Gameplay modules](./gameplay).
+- [Simulation and presentation](./simulation-and-presentation) — the fixed-tick simulation world.

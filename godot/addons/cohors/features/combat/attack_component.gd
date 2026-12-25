@@ -74,6 +74,8 @@ signal acquisition_stopped()
 @export var line_of_fire_plane_height: float = 0.0
 ## Optional channel that receives ORDER_FAILED for refused attacks (E-03).
 @export var event_channel: EventChannel
+## Advance the cooldown in _physics_process. Turn it off to drive tick() yourself (tests, a fixed-tick world).
+@export var auto_step := true
 @export_group("Target acquisition")
 ## How the unit picks targets without an order (#339). Passive (the default) never acquires; the others need
 ## an `acquisition` feed. See UnitStances.
@@ -131,12 +133,13 @@ func _exit_tree() -> void:
 		acquisition.remove_component(self)
 
 
-func _process(delta: float) -> void:
-	if not Engine.is_editor_hint():
+func _physics_process(delta: float) -> void:
+	if auto_step and not Engine.is_editor_hint():
 		tick(delta)
 
 
-## Advances the attack cooldown by `delta` seconds.
+## One attack step: advances the cooldown by `delta` seconds. Runs in _physics_process while `auto_step` is
+## on; turn `auto_step` off and call it from your own fixed tick instead.
 func tick(delta: float) -> void:
 	_bridge.tick(delta)
 

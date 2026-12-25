@@ -65,7 +65,9 @@ A queue built with a ledger and a team (`new ProductionQueue(producer, policy, s
 - Simulation producers: the host that owns the tick calls `ProductionSystem.Step()` once per fixed step
   (progress advances by `StepSeconds`, never by a frame delta). Producers step in registration order.
 - Node buildings: `ProductionComponent` advances from `_physics_process` by default, or from the simulation
-  tick with `follow_simulation(driver)` (a fixed step per tick). It does not use `_process`.
+  tick with `follow_simulation(driver)` (a fixed step per tick), never both. It does not use `_process`. With
+  `auto_step` off neither path advances it; the host calls `advance(seconds)` (#387, see the website page
+  `systems/fixed-tick`).
 
 ## Exit position and rally point (#344)
 

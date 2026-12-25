@@ -46,8 +46,8 @@ const MODEL_SCRIPT := "res://addons/cohors/dotnet/Production/ProductionModel.cs"
 ## Rotate the ghost by `rotate_step` radians (ground plane). KEY_NONE disables it.
 @export var rotate_key: Key = KEY_E
 @export var rotate_step: float = PI / 2.0
-## Advance the queue in _physics_process. Turn off and call advance() from your simulation tick instead.
-@export var auto_advance: bool = true
+## Advance the queue in _physics_process. Turn it off to drive advance() yourself (tests, a fixed-tick world).
+@export var auto_step: bool = true
 
 ## `func(screen_position: Vector2, definition: BuildingDefinition) -> Vector2`: the cursor on the ground plane
 ## (2D: x, y; 3D: x, z), snapped as the host likes. Without it, mouse input moves nothing (call move_placement()).
@@ -167,7 +167,8 @@ func cancel_building(definition: BuildingDefinition) -> bool:
 
 ## Advances the queue by `seconds`; holds while a building is ready (C&C: place it before the next one). Returns
 ## how many buildings became ready. The rows are redrawn only when the model reported a change (an idle queue
-## advances every physics frame and must not rewrite every label).
+## advances every physics frame and must not rewrite every label). One construction step: runs in _physics_process
+## while `auto_step` is on; turn `auto_step` off and call it from your own fixed tick instead.
 func advance(seconds: float) -> int:
 	if not is_configured() or not _ready_items.is_empty():
 		return 0
@@ -280,7 +281,7 @@ func cancel_placement() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if auto_advance:
+	if auto_step:
 		advance(delta)
 
 
