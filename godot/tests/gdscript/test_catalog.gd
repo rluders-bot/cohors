@@ -283,6 +283,71 @@ func test_request_still_takes_explicit_values_and_is_not_charged() -> void:
 	assert_int(economy.stock_amount(stock, "gold")).override_failure_message("request() items refund nothing themselves").is_equal(10)
 
 
+func test_request_entry_on_an_unconfigured_component_keeps_its_charge() -> void:
+	var economy := EconomyModule.new()
+	var stock := economy.create_stock(-1)
+	economy.deposit(stock, "gold", 100)
+	var production: ProductionComponent = auto_free(ProductionComponent.new())  # never entered the tree
+	production.cancel_refund_fraction = 1.0
+	production.use_economy(economy, stock)
+	var entry := _priced({"gold": 40})
+	assert_bool(production.request_entry(entry)).is_true()
+	assert_object(production.get_entry(0)).is_same(entry)
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(60)
+	assert_int(production.cancel(0)).is_equal(0)
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(100)
+
+
+func test_an_entry_queued_from_a_queued_listener_keeps_its_own_charge() -> void:
+	var economy := EconomyModule.new()
+	var stock := economy.create_stock(-1)
+	economy.deposit(stock, "gold", 100)
+	var production := _producer(&"barracks", 5, 1.0)
+	production.use_economy(economy, stock)
+	var outer := _priced({"gold": 40})
+	var nested := _priced({"gold": 20})
+	var once := [true]
+	production.production_queued.connect(func(_s: PackedScene, _i: int) -> void:
+		if once[0]:
+			once[0] = false
+			assert_bool(production.request_entry(nested)).is_true())
+	assert_bool(production.request_entry(outer)).is_true()
+	assert_int(production.get_count()).is_equal(2)
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(40)
+	assert_array([production.get_entry(0), production.get_entry(1)]).contains_exactly_in_any_order([outer, nested])
+	production.cancel(0)
+	production.cancel(0)
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(100)
+
+
+func test_request_entry_refuses_invalid_numbers_before_charging() -> void:
+	var economy := EconomyModule.new()
+	var stock := economy.create_stock(-1)
+	economy.deposit(stock, "gold", 100)
+	var production := _producer(&"barracks")
+	production.use_economy(economy, stock)
+	var bad_time := _priced({"gold": 10}, -1.0)
+	var bad_population := _priced({"gold": 10}, 1.0, -1)
+	var bad_cost := _priced({"gold": -10})
+	for entry in [bad_time, bad_population, bad_cost]:
+		assert_bool(production.request_entry(entry)).is_false()
+	assert_int(economy.stock_amount(stock, "gold")).is_equal(100)
+	assert_bool(production.is_empty()).is_true()
+
+
+func test_a_refund_a_full_stock_cannot_take_is_lost_not_kept() -> void:
+	var economy := EconomyModule.new()
+	var stock := economy.create_stock(100)
+	economy.deposit(stock, "gold", 100)
+	var production := _producer(&"barracks", 5, 1.0)
+	production.use_economy(economy, stock)
+	assert_bool(production.request_entry(_priced({"gold": 40}))).is_true()
+	economy.deposit(stock, "gold", 30)  # refilled to 90 while the item waits
+	assert_int(production.cancel(0)).is_equal(0)
+	assert_int(economy.stock_amount(stock, "gold")).override_failure_message("capped at capacity; 30 lost with a warning").is_equal(100)
+	assert_bool(production.is_empty()).is_true()
+
+
 # --- requirements ---
 
 func test_register_requirements_defines_every_entry_and_custom_id() -> void:

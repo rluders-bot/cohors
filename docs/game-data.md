@@ -36,7 +36,14 @@ User docs: [Game data](../website/content/docs/systems/game-data.mdx). Tests: `g
   items that pays out `refund` cannot refund twice. Each item remembers the stock it was charged from.
   `use_population()` and the queue's reconfiguration in `_ready` drop queued items and return their charges in
   full (the player never got them). Freeing the component refunds nothing: a destroyed building loses what it
-  had paid for. `request()` items are never charged, as before.
+  had paid for. A refund a capacity-bound stock cannot take is lost with a warning (the economy's rule for
+  every deposit; no remainder is kept for later). `request()` items are never charged, as before.
+- **Order of a request.** `request_entry` validates the entry's numbers and configures the queue before it
+  charges or records anything, so a first request on a component outside the tree keeps its charge. `request()`
+  reserves its handle before enqueueing, so a `production_queued` listener that queues again gets its own
+  handle and charge.
+- **Requirements are the caller's.** `request_entry` does not check `requires`: the component has no
+  requirement context. Callers check `RequirementModule.check(entry.id, context)` first.
 - **`request_entry` needs a scene.** The queue maps items to `PackedScene`s and its signals carry them, so
   upgrade research without a scene is not queued here yet.
 - **Base-builder demo.** It has one catalog per dimension (`base_builder_catalog_2d.tres`, `_3d.tres`) because

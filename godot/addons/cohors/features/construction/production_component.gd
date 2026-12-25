@@ -158,19 +158,22 @@ func request(scene: PackedScene, duration: float = -1.0, cost: int = 0, populati
 		return false
 	_ensure_configured()
 	var handle := _next_handle
+	_next_handle += 1  # reserved before enqueue: a production_queued listener may queue again
 	var seconds := default_production_time if duration < 0.0 else duration
 	_scenes[handle] = scene
 	if not _model.enqueue_with_population(handle, scene.resource_path, seconds, cost, population):
 		_scenes.erase(handle)
 		return false
-	_next_handle += 1
 	return true
 
 
 ## Queues a CatalogEntry: its scene, `time`, total cost (for the refund) and `population`, through
 ## request(). With use_economy() it first charges `entry.cost` from the stock. Returns false, charging
-## nothing, when the entry is null or has no scene, this producer_kind may not make it, the queue is
-## full, or the stock cannot pay; the charge is given back if the queue rejects the item.
+## nothing, when the entry is null, has no scene or invalid numbers (negative or non-finite time,
+## negative population or cost), this producer_kind may not make it, the queue is full, or the stock
+## cannot pay; the charge is given back if the queue still rejects the item.
+## It does not check the entry's `requires`: the component has no requirement context. Check them
+## first, e.g. `requirement_module.check(entry.id, context)["passed"]` after Catalog.register_requirements().
 func request_entry(entry: CatalogEntry) -> bool:
 	if entry == null or entry.scene == null:
 		push_warning("ProductionComponent: request_entry needs an entry with a scene.")
@@ -178,13 +181,17 @@ func request_entry(entry: CatalogEntry) -> bool:
 	if not producer_kind.is_empty() and not entry.is_made_by(producer_kind):
 		push_warning("ProductionComponent: '%s' cannot make '%s'." % [producer_kind, entry.id])
 		return false
+	if not is_finite(entry.time) or entry.time < 0.0 or entry.population < 0 or entry.cost.values().any(func(amount: int) -> bool: return amount < 0):
+		push_warning("ProductionComponent: '%s' has a negative or non-finite time, population or cost." % entry.id)
+		return false
+	_ensure_configured()  # before anything is recorded: configuring drops the queue and its records
 	if is_full() or not can_afford(entry):
 		return false
 	var charge := {"economy": _economy, "stock": _stock, "cost": entry.cost.duplicate()}
 	if _economy != null:
 		for type: String in entry.cost:
 			_economy.withdraw(_stock, type, entry.cost[type])
-	var handle := _next_handle
+	var handle := _next_handle  # request() takes this handle; it reserves it before production_queued fires
 	_entries[handle] = entry  # before request(), so production_queued listeners can read get_entry()
 	if _economy != null:
 		_charged[handle] = charge
@@ -452,7 +459,8 @@ func _return_charges() -> void:
 	_charged.clear()
 
 
-## Gives floor(amount * fraction) of each type of a charge back to the stock it was charged from.
+## Gives floor(amount * fraction) of each type of a charge back to the stock it was charged from. What
+## a full (capacity-bound) stock does not accept is lost, as for any deposit, and named in a warning.
 func _refund(charge: Dictionary, fraction: float) -> void:
 	var economy: RefCounted = charge["economy"]
 	if economy == null:
@@ -461,7 +469,9 @@ func _refund(charge: Dictionary, fraction: float) -> void:
 	for type: String in cost:
 		var amount := floori(cost[type] * fraction)
 		if amount > 0:
-			economy.deposit(charge["stock"], type, amount)
+			var accepted: int = economy.deposit(charge["stock"], type, amount)
+			if accepted < amount:
+				push_warning("ProductionComponent: the stock is full; %d %s of the refund was lost." % [amount - accepted, type])
 
 
 func _set_rally(kind: StringName, position: Vector2, target: int) -> void:

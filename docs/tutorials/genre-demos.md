@@ -2,7 +2,8 @@
 
 Two small examples that show the M6 modules working together. They live in `godot/demo/base_builder/`
 and `godot/demo/combat/`, run in 2D and 3D from one script set each (`dimension` is the only difference
-between a pair of scenes), and are **examples built on the public API, not framework internals**.
+between a pair of scenes, except that each base-builder scene also sets its matching `catalog`:
+`base_builder_catalog_2d.tres` makes a `Node2D` footman, `base_builder_catalog_3d.tres` a `Node3D` one), and are **examples built on the public API, not framework internals**.
 `demo/common/genre/demo_view.gd` holds the only dimension-specific code (markers, camera); the combat
 demo's overlay also draws per dimension.
 

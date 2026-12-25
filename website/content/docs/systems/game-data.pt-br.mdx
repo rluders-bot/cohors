@@ -30,9 +30,14 @@ Dê a um `ProductionComponent` um `producer_kind` e, para cobrar custos, um esto
 ```gdscript
 production.producer_kind = &"barracks"
 production.use_economy(economy, stock)  # um EconomyModule e um dos seus estoques
-if not production.request_entry(catalog.get_entry(&"footman")):
+var footman := catalog.get_entry(&"footman")
+# request_entry não confere `requires`: pergunte antes ao RequirementModule (veja Requisitos abaixo).
+if requirements.check(String(footman.id), context)["passed"] and not production.request_entry(footman):
 	print("não dá agora")  # produtor errado, fila cheia ou o estoque não paga
 ```
+
+**`request_entry` não confere os `requires` da entrada**: o componente não tem contexto de requisitos (o que
+o jogador já desbloqueou). Quem chama confere antes, como acima.
 
 `request_entry` confere que `producer_kind` está em `producer_kinds` da entrada (um produtor com
 `producer_kind` vazio aceita qualquer entrada), que a fila tem espaço e que o estoque tem **todas** as
@@ -40,7 +45,9 @@ quantidades do custo. Então retira o custo e enfileira a cena da entrada por `r
 `population` e o custo total da entrada. Um cancelamento devolve `floor(quantidade * cancel_refund_fraction)`
 de cada tipo ao estoque e informa um reembolso de **0** (em `cancel()` e `production_cancelled`), então quem
 escuta e paga o reembolso informado nunca paga duas vezes. `use_population()` descarta os itens na fila e
-devolve o custo deles inteiro; liberar o componente (uma construção destruída) não devolve nada. Sem `use_economy` nada é cobrado. `request(scene, duration, cost, population)` não
+devolve o custo deles inteiro; liberar o componente (uma construção destruída) não devolve nada. Um reembolso que um estoque com
+capacidade não aceita se perde, como em qualquer depósito, com um aviso. Uma entrada com `time` negativo ou
+não finito, ou `population` ou custo negativos, é recusada antes de qualquer cobrança. Sem `use_economy` nada é cobrado. `request(scene, duration, cost, population)` não
 mudou: seus itens nunca são cobrados, e quem escuta paga e reembolsa como antes. `get_entry(index)` devolve a
 entrada enfileirada em uma posição.
 
@@ -65,5 +72,5 @@ var result: Dictionary = requirements.check("armor", {"unlocked": ["footman"], "
 entradas ou ids vazios, ids duplicados, um `requires` que não nomeia nem uma entrada nem um requisito próprio,
 um id que é os dois, ciclos em `requires` e uma unidade ou construção sem `scene`.
 
-A tabela do editor, o grafo da árvore tecnológica e o painel de comandos do HUD leem estes dados; são
-funcionalidades separadas.
+A produção e os requisitos já leem estes dados. A tabela do editor (#399), o grafo da árvore tecnológica
+(#400) e o painel de comandos do HUD (#401) também vão lê-los; estão planejados como funcionalidades separadas.

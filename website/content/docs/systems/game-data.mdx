@@ -30,9 +30,14 @@ Give a `ProductionComponent` a `producer_kind` and, to charge costs, an economy 
 ```gdscript
 production.producer_kind = &"barracks"
 production.use_economy(economy, stock)  # an EconomyModule and one of its stocks
-if not production.request_entry(catalog.get_entry(&"footman")):
+var footman := catalog.get_entry(&"footman")
+# request_entry does not check `requires`: ask the RequirementModule first (see Requirements below).
+if requirements.check(String(footman.id), context)["passed"] and not production.request_entry(footman):
 	print("cannot make it now")  # wrong producer, queue full, or the stock cannot pay
 ```
+
+**`request_entry` does not check the entry's `requires`**: the component has no requirement context (what
+the player has unlocked). The caller checks them first, as above.
 
 `request_entry` checks that `producer_kind` is in the entry's `producer_kinds` (a producer with an empty
 `producer_kind` takes any entry), that the queue has room and that the stock holds **every** amount of the
@@ -40,7 +45,9 @@ cost. Then it withdraws the cost and queues the entry's scene through `request()
 `population` and total cost. A cancel puts `floor(amount * cancel_refund_fraction)` of each type back into the
 stock, and reports a refund of **0** (from `cancel()` and `production_cancelled`), so a listener that pays out
 the reported refund never pays twice. `use_population()` drops queued items and gives their cost back in full;
-freeing the component (a destroyed building) refunds nothing. Without `use_economy` nothing is charged. `request(scene, duration, cost, population)` is unchanged:
+freeing the component (a destroyed building) refunds nothing. A refund that a capacity-bound stock cannot
+take is lost, as for any deposit, with a warning. An entry with a negative or non-finite `time`, or a
+negative `population` or cost, is refused before anything is charged. Without `use_economy` nothing is charged. `request(scene, duration, cost, population)` is unchanged:
 its items are never charged, and their listener pays and refunds as before. `get_entry(index)` returns the
 entry queued at an index.
 
@@ -65,4 +72,5 @@ var result: Dictionary = requirements.check("armor", {"unlocked": ["footman"], "
 empty entries or ids, duplicate ids, a `requires` that names neither an entry nor a custom requirement, an id
 that is both, cycles through `requires`, and a unit or building without a `scene`.
 
-The editor table, the tech-tree graph and the HUD command card read this data; they are separate features.
+Production and requirements read this data today. The editor table (#399), the tech-tree graph (#400) and
+the HUD command card (#401) will read it too; they are planned as separate features.
