@@ -8,6 +8,8 @@ class_name CollectableComponent
 ## (ResourceStock) holds what an owner already has and has a capacity; use collect_into() to move
 ## from one to the other. See docs/architecture/economy.md.
 
+## Loaded by path on purpose, not as `EconomyModule.new()`: in a fresh project Godot can compile this
+## addon script before the C# global classes are registered (#370, #371). Games use the class name.
 const ECONOMY_SCRIPT := "res://addons/cohors/dotnet/Economy/EconomyModule.cs"
 
 ## Emitted when resources are collected; `amount` is what was actually taken (> 0).

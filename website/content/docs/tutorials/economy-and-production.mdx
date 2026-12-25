@@ -30,7 +30,7 @@ const HARVEST_EVERY := 0.5
 
 signal unit_produced(unit: Node)
 
-var economy: RefCounted
+var economy: EconomyModule
 var stock := -1
 var mine: CollectableComponent
 var building: Node
@@ -49,7 +49,7 @@ var _harvest_timer := 0.0
 
 func _ready() -> void:
 	super()
-	economy = load("res://addons/cohors/dotnet/Economy/EconomyModule.cs").new()
+	economy = EconomyModule.new()
 	stock = economy.create_stock(-1)  # -1: no capacity limit
 	economy_channel.domain = &"economy"
 	production_channel.domain = &"production"

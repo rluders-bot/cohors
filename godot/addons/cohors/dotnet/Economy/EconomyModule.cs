@@ -6,10 +6,12 @@ using Cohors.Core;
 namespace Cohors.Economy;
 
 /// <summary>
-/// The Godot face of <see cref="ResourceEconomy"/> (C-17, M6-04). GDScript (CollectableComponent) creates
-/// one by path, registers nodes with their packed EntityId and connects the two signals, which carry the
-/// E-05 payloads. Stocks are created here and addressed by an int handle.
+/// The Godot face of <see cref="ResourceEconomy"/> (C-17, M6-04). GDScript creates one by name
+/// (<c>EconomyModule.new()</c>; CollectableComponent loads it by path, see there), registers nodes with
+/// their packed EntityId and connects the two signals, which carry the E-05 payloads.
+/// Stocks are created here and addressed by an int handle.
 /// </summary>
+[GlobalClass]
 public partial class EconomyModule : RefCounted
 {
 	[Signal] public delegate void resource_collectedEventHandler(long node, string type, int amount, int remaining, long collector);

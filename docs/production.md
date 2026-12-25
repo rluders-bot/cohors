@@ -13,7 +13,7 @@ instantiates a scene.
 | `ProductionSystem` | `.../ProductionSystem.cs` | One queue per producer `EntityId`, all advanced by `Step()` once per simulation tick. For simulation entities. |
 | `ProductionModel` | `.../ProductionModel.cs` | GDScript-facing handle on one queue; Godot signals `queued`, `started`, `progress`, `completed`. |
 | `PopulationLedger` | `addons/cohors/dotnet/Economy/PopulationLedger.cs` | Population capacity per team (#343). Queues reserve from it when an item starts. |
-| `PopulationModule` | `addons/cohors/dotnet/Economy/PopulationModule.cs` | GDScript face of the ledger; `population_changed(team, used, capacity)`. |
+| `PopulationModule` | `addons/cohors/dotnet/Economy/PopulationModule.cs` | GDScript face of the ledger (global class: `PopulationModule.new()`, #388); `population_changed(team, used, capacity)`. |
 | `ProductionComponent` | `addons/cohors/features/construction/production_component.gd` | The Node path for buildings. Maps item handles to `PackedScene`s, emits GDScript signals and E-06 events. Replaces `QueueComponent` and `ConstructionManager` (ADR-027: deleted, no shim). |
 
 Both paths run the same `ProductionQueue`, so a Node building and a simulation building follow the same rules.

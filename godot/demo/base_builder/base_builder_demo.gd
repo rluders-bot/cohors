@@ -39,8 +39,8 @@ const MINE_PICK_RADIUS := 1.5
 
 signal unit_produced(unit: Node)
 
-var economy: RefCounted
-var population: RefCounted
+var economy: EconomyModule
+var population: PopulationModule
 var stock := -1
 var building: Node
 var production: ProductionComponent
@@ -70,9 +70,9 @@ var _unit_timers := {} # unit -> harvest timer
 
 func _ready() -> void:
 	GenreDemoView.camera(dimension, self)
-	economy = load("res://addons/cohors/dotnet/Economy/EconomyModule.cs").new()
+	economy = EconomyModule.new()
 	stock = economy.create_stock(-1)
-	population = load("res://addons/cohors/dotnet/Economy/PopulationModule.cs").new()
+	population = PopulationModule.new()
 	population.population_changed.connect(_on_population_changed)
 	economy_channel.domain = &"economy"
 	production_channel.domain = &"production"

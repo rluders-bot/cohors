@@ -95,6 +95,10 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 - `ProductionComponent.follow_simulation` and `unfollow_simulation` no longer call `set_physics_process`: while
   it follows a driver, `_physics_process` does not advance it, so it never advances twice, and a game's own
   `set_physics_process(false)` is no longer turned back on by `unfollow_simulation`.
+- `EconomyModule` and `PopulationModule` are C# global classes (#388): GDScript creates them by name
+  (`EconomyModule.new()`, `PopulationModule.new()`) and can type variables with them, instead of loading
+  `res://addons/cohors/dotnet/Economy/*.cs` by path. Loading by path still works. The base builder and
+  harvesting demos and the economy tutorial use the names.
 - `DamageResult` has an `Absorbed` property, and `Ignored` is false for a hit a layer absorbed. With layers,
   `Requested` is the resolved amount that reached health; `DamageModelBridge.apply_typed_damage` adds `absorbed`
   and `layers` to its result. Results for entities without a layer are unchanged.

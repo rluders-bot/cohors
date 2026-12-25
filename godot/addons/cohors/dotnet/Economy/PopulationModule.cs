@@ -5,10 +5,11 @@ using Cohors.Core;
 namespace Cohors.Economy;
 
 /// <summary>
-/// The Godot face of <see cref="PopulationLedger"/> (#343). GDScript creates one by path, keeps it in step with
-/// the world (<c>add</c> on spawn or construction complete, <c>remove</c> on death) and hands it to each
-/// <c>ProductionComponent.use_population</c>. <c>population_changed</c> fires once per change of a team's numbers.
+/// The Godot face of <see cref="PopulationLedger"/> (#343). GDScript creates one by name
+/// (<c>PopulationModule.new()</c>), keeps it in step with the world (<c>add</c> on spawn or construction
+/// complete, <c>remove</c> on death) and hands it to each <c>ProductionComponent.use_population</c>. <c>population_changed</c> fires once per change of a team's numbers.
 /// </summary>
+[GlobalClass]
 public partial class PopulationModule : RefCounted
 {
 	[Signal] public delegate void population_changedEventHandler(int team, int used, int capacity);

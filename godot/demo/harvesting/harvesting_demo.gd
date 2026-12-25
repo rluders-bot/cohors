@@ -20,7 +20,7 @@ const CRYSTAL_SCALE := 0.35
 ## Steps itself from _process when true; tests turn it off and call step().
 @export var autoplay := true
 
-var economy: RefCounted
+var economy: EconomyModule
 var tasks: TaskSchedulerModel
 var harvest: HarvestModel
 var host: DemoHost
@@ -75,7 +75,7 @@ class DemoHost extends RefCounted:
 
 ## The game's harvest decisions. Every rule here is the demo's own.
 class DemoPolicy extends RefCounted:
-	var economy: RefCounted
+	var economy: EconomyModule
 	var host: DemoHost
 	## Collector -> {type, capacity, chunk}.
 	var profiles := {}
@@ -124,7 +124,7 @@ class DemoPolicy extends RefCounted:
 
 func _ready() -> void:
 	GenreDemoView.camera(dimension, self)
-	economy = load("res://addons/cohors/dotnet/Economy/EconomyModule.cs").new()
+	economy = EconomyModule.new()
 	host = DemoHost.new()
 	policy = DemoPolicy.new()
 	policy.economy = economy
