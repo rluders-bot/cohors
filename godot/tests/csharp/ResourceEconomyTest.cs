@@ -231,6 +231,39 @@ public class ResourceEconomyTest
 	}
 
 	[TestCase]
+	public void StockRaisesChangedOnceForEachChangeWithTheNewAmountAndSignedDelta()
+	{
+		var stock = new ResourceStock(50);
+		var changes = new List<(string, int, int)>();
+		stock.Changed += (type, amount, delta) => changes.Add((type, amount, delta));
+		stock.Deposit("gold", 40);
+		stock.Deposit("gold", 25);
+		stock.Withdraw("gold", 15);
+		stock.Withdraw("gold", 100);
+		AssertThat(changes.Count).IsEqual(4);
+		AssertThat(changes[0]).IsEqual(("gold", 40, 40));
+		AssertThat(changes[1]).IsEqual(("gold", 50, 10));
+		AssertThat(changes[2]).IsEqual(("gold", 35, -15));
+		AssertThat(changes[3]).IsEqual(("gold", 0, -35));
+	}
+
+	[TestCase]
+	public void StockRaisesNothingWhenNothingChanges()
+	{
+		var stock = new ResourceStock(10);
+		stock.Deposit("gold", 10);
+		var raised = 0;
+		stock.Changed += (_, _, _) => raised++;
+		stock.Deposit("gold", 5);
+		stock.Deposit("gold", 0);
+		stock.Deposit("", 5);
+		stock.Withdraw("wood", 5);
+		stock.Withdraw("gold", -1);
+		stock.SetCapacity(20);
+		AssertThat(raised).IsEqual(0);
+	}
+
+	[TestCase]
 	public void CollectIntoOnlyRemovesWhatTheStockAccepts()
 	{
 		var economy = Make(100);

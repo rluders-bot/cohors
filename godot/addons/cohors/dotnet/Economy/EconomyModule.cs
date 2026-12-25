@@ -9,7 +9,10 @@ namespace Cohors.Economy;
 /// The Godot face of <see cref="ResourceEconomy"/> (C-17, M6-04). GDScript creates one by name
 /// (<c>EconomyModule.new()</c>; CollectableComponent loads it by path, see there), registers nodes with
 /// their packed EntityId and connects the two signals, which carry the E-05 payloads.
-/// Stocks are created here and addressed by an int handle.
+/// Stocks are created here and addressed by an int handle; a team can own one stock (<c>create_team_stock</c>,
+/// <c>stock_of_team</c>). <c>stock_changed</c> fires once for each deposit or withdrawal that changes a stock,
+/// whichever path made it (<c>deposit</c>, <c>withdraw</c>, <c>extract_into</c>, a harvest drop-off); the host
+/// forwards it as <c>GameEvents.STOCK_CHANGED</c> (#406).
 /// </summary>
 [GlobalClass]
 public partial class EconomyModule : RefCounted
@@ -18,8 +21,13 @@ public partial class EconomyModule : RefCounted
 
 	[Signal] public delegate void resource_depletedEventHandler(long node, string type);
 
+	/// <summary>A stock's amount of `type` changed to `amount`; `delta` is the signed change, never 0.</summary>
+	[Signal] public delegate void stock_changedEventHandler(int stock, string type, int amount, int delta);
+
 	private readonly ResourceEconomy _economy = new();
 	private readonly System.Collections.Generic.List<ResourceStock> _stocks = new();
+	private readonly System.Collections.Generic.Dictionary<int, int> _teamStocks = new();
+	private readonly System.Collections.Generic.Dictionary<int, int> _stockTeams = new();
 
 	public EconomyModule()
 	{
@@ -60,9 +68,34 @@ public partial class EconomyModule : RefCounted
 	/// <summary>Creates a stock and returns its handle.</summary>
 	public int create_stock(int capacity)
 	{
-		_stocks.Add(new ResourceStock(capacity < 0 ? ResourceStock.Unlimited : capacity));
-		return _stocks.Count - 1;
+		var stock = new ResourceStock(capacity < 0 ? ResourceStock.Unlimited : capacity);
+		var handle = _stocks.Count;
+		_stocks.Add(stock);
+		stock.Changed += (type, amount, delta) => EmitSignal(SignalName.stock_changed, handle, type, amount, delta);
+		return handle;
 	}
+
+	/// <summary>
+	/// Creates the stock of `team` (a negative capacity is unlimited, as in <c>create_stock</c>) and returns its
+	/// handle, or -1, creating nothing, for a negative team or a team that already has one.
+	/// </summary>
+	public int create_team_stock(int team, int capacity)
+	{
+		if (team < 0 || _teamStocks.ContainsKey(team))
+		{
+			return -1;
+		}
+		var handle = create_stock(capacity);
+		_teamStocks[team] = handle;
+		_stockTeams[handle] = team;
+		return handle;
+	}
+
+	/// <summary>The handle of the stock `team` owns, or -1 when it has none.</summary>
+	public int stock_of_team(int team) => _teamStocks.TryGetValue(team, out var handle) ? handle : -1;
+
+	/// <summary>The team that owns a stock, or -1 for a stock without a team or an unknown handle.</summary>
+	public int team_of_stock(int stock) => _stockTeams.TryGetValue(stock, out var team) ? team : -1;
 
 	public int stock_amount(int stock, string type) => Stock(stock)?.Amount(type) ?? 0;
 

@@ -53,6 +53,33 @@ func test_base_builder_resource_depletes_and_cancel_refunds(dimension: int, _nam
 	assert_bool(demo.production.is_empty()).is_true()
 
 
+## #406: the demo's gold is the team stock, and each change reaches the economy channel as STOCK_CHANGED.
+func test_base_builder_team_stock_forwards_stock_changed(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(BASE_BUILDER[dimension])
+	var stock: int = demo.economy.stock_of_team(demo.TEAM)
+	assert_int(stock).is_not_equal(-1)
+	assert_int(demo.economy.create_team_stock(demo.TEAM, -1)).is_equal(-1)
+	demo.place_building(Vector2(-4, 0))
+	while demo.gold() < demo.UNIT_COST:
+		demo.step()
+	demo.economy_events.clear()
+	var before: int = demo.gold()
+	assert_bool(demo.queue_unit()).is_true()
+	var stock_events: Array = demo.economy_events.filter(func(e: GameEvent) -> bool: return e.name == GameEvents.STOCK_CHANGED)
+	assert_int(stock_events.size()).is_equal(1)
+	var event: GameEvent = stock_events[0]
+	assert_str(event.validate()).is_empty()
+	assert_dict(event.payload).is_equal({"team": demo.TEAM, "type": "gold", "amount": before - demo.UNIT_COST, "delta": -demo.UNIT_COST})
+	# A harvest drop-off deposits into the same stock and is forwarded too.
+	demo.economy_events.clear()
+	while demo.gold() == before - demo.UNIT_COST:
+		demo.step()
+	var deposits: Array = demo.economy_events.filter(func(e: GameEvent) -> bool: return e.name == GameEvents.STOCK_CHANGED)
+	assert_int(deposits.size()).is_equal(1)
+	assert_int(deposits[0].payload["delta"]).is_equal(demo.HARVEST_AMOUNT)
+	assert_int(deposits[0].payload["amount"]).is_equal(demo.gold())
+
+
 func test_base_builder_population_blocks_the_third_unit_until_one_is_removed(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
 	var demo := _boot(BASE_BUILDER[dimension])
 	demo.place_building(Vector2(-4, 0))

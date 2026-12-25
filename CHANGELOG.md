@@ -28,6 +28,14 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Team stocks and stock change events (#406).** `EconomyModule.create_team_stock(team, capacity)` creates
+  the one stock a team owns (a second call, or a negative team, returns -1), `stock_of_team(team)` returns its
+  handle and `team_of_stock(stock)` its owner (-1 for either when there is none); the handle API is unchanged.
+  The new `stock_changed(stock, type, amount, delta)` signal fires once for each deposit or withdrawal that
+  changes a stock, by any path (`deposit`, `withdraw`, `extract_into`, a harvest drop-off), with the new amount
+  and the signed change, and never for a refused or zero change (`ResourceStock.Changed` in C#). Forward it as
+  the new E-05 event `GameEvents.STOCK_CHANGED` (payload `team`, `type`, `amount`, `delta`) on the economy
+  channel; the base-builder demo now keeps its gold in a team stock and does so.
 - **Custom combat effect scenes (#376).** `CombatFx2D` and `CombatFx3D` take one optional `PackedScene` per
   effect kind (`muzzle_scene`, `tracer_scene`, `impact_scene`, `destruction_scene`, `smoke_scene`); empty
   keeps the built-in look. The scenes go into the same pools: each slot instantiates its scene once when the
