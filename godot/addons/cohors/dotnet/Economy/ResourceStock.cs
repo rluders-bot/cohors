@@ -7,6 +7,7 @@ namespace Cohors.Economy;
 /// A stockpile or player wallet (C-17, M6-04): amounts per resource type behind an optional capacity.
 /// It is not a resource node: a node is a world entity that gives resources up and runs out; a stock
 /// holds what an owner already has and refuses what does not fit. Amounts are integers.
+/// <see cref="Changed"/> reports every deposit or withdrawal that changes an amount (#406).
 /// </summary>
 public sealed class ResourceStock
 {
@@ -16,6 +17,13 @@ public sealed class ResourceStock
 	public int Capacity { get; private set; }
 
 	public const int Unlimited = int.MaxValue;
+
+	/// <summary>
+	/// Raised once for each deposit or withdrawal that changes an amount, with the type, the new amount and
+	/// the signed change. A refused or zero change raises nothing; a capacity change raises nothing either,
+	/// since it never changes an amount.
+	/// </summary>
+	public event Action<string, int, int>? Changed;
 
 	public ResourceStock(int capacity = Unlimited)
 	{
@@ -52,6 +60,7 @@ public sealed class ResourceStock
 		if (accepted > 0)
 		{
 			_amounts[type] = Amount(type) + accepted;
+			Changed?.Invoke(type, _amounts[type], accepted);
 		}
 		return accepted;
 	}
@@ -67,6 +76,7 @@ public sealed class ResourceStock
 		if (taken > 0)
 		{
 			_amounts[type] = Amount(type) - taken;
+			Changed?.Invoke(type, _amounts[type], -taken);
 		}
 		return taken;
 	}

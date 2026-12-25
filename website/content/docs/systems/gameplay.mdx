@@ -95,6 +95,10 @@ flowchart LR
 - A node is a finite **source** holding one or more resource entries. Wreckage is an ordinary source that **your
   game** registers (`AddSalvage`) with a yield it chooses; destroying an entity never creates one. Extraction moves
   an exact, capacity-limited amount into a stock, and depletion is reported once per resource entry.
+- A **team stock** is the stock a team owns: `EconomyModule.create_team_stock(team, capacity)` once per team, then
+  `stock_of_team(team)` wherever the handle is needed. `stock_changed(stock, type, amount, delta)` reports each
+  deposit or withdrawal that changes a stock, so a resource bar or a results screen listens instead of polling;
+  forward it as `STOCK_CHANGED` on your economy channel.
 - Production advances on the simulation tick, not in a node's `_process`. Each item carries its own duration;
   a full queue rejects with a warning; cancelling refunds nothing unless the policy sets a refund fraction.
   See `docs/production.md` in the repository for the contract.

@@ -8,7 +8,7 @@ extends Node
 ## the building block the nearest cells, so it steps around them) and walks to the rally. RouteMarkers
 ## draws the rally with the waypoint marker.
 ##
-## Built from public modules only: the economy (C-17: CollectableComponent + EconomyModule stock),
+## Built from public modules only: the economy (C-17: CollectableComponent + the team's EconomyModule stock, #406),
 ## the population ledger (#343: PopulationModule), the production queue (C-18: ProductionComponent)
 ## and the event channels (E-05, E-06). The building provides BUILDING_POPULATION and each unit costs
 ## UNIT_POPULATION, so the third unit waits (population blocked) until one is removed. The demo
@@ -41,7 +41,6 @@ signal unit_produced(unit: Node)
 
 var economy: EconomyModule
 var population: PopulationModule
-var stock := -1
 var building: Node
 var production: ProductionComponent
 var mine: CollectableComponent
@@ -55,6 +54,8 @@ var rally_markers: Node
 var economy_channel := EventChannel.new()
 var production_channel := EventChannel.new()
 var log_economy: Array[StringName] = []
+## Every economy event, for tests that read payloads (STOCK_CHANGED).
+var economy_events: Array[GameEvent] = []
 var log_production: Array[StringName] = []
 
 var _acc := 0.0
@@ -71,14 +72,17 @@ var _unit_timers := {} # unit -> harvest timer
 func _ready() -> void:
 	GenreDemoView.camera(dimension, self)
 	economy = EconomyModule.new()
-	stock = economy.create_stock(-1)
+	economy.create_team_stock(TEAM, -1)
+	economy.stock_changed.connect(_on_stock_changed)
 	population = PopulationModule.new()
 	population.population_changed.connect(_on_population_changed)
 	economy_channel.domain = &"economy"
 	production_channel.domain = &"production"
 	economy_channel.warn_without_listeners = false
 	production_channel.warn_without_listeners = false
-	economy_channel.subscribe(func(e: GameEvent) -> void: log_economy.append(e.name))
+	economy_channel.subscribe(func(e: GameEvent) -> void:
+		log_economy.append(e.name)
+		economy_events.append(e))
 	production_channel.subscribe(func(e: GameEvent) -> void: log_production.append(e.name))
 	world = load("res://demo/base_builder/base_builder_world.gd").new(dimension)
 	world.block(ROCKS)
@@ -167,11 +171,11 @@ func place_building(ground: Vector2) -> bool:
 
 ## Pays for and queues one unit. False when there is no building, the queue is full, or gold is short.
 func queue_unit() -> bool:
-	if production == null or production.is_full() or economy.stock_amount(stock, "gold") < UNIT_COST:
+	if production == null or production.is_full() or economy.stock_amount(_stock(), "gold") < UNIT_COST:
 		return false
-	economy.withdraw(stock, "gold", UNIT_COST)
+	economy.withdraw(_stock(), "gold", UNIT_COST)
 	if not production.request(_unit_scene, UNIT_SECONDS, UNIT_COST, UNIT_POPULATION):
-		economy.deposit(stock, "gold", UNIT_COST)
+		economy.deposit(_stock(), "gold", UNIT_COST)
 		return false
 	_refresh()
 	return true
@@ -183,12 +187,12 @@ func cancel_unit() -> int:
 		return -1
 	var refund := production.cancel(0)
 	if refund > 0:
-		economy.deposit(stock, "gold", refund)
+		economy.deposit(_stock(), "gold", refund)
 	return refund
 
 
 func gold() -> int:
-	return economy.stock_amount(stock, "gold")
+	return economy.stock_amount(_stock(), "gold")
 
 
 ## Removes the oldest unit, as if it died: its population is freed and a blocked queue resumes.
@@ -227,7 +231,7 @@ func step() -> void:
 		_harvest_timer += STEP
 		if _harvest_timer >= HARVEST_EVERY:
 			_harvest_timer -= HARVEST_EVERY
-			mine.collect_into(stock, HARVEST_AMOUNT, _worker)
+			mine.collect_into(_stock(), HARVEST_AMOUNT, _worker)
 	for unit in units:
 		_step_unit(unit)
 	if production != null:
@@ -240,7 +244,7 @@ func _step_unit(unit: Node) -> void:
 		_unit_timers[unit] = float(_unit_timers.get(unit, 0.0)) + STEP
 		if _unit_timers[unit] >= HARVEST_EVERY and not mine.is_depleted:
 			_unit_timers[unit] -= HARVEST_EVERY
-			mine.collect_into(stock, HARVEST_AMOUNT, _worker)
+			mine.collect_into(_stock(), HARVEST_AMOUNT, _worker)
 		return
 	var target: Vector2 = _unit_targets.get(unit, Vector2.INF)
 	if target == Vector2.INF:
@@ -318,6 +322,17 @@ func _on_produced(scene: PackedScene, exit: Vector2, rally: Dictionary) -> void:
 	_refresh()
 
 
+## The team's stock: the economy keeps the handle, so the demo looks it up instead of holding it.
+func _stock() -> int:
+	return economy.stock_of_team(TEAM)
+
+
+## Forwards the stock signal as E-05 STOCK_CHANGED, the payload a resource bar or results screen reads.
+func _on_stock_changed(stock: int, type: String, amount: int, delta: int) -> void:
+	economy_channel.emit(GameEvent.create(GameEvents.STOCK_CHANGED, EntityId.INVALID, EntityId.INVALID, null,
+		{"team": economy.team_of_stock(stock), "type": type, "amount": amount, "delta": delta}))
+
+
 func _on_population_changed(team: int, used: int, capacity: int) -> void:
 	economy_channel.emit(GameEvent.create(GameEvents.POPULATION_CHANGED, EntityId.INVALID, EntityId.INVALID, null,
 		{"team": team, "used": used, "capacity": capacity}))
@@ -331,7 +346,7 @@ func _refresh() -> void:
 		rally = {ProductionComponent.RALLY_NONE: "none", ProductionComponent.RALLY_POINT: "point",
 			ProductionComponent.RALLY_ENTITY: "mine"}[production.get_rally()["kind"]]
 	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d (%d harvesting) | rally %s\nB: place building  Q: queue a unit  K: remove a unit  right-click: rally (ground or mine)" % [
-		gold() if stock >= 0 else 0, mine.resource_amount if mine != null else 0,
+		gold() if economy != null else 0, mine.resource_amount if mine != null else 0,
 		"yes" if building != null else "no",
 		population.used(TEAM) if population != null else 0, population.capacity(TEAM) if population != null else 0,
 		production.get_count() if production != null else 0,

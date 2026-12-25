@@ -37,6 +37,9 @@ extends RefCounted
 ##                                                                            payload.resource_type: String
 ##                          POPULATION_CHANGED (#343)                         no subject; payload.team, used,
 ##                                                                            capacity: int
+##                          STOCK_CHANGED (#406)                              no subject; payload.team: int (-1 =
+##                                                                            no team), type: String, amount: int
+##                                                                            (new), delta: int (signed, never 0)
 ## E-06 production         PRODUCTION_QUEUED, PRODUCTION_STARTED,             subject (the producer) required;
 ##                          PRODUCTION_PROGRESS, PRODUCTION_COMPLETED,        payload.kind: String; QUEUED adds
 ##                          PRODUCTION_BLOCKED (#343)                         index, PROGRESS adds progress
@@ -75,6 +78,8 @@ const SHIELD_RESTORED := &"shield_restored"
 const RESOURCE_COLLECTED := &"resource_collected"
 const RESOURCE_DEPLETED := &"resource_depleted"
 const POPULATION_CHANGED := &"population_changed"
+## A stock's amount of one type changed: one event per deposit or withdrawal (EconomyModule.stock_changed).
+const STOCK_CHANGED := &"stock_changed"
 const PRODUCTION_QUEUED := &"production_queued"
 const PRODUCTION_STARTED := &"production_started"
 const PRODUCTION_PROGRESS := &"production_progress"
@@ -93,7 +98,7 @@ const DOMAINS := {
 	&"selection": [ENTITY_SELECTED, ENTITY_DESELECTED, SELECTION_CHANGED],
 	&"orders": [ORDER_ISSUED, ORDER_COMPLETED, ORDER_FAILED, ORDER_QUEUED, ORDER_STARTED, ORDER_CANCELLED, ORDER_EXECUTION_FAILED],
 	&"combat": [DAMAGE_APPLIED, ENTITY_DESTROYED, DAMAGE_ABSORBED, SHIELD_BROKEN, SHIELD_RESTORED],
-	&"economy": [RESOURCE_COLLECTED, RESOURCE_DEPLETED, POPULATION_CHANGED],
+	&"economy": [RESOURCE_COLLECTED, RESOURCE_DEPLETED, POPULATION_CHANGED, STOCK_CHANGED],
 	&"production": [PRODUCTION_QUEUED, PRODUCTION_STARTED, PRODUCTION_PROGRESS, PRODUCTION_COMPLETED, PRODUCTION_BLOCKED],
 	&"vision": [VISION_CHANGED, ENTITY_REVEALED, ENTITY_HIDDEN],
 	&"ownership": [OWNERSHIP_CHANGED],
@@ -140,6 +145,9 @@ static func check_requirements(event: GameEvent) -> String:
 	if event.name == POPULATION_CHANGED and not (event.payload.get("team") is int
 			and event.payload.get("used") is int and event.payload.get("capacity") is int):
 		return "%s needs payload.team, used and capacity (int)" % event.name
+	if event.name == STOCK_CHANGED and not (event.payload.get("team") is int and event.payload.get("type") is String
+			and event.payload.get("amount") is int and event.payload.get("delta") is int and event.payload["delta"] != 0):
+		return "%s needs payload.team, amount and delta (int, delta != 0) and type (String)" % event.name
 	if event.name in [VISION_CHANGED, ENTITY_REVEALED, ENTITY_HIDDEN] \
 			and not (event.payload.get("tick") is int and event.payload.get("team") is int):
 		return "%s needs payload.tick (int) and payload.team (int)" % event.name
