@@ -28,6 +28,11 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Minimap background (#386).** `Minimap.background_texture` (optional) stretches a picture of the ground
+  over the map rectangle, below the fog and the markers, over `Minimap.background_color` (default: the old
+  red fill, so a minimap without a texture looks as before). Both can be changed at runtime. The background
+  `ColorRect` in `minimap.tscn` is now named `BackgroundColor`. The 3D sandbox shows its ground texture on
+  the minimap.
 - **Stock capacity can change (#384).** `ResourceStock.SetCapacity(capacity)`, and `set_stock_capacity(stock,
   capacity)` and `stock_capacity(stock)` on `EconomyModule`, change the capacity of an existing stock in place, so
   storage can grow and shrink with its buildings without opening a new stock. Shrinking below the content keeps
