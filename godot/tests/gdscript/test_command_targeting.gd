@@ -14,6 +14,14 @@ class Enemy extends StaticBody3D:
 	var entity_id := EntityId.INVALID
 	var team := 1
 
+## Records the custom cursors the manager sets, which Godot cannot read back.
+class CursorSpy extends CommandManager:
+	var custom_cursors: Array = []
+
+	func _apply_custom_cursor(texture: Texture2D, hotspot: Vector2) -> void:
+		custom_cursors.append([texture, hotspot])
+		super._apply_custom_cursor(texture, hotspot)
+
 
 var container: SubViewportContainer
 var viewport: SubViewport
@@ -106,7 +114,7 @@ func _simulation() -> SimulationFacade:
 
 
 func _manager(channel: EventChannel, facade: SimulationFacade) -> CommandManager:
-	var commands := CommandManager.new()
+	var commands := CursorSpy.new()
 	commands.selection_events = channel
 	commands.simulation = facade
 	return commands
@@ -305,6 +313,31 @@ func test_a_cursor_per_order_type_is_shown_while_targeting() -> void:
 	await _click(_screen(Vector2(2, 2)))
 	assert_that(manager.get_targeting_cursor()).is_null()
 	assert_int(Input.get_current_cursor_shape()).is_equal(Input.CURSOR_ARROW)
+
+
+
+func test_a_texture_cursor_uses_its_hotspot_and_gives_way_to_the_default_cursor() -> void:
+	_select_unit(Vector2.ZERO)
+	var spy := manager as CursorSpy
+	var crosshair := PlaceholderTexture2D.new()
+	crosshair.size = Vector2(16, 16)
+	var pointer := PlaceholderTexture2D.new()
+	pointer.size = Vector2(32, 32)
+	var arrow := PlaceholderTexture2D.new()
+	arrow.size = Vector2(24, 24)
+	manager.targeting_cursors = {Command.ATTACK_MOVE: crosshair, Command.MOVE: pointer}
+	manager.targeting_cursor_hotspots = {Command.MOVE: Vector2(2, 3)}
+	# Without a default cursor, the end of targeting restores the system arrow.
+	manager.begin_targeting(Command.ATTACK_MOVE)
+	manager.cancel_targeting()
+	assert_array(spy.custom_cursors).is_equal([[crosshair, Vector2(8, 8)], [null, Vector2.ZERO]])
+	# With one, the game's own arrow comes back, with its hotspot; a hotspot entry replaces the centre.
+	spy.custom_cursors.clear()
+	manager.default_cursor = arrow
+	manager.default_cursor_hotspot = Vector2(1, 1)
+	manager.begin_targeting(Command.MOVE)
+	await _click(_screen(Vector2(2, 2)))
+	assert_array(spy.custom_cursors).is_equal([[pointer, Vector2(2, 3)], [arrow, Vector2(1, 1)]])
 
 
 func test_begin_refuses_what_it_cannot_target_and_an_empty_selection_cancels() -> void:

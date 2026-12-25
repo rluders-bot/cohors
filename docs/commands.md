@@ -92,6 +92,10 @@ Subclass it for game rules and call `super.validate()` first.
   come after the SelectionManager in the tree to take the click first. A click where nothing is pickable
   targets the ground point under the cursor (`Picking.screen_to_world`). `targeting_cursors` maps an order
   type to an `Input.CursorShape` or a `Texture2D` shown while targeting (the arrow comes back at the end).
+  A texture's hotspot is its centre unless `targeting_cursor_hotspots` gives one; at the end it gives way
+  to `default_cursor` (with `default_cursor_hotspot`), or the system arrow when that is null, because
+  Godot cannot read back a game's own arrow. A game that manages its own cursor can leave
+  `targeting_cursors` empty and follow `targeting_changed`.
 - **Abilities (#408):** `Command.ABILITY` activates `payload.slot` of `payload.owner` (default: the first
   selected entity) at the clicked point (`payload.target_kind` `Command.ABILITY_TARGET_POINT`, the default)
   or entity (`ABILITY_TARGET_ENTITY`). It is validated (`invalid_ability` without a slot,

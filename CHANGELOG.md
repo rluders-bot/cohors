@@ -40,7 +40,8 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   payload)` lets a button start a `MOVE`, `ATTACK_MOVE` or the new `Command.ABILITY`: the next left click on
   the world issues it through the usual queue, validation and batch (Shift appends it, a replay is unchanged),
   and right click, Esc (`cancel_targeting_action`) or `cancel_targeting()` cancels. `is_targeting()` and the
-  `targeting_changed(order_type)` signal follow it, `targeting_cursors` shows a cursor per order type, and
+  `targeting_changed(order_type)` signal follow it, `targeting_cursors` shows a cursor per order type (with
+  `targeting_cursor_hotspots`, and `default_cursor` for a game's own arrow at the end), and
   clicks on HUD controls neither fire nor end it. An `ABILITY` command is submitted to the manager's
   `abilities` (`AbilityRuntimeBridge`) with the clicked point or entity. The simulation demo has an
   on-screen "Attack-move" button that uses it.

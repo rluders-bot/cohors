@@ -119,9 +119,18 @@ const SIM_KINDS := {
 ## right click and `cancel_targeting()` cancel.
 @export var cancel_targeting_action: StringName = &"ui_cancel"
 ## Cursor per targeted order type while targeting (#408): order type -> Input.CursorShape (int) or a
-## Texture2D (hotspot at its centre). When targeting ends, a shape is set back to Input.CURSOR_ARROW and a
-## texture removed. Order types without an entry keep the cursor.
+## Texture2D. When targeting ends, a shape is set back to Input.CURSOR_ARROW and a texture replaced by
+## `default_cursor`. Order types without an entry keep the cursor. A game that manages its own cursor
+## can leave this empty and follow `targeting_changed` instead.
 @export var targeting_cursors: Dictionary = {}
+## Hotspot per order type for a Texture2D in `targeting_cursors`: order type -> Vector2 in texture
+## pixels. An order type without an entry uses the texture's centre, which suits a crosshair.
+@export var targeting_cursor_hotspots: Dictionary = {}
+## The custom arrow cursor a targeting texture gives way to when targeting ends; null restores the
+## system arrow. Set it when the game uses its own arrow (Godot cannot read back the previous one).
+@export var default_cursor: Texture2D
+## Hotspot of `default_cursor`, in texture pixels.
+@export var default_cursor_hotspot := Vector2.ZERO
 
 ## The AbilityRuntimeBridge ABILITY commands are submitted to; optional (#408).
 var abilities: RefCounted
@@ -197,7 +206,10 @@ func begin_targeting(order_type: StringName, payload: Dictionary = {}) -> bool:
 	_targeting_payload = payload.duplicate(true)
 	var cursor: Variant = targeting_cursors.get(order_type)
 	if cursor is Texture2D:
-		Input.set_custom_mouse_cursor(cursor, Input.CURSOR_ARROW, Vector2(cursor.get_size()) / 2.0)
+		var hotspot: Variant = targeting_cursor_hotspots.get(order_type)
+		if not hotspot is Vector2:
+			hotspot = Vector2(cursor.get_size()) / 2.0
+		_apply_custom_cursor(cursor, hotspot)
 		_targeting_cursor = cursor
 	elif cursor is int:
 		Input.set_default_cursor_shape(cursor)
@@ -254,10 +266,15 @@ func _end_targeting() -> void:
 
 func _restore_cursor() -> void:
 	if _targeting_cursor is Texture2D:
-		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
+		_apply_custom_cursor(default_cursor, default_cursor_hotspot if default_cursor != null else Vector2.ZERO)
 	elif _targeting_cursor is int:
 		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	_targeting_cursor = null
+
+
+## Sets the custom arrow cursor (null: the system arrow). The one place targeting changes a texture cursor.
+func _apply_custom_cursor(texture: Texture2D, hotspot: Vector2) -> void:
+	Input.set_custom_mouse_cursor(texture, Input.CURSOR_ARROW, hotspot)
 
 
 ## The policy the held modifiers ask for (MOVE, ATTACK_MOVE, HOLD): POLICY_APPEND while `queue_action` is

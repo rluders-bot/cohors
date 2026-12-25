@@ -217,12 +217,16 @@ produces `order_failed` with the reason, never a silent no-op.
   validation and batch as a right-click order, so a replay is unchanged. Clicks on HUD controls neither
   fire nor end targeting; put the `CommandManager` after the `SelectionManager` in the tree so it takes
   the click first. `targeting_cursors` shows a cursor (an `Input.CursorShape` or a `Texture2D`) per
-  order type while targeting. An ability order goes to the `abilities` bridge (`AbilityRuntimeBridge`)
+  order type while targeting; a texture's hotspot is its centre unless `targeting_cursor_hotspots`
+  gives one, and when targeting ends it gives way to `default_cursor` (the system arrow when null). A game
+  with its own arrow sets `default_cursor`, or leaves `targeting_cursors` empty and follows
+  `targeting_changed`. An ability order goes to the `abilities` bridge (`AbilityRuntimeBridge`)
   with the clicked point or entity.
 - **Clearing:** the queue clears when the selection becomes empty or the team changes.
 - Exports: `team`, `picking_profile`, `selection_events`, `order_events`, `map_bounds`,
   `queue_capacity`, `formation`, `simulation`, `queue_action`, `attack_move_action`, `hold_action`,
-  `cancel_targeting_action`, `targeting_cursors`.
+  `cancel_targeting_action`, `targeting_cursors`, `targeting_cursor_hotspots`, `default_cursor`,
+  `default_cursor_hotspot`.
 
 ## RTSController
 
