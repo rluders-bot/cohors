@@ -3,6 +3,9 @@ class_name CameraController
 
 @export var camera: Camera3D
 @export var move_speed: float = 7.0  # Adjusted for smoother movement
+## Zoom is in the unit of the camera's projection: `fov` in degrees for a perspective camera, `size`
+## in world units (the view's height) for an orthographic or frustum one. zoom_speed is one step,
+## min_zoom and max_zoom the limits, all in that unit.
 @export var zoom_speed: float = 1.5
 @export var min_zoom: float = 5.0
 @export var max_zoom: float = 20.0
@@ -18,13 +21,15 @@ var current_zoom: float = 20.0
 var rotating: bool = false
 var last_mouse_position: Vector2
 var window_focused: bool = true
+var _zoom_tween: Tween
 
 func _ready() -> void:
 	# Ensure the camera exists
 	if not camera:
 		camera = $Camera3D
 
-	camera.fov = current_zoom
+	current_zoom = clampf(current_zoom, min_zoom, max_zoom)
+	camera.set(zoom_property(), current_zoom)
 
 	# Update window focus status based on mouse enter and exit events
 	var window: Window = get_tree().root.get_window()
@@ -94,11 +99,20 @@ func handle_zoom(delta: float) -> void:
 	elif Input.is_action_just_pressed("zoom_out"):
 		zoom_to(current_zoom + zoom_speed)
 
+## Animates the camera's zoom property (see zoom_property) to `target_zoom`, clamped to
+## min_zoom..max_zoom. A zoom still running is ended first, so quick steps add up.
 func zoom_to(target_zoom: float) -> void:
-	target_zoom = clamp(target_zoom, min_zoom, max_zoom)
-	var tween = get_tree().create_tween()
-	tween.tween_property(camera, "fov", target_zoom, tween_duration)
+	target_zoom = clampf(target_zoom, min_zoom, max_zoom)
+	if _zoom_tween != null and _zoom_tween.is_valid():
+		_zoom_tween.kill()
+	_zoom_tween = create_tween()
+	_zoom_tween.tween_property(camera, NodePath(zoom_property()), target_zoom, tween_duration)
 	current_zoom = target_zoom
+
+
+## The Camera3D property zoom changes: `fov` with a perspective projection, `size` otherwise.
+func zoom_property() -> StringName:
+	return &"fov" if camera.projection == Camera3D.PROJECTION_PERSPECTIVE else &"size"
 
 # --- Rotation ---
 func handle_mouse_rotation(mouse_delta: Vector2) -> void:

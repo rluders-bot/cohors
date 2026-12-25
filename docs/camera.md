@@ -14,7 +14,7 @@ Both RTS cameras use the same input actions, so controls and demo docs are share
 | Node | `Camera2D` subclass (`addons/cohors/features/camera/camera_controller_2d.gd`) | `camera_controller.tscn` rig around a `Camera3D` |
 | Projection | the viewport's canvas transform; no ray | camera ray against physics and the ground plane |
 | Pan speed | `pan_speed` in pixels per second, divided by zoom so it feels the same on screen | world units per second |
-| Zoom | `zoom` scale between `min_zoom` and `max_zoom` in `zoom_step` steps | distance to the target |
+| Zoom | `zoom` scale between `min_zoom` and `max_zoom` in `zoom_step` steps | the projection's own property between `min_zoom` and `max_zoom` in `zoom_speed` steps: `fov` (degrees) in perspective, `size` (world units, the view's height) in orthographic; a new step ends the running zoom tween (#382) |
 | Bounds | `map_bounds` (`Rect2`, world pixels): clamps the camera centre and sets the `limit_*` values; empty means unbounded | unchanged |
 | Edge scroll | `edge_scroll_margin` (canvas units), clamped to a quarter of the smaller viewport side, so a tiny window keeps a neutral middle; `edge_scroll_enabled` | the same test, `CameraEdgeScroll` (#381) |
 | Rotation | none: rotating a 2D RTS camera is not meaningful | yes |
@@ -27,3 +27,8 @@ Apart from edge scrolling, the 3D camera is unchanged by M1-10. Only the 3D pick
 `picking_service_3d.gd`) reads `get_camera_3d()`; a test enforces it.
 Tests: `tests/gdscript/test_selection_2d.gd`, `tests/gdscript/test_camera_edge_scroll.gd` (content
 scale factors 0.5, 1 and 2).
+
+With an orthographic `Camera3D`, `centering_position` and the minimap footprint need no special case:
+the centre ray and the corner rays (`project_ray_origin`/`project_ray_normal`) are parallel and follow
+`size`, so the footprint shrinks and grows with zoom. Tests: `tests/gdscript/test_camera_controller.gd`
+and the orthographic footprint case in `tests/gdscript/test_minimap.gd`.
