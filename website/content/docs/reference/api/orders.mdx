@@ -51,9 +51,9 @@ Extends `RefCounted`. Source: `addons/cohors/features/selection/control_groups.g
 
 - **Properties:** `member_filter` (`func(ids: Array[int]) -> Array[int]`; unset keeps every ID)
 
-- **Signals:** `group_changed(digit)`, when a stored group is saved, cleared, or pruned
+- **Signals:** `group_changed(digit)`, when a stored group is saved, cleared, pruned, or loses a member to `remove`
 
-- **Methods:** `save(digit, ids) -> bool` (false, group unchanged, for an invalid digit or a non-empty list with no member), `recall(digit) -> Array[int]`, `members(digit) -> Array[int]`, `clear(digit) -> void`, `digits() -> Array[int]`, `is_valid_digit(digit) -> bool` (static)
+- **Methods:** `save(digit, ids) -> bool` (false, group unchanged, for an invalid digit or a non-empty list with no member), `recall(digit) -> Array[int]`, `members(digit) -> Array[int]`, `count(digit) -> int`, `stored(digit) -> Array[int]` (as stored, not pruned), `remove(id) -> bool` (drops the ID from every group, one `group_changed` per group), `clear(digit) -> void`, `digits() -> Array[int]`, `is_valid_digit(digit) -> bool` (static)
 
 ### `RouteMarkers`
 
@@ -125,9 +125,9 @@ Extends `BaseManager`. Contracts and events: C-01, C-02, C-03, C-04, C-12, E-02.
 
 - **Properties:** `control_groups` (`ControlGroups`)
 
-- **Signals:** `selection_changed`
+- **Signals:** `selection_changed`, `control_groups_changed(digit)` (once per change of a group: saved or cleared, a Node member left the tree for any reason or, on `ownership_events`, this team, or a read pruned a member)
 
-- **Methods:** `get_selected_ids() -> Array[int]`, `is_selected(id) -> bool`, `select_at(screen_position) -> void`, `select_in_rect(rect) -> void`, `clear_selection() -> void`, `select_ids(ids) -> void`, `save_control_group(digit) -> bool`, `recall_control_group(digit) -> bool`, `center_on_control_group(digit) -> bool`, `control_group_centroid(digit) -> Variant`
+- **Methods:** `get_selected_ids() -> Array[int]`, `is_selected(id) -> bool`, `select_at(screen_position) -> void`, `select_in_rect(rect) -> void`, `clear_selection() -> void`, `select_ids(ids) -> void`, `save_control_group(digit) -> bool`, `recall_control_group(digit) -> bool`, `get_control_group(digit) -> Array[int]` (the live members, in saved order; a member inside a container stays in the list but a recall does not select it), `get_control_group_count(digit) -> int`, `center_on_control_group(digit) -> bool`, `control_group_centroid(digit) -> Variant`
 
 ## C# types
 

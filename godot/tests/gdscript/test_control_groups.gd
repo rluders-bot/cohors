@@ -180,6 +180,157 @@ func test_a_despawned_member_is_pruned() -> void:
 	assert_array(manager.control_groups.digits()).is_empty()
 
 
+# --- #407: read APIs and the change signal ---
+
+func test_control_groups_remove_drops_an_id_from_every_group_once() -> void:
+	var groups := ControlGroups.new()
+	groups.save(1, [4, 5] as Array[int])
+	groups.save(2, [5] as Array[int])
+	groups.save(3, [6] as Array[int])
+	var changed: Array[int] = []
+	groups.group_changed.connect(func(digit: int) -> void: changed.append(digit))
+	assert_bool(groups.remove(5)).is_true()
+	assert_array(changed).contains_exactly([1, 2])
+	assert_array(groups.members(1)).contains_exactly([4])
+	assert_array(groups.digits()).contains_exactly([1, 3])
+	assert_int(groups.count(1)).is_equal(1)
+	assert_array(groups.stored(3)).contains_exactly([6])
+	# An ID no group holds changes nothing.
+	assert_bool(groups.remove(5)).is_false()
+	assert_array(changed).contains_exactly([1, 2])
+
+
+func test_get_control_group_reads_live_members_and_counts() -> void:
+	var a := _soldier(Vector3(-4, 0, 0))
+	var b := _soldier(Vector3(4, 0, 0))
+	var enemy := _soldier(Vector3(0, 0, 4), 1)
+	manager.select_ids([a.entity_id, b.entity_id])
+	manager.control_groups.save(3, [b.entity_id, enemy.entity_id, a.entity_id] as Array[int])
+	assert_array(manager.get_control_group(3)).contains_exactly([b.entity_id, a.entity_id])
+	assert_int(manager.get_control_group_count(3)).is_equal(2)
+	# A copy: changing it leaves the group alone.
+	manager.get_control_group(3).append(99)
+	assert_int(manager.get_control_group_count(3)).is_equal(2)
+	assert_array(manager.get_control_group(4)).is_empty()
+	assert_int(manager.get_control_group_count(4)).is_equal(0)
+	assert_array(manager.get_control_group(10)).is_empty()
+	assert_int(manager.get_control_group_count(-1)).is_equal(0)
+
+
+func test_changed_fires_once_on_save_and_not_for_an_unchanged_save() -> void:
+	var a := _soldier(Vector3(-4, 0, 0))
+	var changed: Array[int] = []
+	manager.control_groups_changed.connect(func(digit: int) -> void: changed.append(digit))
+	manager.select_ids([a.entity_id])
+	manager.save_control_group(5)
+	assert_array(changed).contains_exactly([5])
+	manager.save_control_group(5)
+	manager.get_control_group(5)
+	manager.recall_control_group(5)
+	assert_array(changed).contains_exactly([5])
+	manager.clear_selection()
+	manager.save_control_group(5)
+	assert_array(changed).contains_exactly([5, 5])
+
+
+func test_a_dead_member_leaves_its_groups_with_one_signal_each() -> void:
+	var a := _soldier(Vector3(-4, 0, 0))
+	var b := _soldier(Vector3(4, 0, 0))
+	var a_id := a.entity_id
+	manager.select_ids([a_id, b.entity_id])
+	manager.save_control_group(1)
+	manager.select_ids([a_id])
+	manager.save_control_group(2)
+	var changed: Array[int] = []
+	manager.control_groups_changed.connect(func(digit: int) -> void: changed.append(digit))
+	# Death: the entity is freed at the end of the frame; the groups change without a read.
+	a.queue_free()
+	await get_tree().process_frame
+	assert_array(changed).contains_exactly([1, 2])
+	assert_array(manager.control_groups.stored(1)).contains_exactly([b.entity_id])
+	assert_array(manager.control_groups.stored(2)).is_empty()
+	# Reading afterwards finds nothing more to prune.
+	assert_array(manager.get_control_group(1)).contains_exactly([b.entity_id])
+	assert_int(manager.get_control_group_count(2)).is_equal(0)
+	assert_array(changed).contains_exactly([1, 2])
+	assert_bool(manager._group_watchers.has(a_id)).is_false()
+
+
+func test_a_despawned_member_leaves_at_once_and_a_resave_stops_watching() -> void:
+	var a := _soldier(Vector3(-4, 0, 0))
+	var b := _soldier(Vector3(4, 0, 0))
+	var a_id := a.entity_id
+	var b_id := b.entity_id
+	manager.select_ids([a_id, b_id])
+	manager.save_control_group(1)
+	var changed: Array[int] = []
+	manager.control_groups_changed.connect(func(digit: int) -> void: changed.append(digit))
+	# Despawn: the entity leaves the tree without being freed.
+	viewport.remove_child(a)
+	assert_array(changed).contains_exactly([1])
+	assert_array(manager.get_control_group(1)).contains_exactly([b_id])
+	assert_array(changed).contains_exactly([1])
+	a.free()
+	# Saving over the group drops the watcher of a member no group holds any more.
+	var c := _soldier(Vector3(0, 0, 4))
+	manager.select_ids([c.entity_id])
+	manager.save_control_group(1)
+	assert_bool(manager._group_watchers.has(b_id)).is_false()
+	assert_bool(b.tree_exiting.get_connections().any(func(connection: Dictionary) -> bool: return connection["callable"].get_object() == manager)).is_false()
+	viewport.remove_child(b)
+	assert_array(changed).contains_exactly([1, 1])
+	b.free()
+
+
+func test_a_member_that_changes_team_leaves_on_the_ownership_event() -> void:
+	var channel := EventChannel.new()
+	manager.ownership_events = channel
+	channel.subscribe(manager._on_ownership_event)
+	var a := _soldier(Vector3(-4, 0, 0))
+	var b := _soldier(Vector3(4, 0, 0))
+	manager.select_ids([a.entity_id, b.entity_id])
+	manager.save_control_group(6)
+	var changed: Array[int] = []
+	manager.control_groups_changed.connect(func(digit: int) -> void: changed.append(digit))
+	a.team = 1
+	channel.emit(GameEvent.create(GameEvents.OWNERSHIP_CHANGED, a.entity_id, EntityId.INVALID, null,
+		{"previous_owner": 0, "new_owner": 1, "tick": 1, "revision": 1}))
+	assert_array(changed).contains_exactly([6])
+	assert_array(manager.control_groups.stored(6)).contains_exactly([b.entity_id])
+	assert_array(manager.get_selected_ids()).contains_exactly([b.entity_id])
+	# An ownership event of a member still on this team changes nothing.
+	channel.emit(GameEvent.create(GameEvents.OWNERSHIP_CHANGED, b.entity_id, EntityId.INVALID, null,
+		{"previous_owner": 0, "new_owner": 0, "tick": 2, "revision": 2}))
+	assert_array(changed).contains_exactly([6])
+	channel.unsubscribe(manager._on_ownership_event)
+
+
+func test_a_manager_outside_the_tree_stops_watching_and_watches_again_on_reentry() -> void:
+	var a := _soldier(Vector3(-4, 0, 0))
+	var b := _soldier(Vector3(4, 0, 0))
+	var a_id := a.entity_id
+	manager.select_ids([a_id, b.entity_id])
+	manager.save_control_group(1)
+	var changed: Array[int] = []
+	manager.control_groups_changed.connect(func(digit: int) -> void: changed.append(digit))
+	viewport.remove_child(manager)
+	assert_dict(manager._group_watchers).is_empty()
+	# A member that leaves the tree while the manager is detached changes nothing.
+	viewport.remove_child(a)
+	assert_array(changed).is_empty()
+	assert_array(manager.control_groups.stored(1)).contains_exactly([a_id, b.entity_id])
+	a.free()
+	# Back in the tree, the members still in the tree are watched again.
+	var b_id := b.entity_id
+	viewport.add_child(manager)
+	assert_array(manager._group_watchers.keys()).contains_exactly([b_id])
+	viewport.remove_child(b)
+	assert_array(changed).contains_exactly([1])
+	assert_array(manager.control_groups.stored(1)).contains_exactly([a_id])
+	assert_array(manager.get_control_group(1)).is_empty()
+	b.free()
+
+
 func test_double_recall_centres_the_camera_on_the_centroid() -> void:
 	var a := _soldier(Vector3(-4, 0, 2))
 	var b := _soldier(Vector3(8, 0, 6))

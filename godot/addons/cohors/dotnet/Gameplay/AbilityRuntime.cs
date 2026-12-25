@@ -172,6 +172,10 @@ public readonly record struct AbilityResult(
 	string Reason,
 	object? Payload);
 
+/// <summary>One live slot of an owner, as <see cref="AbilityRuntime.CopySlots"/> reads it (#407): the slot index, the
+/// ability, its registered target kind and passive flag, and the slot's cooldown and charges now.</summary>
+public readonly record struct AbilitySlotState(int Slot, string AbilityId, AbilityTargetKind TargetKind, bool Passive, int CooldownRemaining, int Charges);
+
 /// <summary>
 /// Tick-owned ability execution (M10-02), extending the C-19 model. Definitions (<see cref="AbilitySpec"/>) are
 /// shared and immutable; each owner holds slots with their own cooldown, charges and cast state.
@@ -374,6 +378,27 @@ public sealed class AbilityRuntime
 
 	/// <summary>Interrupts the owner's cast in progress (external cause). False when it is not casting.</summary>
 	public bool Interrupt(EntityId owner, string reason = "interrupted") => EndOwnerCast(owner, AbilityOutcome.Interrupted, reason);
+
+	/// <summary>
+	/// Appends the owner's live slots to <paramref name="into"/> in slot order; revoked slots are skipped, and an
+	/// unknown owner adds nothing. Read-only.
+	/// </summary>
+	public void CopySlots(EntityId owner, List<AbilitySlotState> into)
+	{
+		if (!_owners.TryGetValue(owner, out var slots))
+		{
+			return;
+		}
+		for (var i = 0; i < slots.Count; i++)
+		{
+			var s = slots[i];
+			if (s != null)
+			{
+				var spec = s.Ability.Spec;
+				into.Add(new AbilitySlotState(i, spec.Id, spec.TargetKind, spec.Passive, s.Cooldown, s.Charges));
+			}
+		}
+	}
 
 	public int CooldownRemaining(EntityId owner, int slot) => TryGetSlot(owner, slot, out var s) ? s.Cooldown : 0;
 	public int Charges(EntityId owner, int slot) => TryGetSlot(owner, slot, out var s) ? s.Charges : 0;

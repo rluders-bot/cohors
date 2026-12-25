@@ -22,9 +22,15 @@ class_name SelectionManager
 ## (the digit) recall it, and a second recall of the same digit within `double_press_window` seconds
 ## also centres `camera` on the group. Groups hold this team's selectable Node entities (units and
 ## buildings) and simulated units; they are pruned on use, so despawned or converted members drop out.
+## For a HUD (#407), `get_control_group(digit)` and `get_control_group_count(digit)` read a group's live
+## members, and `control_groups_changed(digit)` fires once per change: on save or clear, as soon as a Node
+## member leaves the tree (it died, despawned, or was removed or reparented) or, on `ownership_events`, leaves this team, and when a
+## read prunes a member that left another way (a simulated unit).
 
 ## Emitted once per actual change with the new selection, in insertion order.
 signal selection_changed(ids: Array[int])
+## Emitted once each time control group `digit` changes: saved, cleared, or a member removed.
+signal control_groups_changed(digit: int)
 
 const CLICK_DISTANCE_THRESHOLD : float = 16.0
 ## InputMap action names, formatted with the digit 0–9. Undefined actions are ignored.
@@ -78,6 +84,8 @@ var _selected := {}
 var _registry: EntityRegistry
 ## The saved control groups; membership is checked against this manager's team.
 var control_groups: ControlGroups
+## id -> the callable watching a control group member's tree exit (Node members only).
+var _group_watchers := {}
 ## The last recalled digit and when (Time.get_ticks_msec), for the double press.
 var _last_recall_digit := -1
 var _last_recall_msec := 0
@@ -85,6 +93,7 @@ var _last_recall_msec := 0
 
 func _init() -> void:
 	control_groups = ControlGroups.new(_group_members)
+	control_groups.group_changed.connect(_on_control_group_changed)
 
 
 func _ready() -> void:
@@ -92,9 +101,15 @@ func _ready() -> void:
 		ownership_events.subscribe(_on_ownership_event)
 
 
+func _enter_tree() -> void:
+	_sync_group_watchers()
+
+
 func _exit_tree() -> void:
 	if ownership_events != null:
 		ownership_events.unsubscribe(_on_ownership_event)
+	for id in _group_watchers.keys():
+		_unwatch_group_member(id)
 
 
 ## While a drag is on, the pointer motion and the `select` release are read here, before the interface
@@ -132,6 +147,18 @@ func _unhandled_input(event: InputEvent) -> void:
 ## when nothing was saved (an invalid digit, or a selection with none of this team's entities).
 func save_control_group(digit: int) -> bool:
 	return control_groups.save(digit, get_selected_ids())
+
+
+## Control group `digit`'s live members, in saved order (a copy; empty for an empty or invalid digit).
+## The same members a recall selects: this team's selectable Node entities and live simulated units.
+## Contained members stay in the group, although a recall does not select them while they are inside.
+func get_control_group(digit: int) -> Array[int]:
+	return control_groups.members(digit)
+
+
+## The number of control group `digit`'s live members.
+func get_control_group_count(digit: int) -> int:
+	return control_groups.count(digit)
 
 
 ## Selects control group `digit`'s live members. A second recall of the same digit within
@@ -204,6 +231,53 @@ func _group_members(ids: Array[int]) -> Array[int]:
 		if _selectable(id) != null or view.is_simulated(id):
 			kept.append(id)
 	return kept
+
+
+## group_changed: watches the tree exit of every Node member, then relays the change.
+func _on_control_group_changed(digit: int) -> void:
+	_sync_group_watchers()
+	control_groups_changed.emit(digit)
+
+
+## Connects a watcher to each Node member of any group and drops the watchers of IDs no group holds.
+## Outside the tree no member is watched; `_enter_tree` connects them again.
+func _sync_group_watchers() -> void:
+	if not is_inside_tree():
+		return
+	var held := {}
+	for digit in ControlGroups.DIGIT_COUNT:
+		for id in control_groups.stored(digit):
+			held[id] = true
+	for id in _group_watchers.keys():
+		if not held.has(id):
+			_unwatch_group_member(id)
+	var registry := _get_registry()
+	if registry == null:
+		return
+	for id in held:
+		if _group_watchers.has(id):
+			continue
+		var entity := registry.resolve(id) as Node
+		if entity == null:
+			continue
+		var watcher := _on_group_member_exiting.bind(id)
+		entity.tree_exiting.connect(watcher, CONNECT_ONE_SHOT)
+		_group_watchers[id] = watcher
+
+
+func _unwatch_group_member(id: int) -> void:
+	var watcher: Callable = _group_watchers[id]
+	_group_watchers.erase(id)
+	var registry := _get_registry()
+	var entity: Node = registry.resolve(id) as Node if registry != null else null
+	if entity != null and entity.tree_exiting.is_connected(watcher):
+		entity.tree_exiting.disconnect(watcher)
+
+
+## A group member left the tree (died or despawned): its ID is stale, so it leaves its groups now.
+func _on_group_member_exiting(id: int) -> void:
+	_group_watchers.erase(id)
+	control_groups.remove(id)
 
 
 ## The selected IDs in insertion order.
@@ -432,9 +506,14 @@ func _drop(id: int) -> void:
 	_emit(GameEvents.ENTITY_DESELECTED, id)
 
 
-## OWNERSHIP_CHANGED: a selected entity that no longer belongs to this team leaves the selection.
+## OWNERSHIP_CHANGED: an entity that no longer belongs to this team leaves its control groups and the
+## selection.
 func _on_ownership_event(event: GameEvent) -> void:
-	if event.name != GameEvents.OWNERSHIP_CHANGED or not _selected.has(event.subject):
+	if event.name != GameEvents.OWNERSHIP_CHANGED:
+		return
+	if _group_watchers.has(event.subject) and _selectable(event.subject) == null:
+		control_groups.remove(event.subject)
+	if not _selected.has(event.subject):
 		return
 	if _selectable(event.subject) == null:
 		var next := get_selected_ids()

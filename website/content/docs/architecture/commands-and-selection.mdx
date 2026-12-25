@@ -96,7 +96,14 @@ Order matters for command targeting.
   live simulated units, in order, without duplicates. A selection with none of them (only enemies)
   leaves the group as it was.
 - **Pruned on use:** each read drops members that despawned or changed team, and an emptied group is
-  erased. There is no despawn subscription, so simulated units and Node entities behave the same.
+  erased, so simulated units and Node entities behave the same.
+- **Reading for a HUD:** `get_control_group(digit)` returns the live members and
+  `get_control_group_count(digit)` their number. A member inside a transport stays in the list while
+  its Node stays in the tree, although a recall does not select it until it is unloaded; a host that
+  hides occupants by removing or reparenting their Nodes drops them from their groups.
+  `control_groups_changed(digit)` fires once per change: on save or clear, as soon as a Node member
+  leaves the tree (any tree exit: death, despawn, removal or reparenting), when an `ownership_events` OWNERSHIP_CHANGED takes a
+  Node member off this team, and when a read prunes a member that left another way.
 - **Camera:** `camera` is a `CameraController` or `CameraController2D`; both have `center_on(point)`.
   The 3D rig keeps its height and shifts so its view centre lands on the centroid (through
   `move_to_position`); the 2D camera moves there, clamped to `map_bounds`.

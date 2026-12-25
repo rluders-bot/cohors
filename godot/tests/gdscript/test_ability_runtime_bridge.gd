@@ -72,3 +72,39 @@ func test_target_states_need_six_floats_per_id() -> void:
 	var bridge := AbilityRuntimeBridge.new()
 	assert_bool(bridge.set_target_states(PackedInt64Array([OWNER]), PackedFloat32Array([0, 0, 0, 0, 1]))).is_false()
 	assert_bool(bridge.set_target_states(PackedInt64Array([OWNER]), PackedFloat32Array([0, 0, 0, 0, 1, 0]))).is_true()
+
+
+func test_get_slots_lists_slots_in_order_after_grant_revoke_and_duplicates() -> void:
+	var bridge := _make()
+	bridge.register_ability({"id": "blink", "target_kind": 3, "max_charges": 2, "charge_recharge_ticks": 5}, _handler)
+	bridge.register_ability({"id": "aura", "target_kind": 0, "passive": true}, _handler)
+	assert_array(bridge.get_slots(OWNER)).is_empty()
+	var bolt: int = bridge.grant(OWNER, "bolt")
+	var blink: int = bridge.grant(OWNER, "blink")
+	var aura: int = bridge.grant(OWNER, "aura")
+	# A second slot of an ability needs grant_duplicate.
+	assert_int(bridge.grant(OWNER, "bolt")).is_equal(-1)
+	var bolt_again: int = bridge.grant_duplicate(OWNER, "bolt")
+	assert_array(bridge.get_slots(OWNER)).is_equal([
+		{"slot": bolt, "ability_id": "bolt", "target_kind": 2, "passive": false, "cooldown_remaining": 0, "charges": 0},
+		{"slot": blink, "ability_id": "blink", "target_kind": 3, "passive": false, "cooldown_remaining": 0, "charges": 2},
+		{"slot": aura, "ability_id": "aura", "target_kind": 0, "passive": true, "cooldown_remaining": 0, "charges": 0},
+		{"slot": bolt_again, "ability_id": "bolt", "target_kind": 2, "passive": false, "cooldown_remaining": 0, "charges": 0},
+	])
+	# Cooldowns and charges are the live values.
+	bridge.submit(OWNER, bolt, 2, ENEMY, 0.0, 0.0)
+	bridge.submit(OWNER, blink, 3, EntityId.INVALID, 1.0, 1.0)
+	bridge.tick(1)
+	var slots: Array = bridge.get_slots(OWNER)
+	assert_int(slots[0]["cooldown_remaining"]).is_equal(bridge.get_cooldown_remaining(OWNER, bolt))
+	assert_int(slots[0]["cooldown_remaining"]).is_greater(0)
+	assert_int(slots[1]["charges"]).is_equal(1)
+	assert_int(slots[3]["cooldown_remaining"]).is_equal(0)
+	# A revoked slot is left out; the others keep their slot numbers.
+	assert_bool(bridge.revoke_slot(OWNER, blink)).is_true()
+	var ids: Array = bridge.get_slots(OWNER).map(func(s: Dictionary) -> int: return s["slot"])
+	assert_array(ids).contains_exactly([bolt, aura, bolt_again])
+	# Unknown and removed owners have no slots.
+	assert_array(bridge.get_slots(ENEMY)).is_empty()
+	bridge.remove_owner(OWNER)
+	assert_array(bridge.get_slots(OWNER)).is_empty()

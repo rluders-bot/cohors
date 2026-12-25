@@ -8,9 +8,10 @@ extends RefCounted
 ## buildings alike). Saving keeps only members, without duplicates.
 ## Groups are pruned on use: every read (`members`, `recall`, `digits`) first drops the IDs that are
 ## no longer members, so a despawned or converted entity leaves its groups without any event wiring,
-## for Node entities and simulated units alike. A group left empty is erased.
+## for Node entities and simulated units alike. A group left empty is erased. An owner that learns of a
+## death or a conversion can also call `remove(id)` at once, so `group_changed` fires without a read.
 
-## Emitted when the stored group for `digit` changes: saved, cleared, or pruned.
+## Emitted when the stored group for `digit` changes: saved, cleared, pruned, or a member removed.
 signal group_changed(digit: int)
 
 const DIGIT_COUNT := 10
@@ -63,6 +64,40 @@ func members(digit: int) -> Array[int]:
 	var ids: Array[int] = []
 	ids.assign(_groups.get(digit, []))
 	return ids
+
+
+## The number of the group's live members. Prunes the stored group first.
+func count(digit: int) -> int:
+	return members(digit).size()
+
+
+## The group as stored, without pruning (a copy): for an owner that watches its members.
+func stored(digit: int) -> Array[int]:
+	var ids: Array[int] = []
+	ids.assign(_groups.get(digit, []))
+	return ids
+
+
+## Removes `id` from every group that holds it, emitting `group_changed` once per group changed; a group
+## left empty is erased. Returns true when any group changed.
+func remove(id: int) -> bool:
+	var changed: Array[int] = []
+	for digit in DIGIT_COUNT:
+		if not _groups.has(digit):
+			continue
+		var stored_ids: Array[int] = _groups[digit]
+		if not stored_ids.has(id):
+			continue
+		var kept: Array[int] = stored_ids.duplicate()
+		kept.erase(id)
+		if kept.is_empty():
+			_groups.erase(digit)
+		else:
+			_groups[digit] = kept
+		changed.append(digit)
+	for digit in changed:
+		group_changed.emit(digit)
+	return not changed.is_empty()
 
 
 ## Erases group `digit`.
