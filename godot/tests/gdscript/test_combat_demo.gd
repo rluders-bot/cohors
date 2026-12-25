@@ -239,3 +239,25 @@ func test_idle_red_units_acquire_by_stance(dimension: int, _name: String, test_p
 	if sentry.is_alive():
 		assert_int(sentry.auto_target).is_equal(EntityId.INVALID)
 		assert_float(sentry.pos.distance_to(demo.SENTRY_POS)).is_less_equal(0.1)
+
+
+func test_melee_strikes_the_building_from_beside_its_wall(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	# #380: the target is a building with a footprint wider than twice Alpha's reach. Alpha's blades land from
+	# outside the footprint, where the building's centre is out of their range.
+	var demo := _boot(dimension)
+	var strikers := {}
+	demo.combat_channel.subscribe(func(e: GameEvent) -> void:
+		if e.name == GameEvents.DAMAGE_APPLIED and e.subject == demo.target_id and demo.alpha.contains(e.other):
+			strikers[e.other] = (demo.units[e.other] as Node).pos)
+	var steps := 0
+	while strikers.is_empty() and steps < MAX_STEPS:
+		demo.step()
+		steps += 1
+	assert_bool(strikers.is_empty()).override_failure_message("Alpha never struck the building").is_false()
+	var half: Vector2 = demo.TARGET_FOOTPRINT * 0.5
+	for id: int in strikers:
+		var pos: Vector2 = strikers[id]
+		var reach: float = (demo.units[id] as Node).attack.get_range()
+		var offset: Vector2 = (pos - demo.TARGET_POS).abs()
+		assert_bool(offset.x > half.x or offset.y > half.y).override_failure_message("striker inside the footprint").is_true()
+		assert_float(pos.distance_to(demo.TARGET_POS)).is_greater(reach)

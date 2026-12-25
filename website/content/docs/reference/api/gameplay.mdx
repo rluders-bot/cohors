@@ -11,7 +11,7 @@ Squads and abilities reach GDScript through `SquadBridge`, `AbilityBridge`, and 
 
 ### `AttackComponent`
 
-The node facade over the C# attack rules: range, cooldown, and target checks. Works for 2D and 3D owners: range is measured on the ground plane, (x, z) for a `Node3D` and (x, y) for a `Node2D`. Emits `attack_failed`.
+The node facade over the C# attack rules: range, cooldown, and target checks. Works for 2D and 3D owners: range is measured on the ground plane, (x, z) for a `Node3D` and (x, y) for a `Node2D`, to the nearest point of an entity target's extent (#380, `TargetExtents`), so a building is reached from beside its wall. Emits `attack_failed`.
 
 Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons/cohors/features/combat/attack_component.gd`.
 
@@ -20,7 +20,7 @@ Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons
 
 - **Signals:** `attack_failed`, `attack_performed` (after a successful `try_attack`: target node and health removed), `target_acquired(target)` (null when lost), `acquisition_move_requested(ground: Vector2, target)` (chase `target`, or return to the anchor when it is null; on changes only), `acquisition_stopped()`
 
-- **Methods:** `tick(delta) -> void`, `get_cooldown_remaining() -> float`, `reset_cooldown() -> void` (ends the running cooldown on purpose), `target_in_range(target) -> bool`, `surface_in_range(point) -> bool`, `in_range(target_ground) -> bool`, `check_target(target) -> String`, `check_attack_target(target) -> String`, `try_attack(target) -> int` (a hit unit whose component has an `acquisition` feed returns fire), `acquisition_settings() -> Dictionary`, `follow_acquisition(action, target, ground)` (called by the feed), `get_acquired_target() -> Node`
+- **Methods:** `tick(delta) -> void`, `get_cooldown_remaining() -> float`, `reset_cooldown() -> void` (ends the running cooldown on purpose), `target_in_range(target) -> bool` (to the edge of its extent), `surface_in_range(point) -> bool`, `in_range(target_ground) -> bool`, `check_target(target) -> String`, `check_attack_target(target) -> String` (any held entity, or a point), `try_attack(target) -> int` (a hit unit whose component has an `acquisition` feed returns fire), `acquisition_settings() -> Dictionary`, `follow_acquisition(action, target, ground)` (called by the feed), `get_acquired_target() -> Node`
 
 ### `AttackTarget`
 
@@ -28,9 +28,9 @@ A shared target handle for attackers: an entity or a fixed point, with `has_targ
 
 Extends `Resource`. Contracts and events: C-16. Source: `addons/cohors/features/combat/attack_target.gd`.
 
-- **Properties:** `target` (writable: assign a `UnitEntity` for an entity target or a `Vector3` for a fixed point), `target_type` (read-only)
+- **Properties:** `target` (writable: assign any `BaseEntity`, a unit or a building, for an entity target, or a `Vector3` for a fixed point; anything else clears it), `target_type` (read-only)
 
-- **Methods:** `get_target_position() -> Vector3`, `has_target() -> bool`, `get_target_unit() -> UnitEntity`
+- **Methods:** `get_target_position() -> Vector3`, `has_target() -> bool`, `get_target_entity() -> BaseEntity` (the held entity, #380), `get_target_unit() -> UnitEntity` (the held entity when it is a unit, otherwise null)
 
 ### `CollectableComponent`
 
@@ -247,6 +247,14 @@ Contracts and events: C-16. Source: `addons/cohors/features/combat/target_layers
 
 - **Static methods:** `mask_of(id) -> int`, `accepts(mask, id) -> bool`, `from_domain(domain) -> int` (ground, water and air map to their layer; any other domain is ground), `of(entity) -> int` (the entity's `get_target_layer()`, or ground: `UnitEntity`/`UnitEntity2D` map their `NavigationProfile.domain`, `BuildingEntity` is `STRUCTURE`)
 
+### `TargetExtents`
+
+Target extents (#380), the GDScript side of `TargetExtent`: the ground-plane shape an entity occupies, so attack range, target acquisition, the leash and the line of fire are measured to its nearest point. An entity declares `target_radius` (a circle, for units) and `target_size` (a rectangle centred on it, aligned with the ground axes, full width and depth, for footprints); both give the rectangle grown by the radius. `BaseEntity` and `UnitEntity2D` export both; without them an entity is a point.
+
+Contracts and events: C-16. Source: `addons/cohors/features/combat/target_extents.gd`.
+
+- **Static methods:** `radius_of(entity) -> float`, `size_of(entity) -> Vector2`
+
 ### `TargetAcquisitionFeed`
 
 Target acquisition for node entities (#339): one `TargetAcquisitionBridge` plus the entity nodes it decides about. `AttackComponent`s with a stance other than passive join it through `AttackComponent.acquisition`; call `step(entities, tick)` once per simulation tick with every entity that can fight or be attacked, and each component attacks, or asks its host to chase or return, from its decision. One batched bridge step per tick.
@@ -254,7 +262,7 @@ Target acquisition for node entities (#339): one `TargetAcquisitionBridge` plus 
 Extends `RefCounted`. Contracts and events: C-16. Source: `addons/cohors/features/combat/target_acquisition_feed.gd`.
 
 - **Properties:** `bridge` (the `TargetAcquisitionBridge`; for example `bridge.scan_interval`)
-- **Methods:** `reveal_all()`, `set_vision(vision)`, `step(entities: Array, tick: int)` (publishes the entities with an `EntityId` and a live `DamageableComponent`), `entity(id) -> Node`, `add_component(component)` / `remove_component(component)` (called by `AttackComponent`), `notify_attacked(id, attacker)`
+- **Methods:** `reveal_all()`, `set_vision(vision)`, `step(entities: Array, tick: int)` (publishes the entities with an `EntityId` and a live `DamageableComponent`, with their `TargetExtents`), `entity(id) -> Node`, `add_component(component)` / `remove_component(component)` (called by `AttackComponent`), `notify_attacked(id, attacker)`
 
 ### `UnitStances`
 
@@ -350,7 +358,7 @@ Source: `addons/cohors/dotnet/Combat/TargetAcquisitionBenchmark.cs`.
 Target acquisition and unit stances for GDScript (#339): one `step` per tick picks, keeps and follows a target for every unit it drives, in `EntityId` order, from a target table you push as data. Visibility fails closed: nothing is acquired until `reveal_all()` or `set_vision(grid)`.
 Source: `addons/cohors/dotnet/Combat/TargetAcquisitionBridge.cs`. Contracts and events: C-16.
 
-- **Methods:** `set_targets(ids, ground: PackedVector2Array, teams, layers)` (the live entities, the same table as `AreaDamageBridge`; units read their own position and team from it), `set_vision(vision: VisionGrid)`, `reveal_all()`, `set_unit(id, settings: Dictionary) -> bool`, `remove_unit(id) -> bool`, `has_unit(id) -> bool`, `set_stance(id, stance) -> bool`, `get_stance(id) -> int` (-1 for an unknown unit), `set_order_mode(id, mode) -> bool` (`UnitStances.Order`, #340: `ATTACK_MOVE` acquires aggressively and never returns, `HOLD` holds, `NONE` gives the stance back), `get_order_mode(id) -> int` (-1 for an unknown unit), `set_anchor(id, ground)`, `get_anchor(id) -> Vector2`, `notify_attacked(id, attacker) -> bool` (return fire on the next step), `clear_target(id) -> bool`, `get_target(id) -> int`, `step(tick) -> Dictionary` (`ids`, `targets`, `actions` as `UnitStances.Action`, `move_to`), `get_scan_count() -> int`, `scan_interval` (ticks between the scans of a unit without a target; 10 by default), `unit_count`
+- **Methods:** `set_targets(ids, ground: PackedVector2Array, teams, layers)` (the live entities, the same table as `AreaDamageBridge`; units read their own position and team from it), `set_target_extents(radii: PackedFloat32Array, sizes: PackedVector2Array)` (#380: after `set_targets`, parallel to its ids; scan, leash and range then reach the edge of each extent, and a chase moves to its nearest point), `set_vision(vision: VisionGrid)`, `reveal_all()`, `set_unit(id, settings: Dictionary) -> bool`, `remove_unit(id) -> bool`, `has_unit(id) -> bool`, `set_stance(id, stance) -> bool`, `get_stance(id) -> int` (-1 for an unknown unit), `set_order_mode(id, mode) -> bool` (`UnitStances.Order`, #340: `ATTACK_MOVE` acquires aggressively and never returns, `HOLD` holds, `NONE` gives the stance back), `get_order_mode(id) -> int` (-1 for an unknown unit), `set_anchor(id, ground)`, `get_anchor(id) -> Vector2`, `notify_attacked(id, attacker) -> bool` (return fire on the next step), `clear_target(id) -> bool`, `get_target(id) -> int`, `step(tick) -> Dictionary` (`ids`, `targets`, `actions` as `UnitStances.Action`, `move_to`), `get_scan_count() -> int`, `scan_interval` (ticks between the scans of a unit without a target; 10 by default), `unit_count`
 - **Unit keys:** `range` (weapon range, required), `stance` (`UnitStances.Stance`; aggressive by default), `target_layers` (a mask; all by default), `acquisition_radius` (aggressive scan radius; 0 = weapon range), `leash`, `defensive_leash`, `return_tolerance` (0.5 by default). A bad dictionary is a `push_error` and returns false.
 
 #### `AttackBridge`
@@ -358,7 +366,7 @@ Source: `addons/cohors/dotnet/Combat/TargetAcquisitionBridge.cs`. Contracts and 
 The GDScript-facing handle on the attack rules for simulation or Node entities.
 Source: `addons/cohors/dotnet/Combat/AttackBridge.cs`.
 
-- **Methods:** `configure(range, damage, cooldownSeconds, maxHeightDifference, targetLayers, requiresLineOfFire)`, `get_range()`, `get_damage()`, `get_target_layers()`, `get_requires_line_of_fire()`, `get_cooldown_remaining()`, `tick(deltaSeconds)`, `reset_cooldown()`, `in_range(attackerGround, targetGround)`, `check(..., targetIsEntity, targetLayer, geometry)` (`geometry`: a `LineOfFireBridge`, an `EnvironmentGeometryRuntime` or null, read only when the profile requires line of fire), `start()`
+- **Methods:** `configure(range, damage, cooldownSeconds, maxHeightDifference, targetLayers, requiresLineOfFire)`, `get_range()`, `get_damage()`, `get_target_layers()`, `get_requires_line_of_fire()`, `get_cooldown_remaining()`, `tick(deltaSeconds)`, `reset_cooldown()`, `in_range(attackerGround, targetGround, targetRadius, targetSize)`, `check(..., targetIsEntity, targetLayer, geometry, targetRadius, targetSize)` (`geometry`: a `LineOfFireBridge`, an `EnvironmentGeometryRuntime` or null, read only when the profile requires line of fire; `targetRadius` and `targetSize` are the target's extent, #380: 0 and `Vector2.ZERO` measure to its position), `start()`
 
 #### `DamageModelBridge`
 
@@ -616,7 +624,8 @@ Plain C# types for gameplay code in the `Cohors` assembly.
 | `ResourceStock` | class | A stockpile or player wallet: amounts per resource type behind an optional capacity. | C-17 |
 | `TargetLayer` | record struct | The layer a target is on: a stable id, `Ground` (0), `Water` (1), `Air` (2), `Structure` (3), game layers from `FirstGameLayer` (8) to 31. The default is ground. | C-16 |
 | `TargetLayerMask` | enum | The target layers a weapon or ability may engage, one bit per `TargetLayer` id; `All` (the default) accepts every layer. | C-16 |
-| `TargetState` | record struct | What a target looks like to the attack rules, read fresh on every check, including its `Layer`. |  |
+| `TargetState` | record struct | What a target looks like to the attack rules, read fresh on every check, including its `Layer` and its `Extent` (`NearestPoint(from)`). |  |
+| `TargetExtent` | record struct | The ground-plane shape of a target (#380): a `Radius`, a rectangle of `HalfSize` aligned with the ground axes (`Rectangle(size)`), or both; the default is a point. `NearestPoint`, `BoundingRadius`. Range, acquisition, the leash and the line of fire measure to its nearest point (`AttackRules.InRange`, `AttackRules.LineOfFireSegment`). | C-16 |
 
 ### Target acquisition (C#)
 

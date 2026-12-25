@@ -15,7 +15,9 @@ The launcher entry is "Combat and squads". The scene plays itself; there are no 
 2. **Attack.** When every member stands on its slot, each squad gets one attack order on the red target
    (`SquadBridge.issue_attack`), fanned out as `attack_requested`. No unit is ordered on its own.
 3. **Melee and projectile damage.** Alpha closes in and strikes through `AttackBridge` (range, team and
-   cooldown) and the target's `DamageableComponent`. Bravo stays at range and fires travelling projectiles:
+   cooldown) and the target's `DamageableComponent`. The target is a building with a 3 x 3 footprint
+   (`TARGET_FOOTPRINT`, the unit's `target_size`, #380): range is measured to its nearest point, so Alpha's blades
+   (reach 1.5) land from beside its wall, where the centre is out of reach, and Bravo stops 7 from the wall. Bravo stays at range and fires travelling projectiles:
    `ProjectileSimulationBridge` resolves the hits at 30 Hz and applies them through one damage sink that calls
    the target's `DamageableComponent`; `ProjectilePresenter` only draws them. The two red guards hit back at
    the nearest blue unit in their range (they hold their post, see step 10).
@@ -100,7 +102,7 @@ looks (ripples, collapse) belongs to a game; the demo only draws a bar.
 ## Smoke test
 
 `tests/gdscript/test_combat_demo.gd` runs the scenario headless in 2D and 3D: squad orders, all four damage
-paths (the shell's splash hits the target and both guards and no blue unit), the heavy target's damage multipliers, the target's shield (absorb, break, regenerate after its delay), the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target, the victory banner, a defeat when every blue unit is destroyed, and red's stances: the sentry acquires a blue unit, hits it, stays within its leash and returns to its post; the guards never move.
+paths (the shell's splash hits the target and both guards and no blue unit), Alpha striking the building from outside its footprint and beyond its reach of the centre (#380), the heavy target's damage multipliers, the target's shield (absorb, break, regenerate after its delay), the ability's cooldown gaps, leader succession, the overlay texts, and the destroyed target, the victory banner, a defeat when every blue unit is destroyed, and red's stances: the sentry acquires a blue unit, hits it, stays within its leash and returns to its post; the guards never move.
 It also plays the scenario with the battlefield marks on and off and checks that every tick, position, health,
 damage total and event is the same.
 `tests/gdscript/test_genre_demos.gd` checks that the scripts here touch no private framework member.

@@ -441,6 +441,27 @@ that must not hit aircraft is `Ground | Water`, an anti-air gun `Air`.
   `target_layers` key of an `AbilityRuntimeBridge` definition; a refused entity target ends as `target_layer`.
 - A point target (a ground position) has no layer and is never refused by the mask.
 
+## Large targets: range to the edge
+
+A melee unit beside a building four cells wide must reach it, although the building's centre lies metres behind
+the wall (#380). Give the target an **extent** and range is measured to its nearest point:
+
+- **Node entities:** set `target_size` on a building (its footprint, full width and depth, centred on it and
+  aligned with the ground axes) or `target_radius` on a unit. `BaseEntity` and `UnitEntity2D` export both;
+  `TargetExtents.radius_of` / `size_of` read them from any node. `AttackComponent` and `TargetAcquisitionFeed`
+  pass them on.
+- **C#:** set `TargetState.Extent` (`TargetExtent.Circle(radius)`, `TargetExtent.Rectangle(size)`) in your
+  `ITargetSource`. `AttackRules.InRange` is the one rule: the attack check, the acquisition scan, the leash and the
+  attack decision use it, so the node and simulation paths agree. Set `TargetAcquisition.MaxTargetExtent` to the
+  largest `BoundingRadius` so a scan finds a building whose edge is in range; `TargetAcquisitionBridge` does it in
+  `set_target_extents`.
+- **Line of fire** ends at the same nearest point, so a building whose cells are occluders does not block shots at
+  itself. A chase moves to that point too.
+- An `AttackTarget` holds any `BaseEntity`, buildings included: `get_target_entity()` returns it,
+  `get_target_unit()` only a unit.
+- Without an extent nothing changes: range is measured to the target's position. Abilities, area damage and cover
+  still measure to the position.
+
 ## Target acquisition and stances
 
 A unit without an order picks its own target (#339). `TargetAcquisition` (C#; `TargetAcquisitionBridge` for

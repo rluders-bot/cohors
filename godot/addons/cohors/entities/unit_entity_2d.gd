@@ -19,6 +19,12 @@ signal passive_movement_finished
 @export var is_active: bool = true
 ## Vision radius in world units, read by the VisionManager (M5).
 @export var sight_range: int = 2
+## Target extent (#380, TargetExtents): attacks measure range to the nearest point of this circle instead of the
+## unit's position. World units (pixels in a pixel-scale world); 0 is a point.
+@export_range(0, 100, 0.5, "or_greater") var target_radius: float = 0.0
+## Target extent (#380): a rectangle centred on the entity, aligned with the axes, full width and height in world
+## units. Vector2.ZERO is no rectangle.
+@export var target_size: Vector2 = Vector2.ZERO
 ## See UnitEntity.movement_profile. Lengths are in pixels for a pixel-scale 2D world.
 @export var movement_profile: MovementProfile
 ## See UnitEntity.navigation_profile; its dimension must be 2. Leave it empty for a ground unit.

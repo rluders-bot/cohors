@@ -44,6 +44,7 @@ public partial class TargetAcquisitionBridge : RefCounted
 	private readonly ChangeableVisibility _visibility = new();
 	private readonly TargetAcquisition _acquisition;
 	private long[] _ids = System.Array.Empty<long>();
+	private int _count;
 	private float[] _xs = System.Array.Empty<float>();
 	private float[] _ys = System.Array.Empty<float>();
 
@@ -120,6 +121,32 @@ public partial class TargetAcquisitionBridge : RefCounted
 			_ys[i] = ground[i].Y;
 		}
 		_index.SetPositions(_ids.AsSpan(0, n), _xs.AsSpan(0, n), _ys.AsSpan(0, n));
+		_count = n;
+		_acquisition.MaxTargetExtent = 0f;
+	}
+
+	/// <summary>
+	/// Gives the entities of the last <see cref="set_targets"/> their extents (#380), parallel to its ids:
+	/// <paramref name="radii"/> (a unit's radius) and <paramref name="sizes"/> (a footprint rectangle, full width and
+	/// depth, aligned with the ground axes), in world units. Scan, leash and weapon range are then measured to the
+	/// nearest point of each extent (<see cref="AttackRules.InRange"/>), and a chase moves to that point. Missing
+	/// entries are points; <see cref="set_targets"/> resets every extent, so call this after it on every step.
+	/// </summary>
+	public void set_target_extents(float[] radii, Vector2[] sizes)
+	{
+		float max = 0f;
+		for (int i = 0; i < _count; i++)
+		{
+			var id = EntityId.FromGodot(_ids[i]);
+			if (!_targets.TryGetTarget(id, out var state))
+			{
+				continue;
+			}
+			var extent = AttackBridge.Extent(i < radii.Length ? radii[i] : 0f, i < sizes.Length ? sizes[i] : Vector2.Zero);
+			_targets.Set(id, state with { Extent = extent });
+			max = MathF.Max(max, extent.BoundingRadius);
+		}
+		_acquisition.MaxTargetExtent = max;
 	}
 
 	/// <summary>
@@ -243,8 +270,9 @@ public partial class TargetAcquisitionBridge : RefCounted
 	/// <summary>
 	/// Advances every unit in the target table by one tick, in packed <c>EntityId</c> order, and returns parallel
 	/// arrays: <c>ids</c> (PackedInt64Array), <c>targets</c> (PackedInt64Array, <c>EntityId.INVALID</c> for none),
-	/// <c>actions</c> (PackedInt32Array, <c>UnitStances.Action</c>) and <c>move_to</c> (PackedVector2Array: the
-	/// target's or the anchor's ground position for chase and return, the unit's own otherwise).
+	/// <c>actions</c> (PackedInt32Array, <c>UnitStances.Action</c>) and <c>move_to</c> (PackedVector2Array: for a chase
+	/// the target's ground position, or the nearest point of its extent (#380); the anchor for a return; the unit's
+	/// own position otherwise).
 	/// </summary>
 	public Dictionary step(long tick)
 	{

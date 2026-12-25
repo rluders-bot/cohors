@@ -10,7 +10,8 @@ using Cohors.Movement;
 /// attack may go ahead). Damage itself goes through the target's DamageableComponent (M6-01), so this
 /// bridge holds only the profile and the cooldown, and no combat arithmetic lives in GDScript.
 /// A profile that requires line of fire is checked with <see cref="AttackRules.CheckLineOfFire"/>, the rule
-/// <see cref="AttackSystem"/> uses, against the geometry passed to <see cref="check"/>.
+/// <see cref="AttackSystem"/> uses, against the geometry passed to <see cref="check"/>. Range and the line of fire
+/// are measured to the nearest point of the target's extent (#380), as in <see cref="AttackSystem"/>.
 /// </summary>
 [GlobalClass]
 public partial class AttackBridge : RefCounted
@@ -45,18 +46,22 @@ public partial class AttackBridge : RefCounted
 	/// <summary>Ends the running cooldown on purpose: the next attack is allowed at once.</summary>
 	public void reset_cooldown() => _model.ResetCooldown();
 
-	/// <summary>True when the target ground position is within range (boundary inclusive), ignoring height and cooldown.</summary>
-	public bool in_range(Vector2 attackerGround, Vector2 targetGround)
-	{
-		var a = new AttackerState(new Vec2(attackerGround.X, attackerGround.Y), 0f, 0);
-		var t = new TargetState(new Vec2(targetGround.X, targetGround.Y), 0f, -1, true, false);
-		return AttackRules.Check(a, _model.Profile with { MaxHeightDifference = float.PositiveInfinity }, t, 0f)
-			!= AttackFailure.OutOfRange;
-	}
+	/// <summary>
+	/// True when the target is within range (boundary inclusive), ignoring height and cooldown. Range is measured to
+	/// the nearest point of the target's extent (#380): <paramref name="targetRadius"/> (a unit) and
+	/// <paramref name="targetSize"/> (a footprint rectangle, full width and depth, aligned with the ground axes);
+	/// 0 and <c>Vector2.ZERO</c> measure to <paramref name="targetGround"/>.
+	/// </summary>
+	public bool in_range(Vector2 attackerGround, Vector2 targetGround, float targetRadius, Vector2 targetSize) =>
+		AttackRules.InRange(new Vec2(attackerGround.X, attackerGround.Y),
+			new TargetState(new Vec2(targetGround.X, targetGround.Y), 0f, -1, true, false, Extent: Extent(targetRadius, targetSize)),
+			_model.Profile.Range);
 
 	/// <summary>
 	/// "" when an attack may start now, otherwise the E-03 reason. Does not start the cooldown.
 	/// <paramref name="targetLayer"/> is the target's <see cref="TargetLayer"/> id (ignored for a point).
+	/// <paramref name="targetRadius"/> and <paramref name="targetSize"/> are the target's extent (#380, see
+	/// <see cref="in_range"/>): range is measured to its nearest point, and so is the line of fire.
 	/// <paramref name="geometry"/> is the direct-fire geometry, read only when the profile requires line of
 	/// fire: a <see cref="LineOfFireBridge"/> or an <see cref="EnvironmentGeometryRuntime"/> (its committed
 	/// snapshot). The segment runs between the two ground positions at the two heights (2D callers pass one
@@ -65,19 +70,22 @@ public partial class AttackBridge : RefCounted
 	/// </summary>
 	public string check(Vector2 attackerGround, float attackerHeight, int attackerTeam,
 		Vector2 targetGround, float targetHeight, int targetTeam, bool targetAlive, bool targetIsEntity, long targetLayer,
-		GodotObject? geometry)
+		GodotObject? geometry, float targetRadius, Vector2 targetSize)
 	{
 		var a = new AttackerState(new Vec2(attackerGround.X, attackerGround.Y), attackerHeight, attackerTeam);
 		var t = new TargetState(new Vec2(targetGround.X, targetGround.Y), targetHeight, targetTeam, targetAlive, targetIsEntity,
-			TargetLayer.FromGodot(targetLayer));
+			TargetLayer.FromGodot(targetLayer), Extent(targetRadius, targetSize));
 		var failure = AttackRules.Check(a, _model.Profile, t, _model.CooldownRemaining);
 		if (failure == AttackFailure.None && _model.Profile.RequiresLineOfFire)
 		{
-			var query = new LineOfFireQuery(a.Ground, a.Height, t.Ground, t.Height);
-			failure = AttackRules.CheckLineOfFire(SnapshotOf(geometry), query, out _);
+			failure = AttackRules.CheckLineOfFire(SnapshotOf(geometry), AttackRules.LineOfFireSegment(a, t), out _);
 		}
 		return AttackRules.Reason(failure);
 	}
+
+	/// <summary>The extent of a radius and a full-size rectangle, as GDScript passes them (#380).</summary>
+	internal static TargetExtent Extent(float radius, Vector2 size) =>
+		new(radius, new Vec2(size.X * 0.5f, size.Y * 0.5f));
 
 	private static EnvironmentGeometrySnapshot? SnapshotOf(GodotObject? geometry) => geometry switch
 	{

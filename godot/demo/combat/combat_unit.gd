@@ -13,6 +13,10 @@ var goal := Vector2.ZERO
 ## The attack order's target, or EntityId.INVALID.
 var target := EntityId.INVALID
 var mobile := true
+## Target extent (#380, TargetExtents): a radius for units (0 here: a point) and a footprint rectangle for the
+## target building. Attacks and acquisition measure range to its nearest point.
+var target_radius := 0.0
+var target_size := Vector2.ZERO
 ## UnitStances.Stance of a unit without orders, driven by the demo's TargetAcquisitionBridge (#339); -1 for
 ## order-driven units.
 var stance := -1
