@@ -63,7 +63,7 @@ Drives fog and visibility for the entities of a registry from a `VisionGrid`, up
 
 Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/features/vision/vision_manager.gd`.
 
-- **Exports:** `explored_alpha`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `reveal_fog`
+- **Exports:** `explored_alpha`, `map_mesh_node`, `fog_size`, `observing_team`, `team_count`, `grid_cell_size`, `events`, `auto_step` (off: call `step_backend()` from your own tick, see [one fixed tick](../../systems/fixed-tick)), `reveal_fog`
 
 - **Signals:** `vision_changed(batch: Dictionary)`, `entity_revealed(team: int, ids: PackedInt64Array)`, `entity_hidden(team: int, ids: PackedInt64Array)`
 

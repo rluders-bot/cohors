@@ -28,8 +28,8 @@ signal restored()
 @export var stops_overflow := false
 ## Lower orders are hit first (equal orders: the layer added first).
 @export var order := 0
-## Ticks the layer from _physics_process. Turn it off and call tick() from a fixed-step host for replays.
-@export var auto_tick := true
+## Tick the layer in _physics_process. Turn it off to drive tick() yourself (replays, a fixed-tick world).
+@export var auto_step := true
 
 ## The DamageableComponent this layer protects; null finds the entity's own (BaseComponent.find_on).
 var damageable: DamageableComponent
@@ -66,11 +66,12 @@ func _exit_tree() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if auto_tick and not Engine.is_editor_hint():
+	if auto_step and not Engine.is_editor_hint():
 		tick(delta)
 
 
-## Advances the regeneration delay and the regeneration by `delta` seconds.
+## One shield step: advances the regeneration delay and the regeneration by `delta` seconds. Runs in
+## _physics_process while `auto_step` is on; turn `auto_step` off and call it from your own fixed tick instead.
 func tick(delta: float) -> void:
 	if _key != 0 and damageable.tick_shield(_key, delta):
 		restored.emit()

@@ -151,7 +151,7 @@ func place_building(ground: Vector2) -> bool:
 	world.block(Rect2(ground - Vector2(1, 1), Vector2(2, 2)))
 	host.add_child(production)
 	production.owner = host
-	production.set_physics_process(false)  # step() drives it
+	production.auto_step = false  # step() drives it
 	production.production_completed.connect(_on_produced)
 	production.production_blocked.connect(func(_scene: PackedScene) -> void: _refresh())
 	production.rally_changed.connect(_on_rally_changed)

@@ -62,7 +62,7 @@ func add_shield(max_shield: int, regeneration: float, delay: float, armor_class:
 	shield.regeneration_per_second = regeneration
 	shield.regeneration_delay = delay
 	shield.armor_class = armor_class
-	shield.auto_tick = false
+	shield.auto_step = false
 	get_node(^"Components").add_child(shield)
 	shield.owner = self
 

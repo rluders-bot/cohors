@@ -66,7 +66,7 @@ func _unit(shield_max := 20, regen := 0.0, delay := 0.0, table: DamageTypeMatrix
 		shield.regeneration_delay = delay
 		shield.armor_class = shield_armor
 		shield.stops_overflow = stops
-		shield.auto_tick = false
+		shield.auto_step = false
 		components.add_child(shield)
 		shield.owner = unit
 	add_child(unit)

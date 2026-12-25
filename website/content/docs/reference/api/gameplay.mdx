@@ -15,7 +15,7 @@ The node facade over the C# attack rules: range, cooldown, and target checks. Wo
 
 Extends `BaseComponent`. Contracts and events: C-16, E-03, E-04. Source: `addons/cohors/features/combat/attack_component.gd`.
 
-- **Exports:** `attack_range`, `damage`, `damage_type` (a name in the target's damage type table; empty is untyped), `cooldown`, `max_height_difference`, `target_layers` (a `TargetLayers` mask of the layers the weapon may engage; all by default, a target on another layer fails with `target_layer`), `requires_line_of_fire` (direct fire: the path to the target must be clear in `line_of_fire_geometry`, else `line_of_fire_blocked`, or `line_of_fire_unavailable` when it cannot be checked, including no geometry bound), `line_of_fire_plane_height` (2D only: the height both ends of a shot lie on), `event_channel`; target acquisition (#339): `stance` (`UnitStances.Stance`, passive by default: no acquisition), `acquisition_radius` (0 = `attack_range`), `leash`, `defensive_leash`. Changing a weapon export keeps a running cooldown; a new `cooldown` scales the time left by new / old (#385)
+- **Exports:** `attack_range`, `damage`, `damage_type` (a name in the target's damage type table; empty is untyped), `cooldown`, `max_height_difference`, `target_layers` (a `TargetLayers` mask of the layers the weapon may engage; all by default, a target on another layer fails with `target_layer`), `requires_line_of_fire` (direct fire: the path to the target must be clear in `line_of_fire_geometry`, else `line_of_fire_blocked`, or `line_of_fire_unavailable` when it cannot be checked, including no geometry bound), `line_of_fire_plane_height` (2D only: the height both ends of a shot lie on), `event_channel`, `auto_step` (the cooldown advances in `_physics_process`; off: call `tick(delta)` from your own tick, see [one fixed tick](../../systems/fixed-tick)); target acquisition (#339): `stance` (`UnitStances.Stance`, passive by default: no acquisition), `acquisition_radius` (0 = `attack_range`), `leash`, `defensive_leash`. Changing a weapon export keeps a running cooldown; a new `cooldown` scales the time left by new / old (#385)
 - **Properties:** `line_of_fire_geometry` (a `LineOfFireBridge` or an `EnvironmentGeometryRuntime`), `containment`, `acquisition` (a `TargetAcquisitionFeed`; with a stance other than passive the unit picks its own targets)
 
 - **Signals:** `attack_failed`, `attack_performed` (after a successful `try_attack`: target node and health removed), `target_acquired(target)` (null when lost), `acquisition_move_requested(ground: Vector2, target)` (chase `target`, or return to the anchor when it is null; on changes only), `acquisition_stopped()`
@@ -130,7 +130,7 @@ A Command & Conquer style build sidebar (`PanelContainer`): click a building to 
 
 Extends `PanelContainer`. Source: `addons/cohors/features/construction/ui/construction_sidebar.gd`.
 
-- **Exports:** `definitions`, `max_queue_size`, `work_per_second`, `request_id_base`, `rotate_key`, `rotate_step`, `auto_advance`
+- **Exports:** `definitions`, `max_queue_size`, `work_per_second`, `request_id_base`, `rotate_key`, `rotate_step`, `auto_step`
 
 - **Signals:** `build_queued`, `build_started`, `build_progress`, `build_ready`, `build_cancelled`, `placement_started`, `placement_updated`, `placement_cancelled`, `building_placed`
 
@@ -158,7 +158,7 @@ One absorption layer (#378): an energy shield, plating or a barrier that takes h
 
 Extends `BaseComponent`. Contracts and events: C-16, E-04. Source: `addons/cohors/features/combat/shield_component.gd`.
 
-- **Exports:** `max_shield`, `regeneration_per_second`, `regeneration_delay` (seconds without a hit before it regenerates), `armor_class` (a name in the damageable's `damage_types`; empty: raw damage), `stops_overflow` (the breaking hit ends at the layer), `order` (lower is hit first), `auto_tick`
+- **Exports:** `max_shield`, `regeneration_per_second`, `regeneration_delay` (seconds without a hit before it regenerates), `armor_class` (a name in the damageable's `damage_types`; empty: raw damage), `stops_overflow` (the breaking hit ends at the layer), `order` (lower is hit first), `auto_step` (off: call `tick(delta)` from your own tick)
 
 - **Signals:** `hit(absorbed, source)`, `broken(source)`, `restored()`
 
@@ -180,7 +180,7 @@ One building's production queue. `request(scene, seconds, cost, population)` que
 
 Extends `BaseComponent`. Contracts and events: C-18, E-06. Source: `addons/cohors/features/construction/production_component.gd`.
 
-- **Exports:** `max_queue_size`, `default_production_time`, `cancel_refund_fraction`, `channel`, `footprint_size`, `exit_cell_size`, `exit_search_rings`
+- **Exports:** `max_queue_size`, `default_production_time`, `cancel_refund_fraction`, `channel`, `footprint_size`, `exit_cell_size`, `exit_search_rings`, `auto_step` (advances in `_physics_process`, or on the tick of the driver given to `follow_simulation`, never both; off: only `advance(seconds)` moves it, see [one fixed tick](../../systems/fixed-tick))
 
 - **Properties:** `placement_world` (an object with `query(outline) -> int`, as `ConstructionBridge.configure()` takes)
 

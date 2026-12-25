@@ -28,6 +28,11 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **One switch for automatic stepping (#387).** `VisionManager`, `AttackComponent` and `ProductionComponent`
+  have `auto_step` (default `true`), with the meaning it has on `MovementSystem`: on, the node steps itself in
+  `_physics_process`; off, nothing advances it and your fixed tick calls its public step (`step_backend()`,
+  `tick(delta)`, `advance(seconds)`). The new page *Drive everything from one fixed tick*
+  (`website/content/docs/systems/fixed-tick.mdx`) lists every step and the recommended order.
 - **Status effects from GDScript (#389).** `StatusEffectBridge` runs a `StatusEffectSystem` for GDScript:
   register `StatusEffectData` resources (id, duration and period in ticks, a required stacking policy, maximum
   stacks, tag names, dispellable, remove-when-source-destroyed, and modifiers by attribute key), then `apply`,
@@ -83,6 +88,13 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Changed
 
+- **Breaking (#387):** `ShieldComponent.auto_tick` and `ConstructionSidebar.auto_advance` are renamed
+  `auto_step`, so every self-stepping node is turned off the same way.
+- **Breaking (#387):** `AttackComponent` advances its cooldown in `_physics_process` (it used `_process`), so the
+  cooldown follows the physics step instead of the frame rate.
+- `ProductionComponent.follow_simulation` and `unfollow_simulation` no longer call `set_physics_process`: while
+  it follows a driver, `_physics_process` does not advance it, so it never advances twice, and a game's own
+  `set_physics_process(false)` is no longer turned back on by `unfollow_simulation`.
 - `DamageResult` has an `Absorbed` property, and `Ignored` is false for a hit a layer absorbed. With layers,
   `Requested` is the resolved amount that reached health; `DamageModelBridge.apply_typed_damage` adds `absorbed`
   and `layers` to its result. Results for entities without a layer are unchanged.

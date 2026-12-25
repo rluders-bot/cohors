@@ -48,7 +48,7 @@ depois posicionar: o edifício é produzido primeiro e posicionado já pronto.
    empacotado do pátio de construção. Ela lista um botão por `BuildingDefinition`.
 2. Um clique coloca um edifício na fila. O progresso corre a `work_per_second` (um edifício leva
    `RequiredWork / work_per_second` segundos) na fila de produção C#; chame `advance(seconds)` no seu tick ou deixe
-   `auto_advance` ligado. Enquanto há um edifício pronto, a fila espera.
+   `auto_step` ligado. Enquanto há um edifício pronto, a fila espera.
 3. Clique num edifício pronto para posicioná-lo. Defina `screen_to_ground` (`func(screen_position, definition) ->
    Vector2`, com o encaixe que quiser) e desenhe o fantasma a partir de `placement_updated(definition, position,
    rotation, result)`: `result.accepted` vem de `bridge.preview()`, então o seu adaptador e as suas regras decidem a cor.

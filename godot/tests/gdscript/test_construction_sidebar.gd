@@ -23,7 +23,7 @@ func before_test() -> void:
 	completed_sites.clear()
 	bridge.site_completed.connect(func(site: Dictionary) -> void: completed_sites.append(site))
 	sidebar = auto_free(ConstructionSidebar.new())
-	sidebar.auto_advance = false
+	sidebar.auto_step = false
 	sidebar.max_queue_size = 3
 	add_child(sidebar)
 	assert_bool(sidebar.configure(bridge, YARD, [tower, barracks])).is_true()

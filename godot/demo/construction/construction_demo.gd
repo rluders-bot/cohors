@@ -57,7 +57,7 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
 	sidebar.position = Vector2(1200, 60)
-	sidebar.auto_advance = false # advanced from step_tick, like the sites
+	sidebar.auto_step = false # advanced from step_tick, like the sites
 	sidebar.request_id_base = 100 # clear of the scripted request ids
 	sidebar.screen_to_ground = _screen_to_ground
 	sidebar.build_ready.connect(func(d: BuildingDefinition) -> void: _log("sidebar: %s ready to place" % d.DefinitionKey))

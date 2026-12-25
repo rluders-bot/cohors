@@ -93,6 +93,8 @@ signal entity_hidden(team: int, ids: PackedInt64Array)
 			_apply_height_policy()
 ## Where E-07 events go as GameEvents (vision_changed, entity_revealed, entity_hidden); optional.
 @export var events : EventChannel
+## Step the backend in _physics_process. Turn it off to drive step_backend() yourself (tests, a fixed-tick world).
+@export var auto_step : bool = true
 ## Optional simulation (C-12): its units are viewers of `simulation_team` with `simulation_sight_range`.
 var simulation : SimulationFacade
 var simulation_team : int = 0
@@ -143,7 +145,8 @@ func _ready() -> void:
 
 func _physics_process(_delta : float) -> void:
 	if not Engine.is_editor_hint():
-		_step_backend()
+		if auto_step:
+			step_backend()
 	else:
 		update_configuration_warnings()
 		if map_mesh_node: # If there is a map mesh, then update in editor the size
@@ -273,7 +276,8 @@ func get_tick() -> int:
 	return _tick
 
 
-## Runs one backend update now (the manager does this every physics frame). Tests and tools.
+## One vision step: feeds the backend, computes the tick's batch and repaints the fog when it changed. Runs in
+## _physics_process while `auto_step` is on; turn `auto_step` off and call it from your own fixed tick instead.
 func step_backend() -> void:
 	_step_backend()
 

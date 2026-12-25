@@ -166,7 +166,8 @@ func get_step_timings() -> Dictionary:
 	return _timings.duplicate()
 
 
-## One movement tick for every registered unit.
+## One movement step for every registered unit. Runs in _physics_process while `auto_step` is on; turn
+## `auto_step` off and call it from your own fixed tick instead.
 func step(delta: float) -> void:
 	for phase in STEP_PHASES:
 		_timings[phase] = 0
