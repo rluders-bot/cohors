@@ -16,6 +16,8 @@ const REASON_OUT_OF_BOUNDS := "out_of_bounds"
 ## ATTACK and FOLLOW wait for M6).
 const REASON_UNSUPPORTED_FOR_SIMULATED := "unsupported_for_simulated"
 const REASON_INVALID_POLICY := "invalid_policy"
+## An ABILITY command without an integer `payload.slot` (#408).
+const REASON_INVALID_ABILITY := "invalid_ability"
 ## The command types a simulated unit carries out (SimulationFacade orders).
 const SIMULATED_TYPES: Array[StringName] = [Command.MOVE, Command.STOP, Command.ATTACK_MOVE, Command.HOLD]
 
@@ -61,6 +63,20 @@ func validate(command: Command, world: EntityRegistryView) -> String:
 			var hostile: bool = "team" in target and target.team != command.team
 			if hostile != (command.type == Command.ATTACK):
 				return REASON_TARGET_KIND
+		Command.ABILITY:
+			if not command.payload.get("slot") is int:
+				return REASON_INVALID_ABILITY
+			match command.payload.get("target_kind", Command.ABILITY_TARGET_POINT):
+				Command.ABILITY_TARGET_ENTITY:
+					if world.resolve(command.target_id) == null and not world.is_simulated(command.target_id):
+						return REASON_TARGET_MISSING
+				Command.ABILITY_TARGET_POINT:
+					if not (command.target_position is Vector2 or command.target_position is Vector3):
+						return REASON_TARGET_KIND
+					if not in_bounds(command.target_position):
+						return REASON_OUT_OF_BOUNDS
+				_:
+					return REASON_TARGET_KIND
 	return ""
 
 
@@ -68,8 +84,9 @@ func validate(command: Command, world: EntityRegistryView) -> String:
 func recipient_problem(command: Command, id: int, world: EntityRegistryView) -> String:
 	var entity := world.resolve(id)
 	if entity == null and world.is_simulated(id):
-		# A simulated unit belongs to the issuing manager's team (it has no Node, so no `team` property).
-		return "" if command.type in SIMULATED_TYPES else REASON_UNSUPPORTED_FOR_SIMULATED
+		# A simulated unit belongs to the issuing manager's team (it has no Node, so no `team` property). Its
+		# abilities live in the AbilityRuntime, keyed by the same ID, so it can also cast.
+		return "" if command.type in SIMULATED_TYPES or command.type == Command.ABILITY else REASON_UNSUPPORTED_FOR_SIMULATED
 	if entity == null:
 		return REASON_RECIPIENT_MISSING
 	if not "team" in entity or entity.team != command.team:

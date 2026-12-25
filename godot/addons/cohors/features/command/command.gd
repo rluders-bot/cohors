@@ -14,7 +14,11 @@ const ATTACK_MOVE := &"attack_move"
 ## Hold position (#340): stop, and hold (fire in range, never move) until the next order; needs no target
 ## and takes a policy, so a queued hold closes a route.
 const HOLD := &"hold"
-const TYPES: Array[StringName] = [MOVE, ATTACK, FOLLOW, STOP, ATTACK_MOVE, HOLD]
+## Activates an ability slot of the recipient (#408) through an AbilityRuntimeBridge. `payload.slot` is the
+## slot and `payload.target_kind` ABILITY_TARGET_ENTITY (`target_id`) or ABILITY_TARGET_POINT
+## (`target_position`, the default); it takes no policy.
+const ABILITY := &"ability"
+const TYPES: Array[StringName] = [MOVE, ATTACK, FOLLOW, STOP, ATTACK_MOVE, HOLD, ABILITY]
 ## The types that carry a `policy`: they become orders in the recipients' queues.
 const QUEUEABLE: Array[StringName] = [MOVE, ATTACK_MOVE, HOLD]
 ## How a MOVE, ATTACK_MOVE or HOLD meets the orders its recipients already hold (M8-02): the values of
@@ -22,15 +26,19 @@ const QUEUEABLE: Array[StringName] = [MOVE, ATTACK_MOVE, HOLD]
 const POLICY_REPLACE := 0
 const POLICY_APPEND := 1
 const POLICY_INTERRUPT := 2
+## The target kinds of an ABILITY command: the values of AbilityRuntimeBridge's `target_kind` (2 entity, 3
+## ground point).
+const ABILITY_TARGET_ENTITY := 2
+const ABILITY_TARGET_POINT := 3
 
 @export var type: StringName
 ## The issuing team.
 @export var team: int = 0
 ## Recipient EntityIds in selection order; an order with none is invalid.
 @export var recipients: Array[int] = []
-## The target entity (ATTACK, FOLLOW), or EntityId.INVALID.
+## The target entity (ATTACK, FOLLOW, an entity-targeted ABILITY), or EntityId.INVALID.
 @export var target_id: int = EntityId.INVALID
-## The target world position (MOVE, ATTACK_MOVE): Vector3 in 3D, Vector2 in 2D; null when unused.
+## The target world position (MOVE, ATTACK_MOVE, ABILITY): Vector3 in 3D, Vector2 in 2D; null when unused.
 @export var target_position: Variant = null
 ## The queue policy of a MOVE, ATTACK_MOVE or HOLD: POLICY_REPLACE (default), POLICY_APPEND or POLICY_INTERRUPT.
 @export var policy: int = POLICY_REPLACE

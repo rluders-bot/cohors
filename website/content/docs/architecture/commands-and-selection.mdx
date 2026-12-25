@@ -210,9 +210,19 @@ produces `order_failed` with the reason, never a silent no-op.
   `Command.ATTACK_MOVE` to the picked point, in formation slots and with the queue policy like a MOVE;
   the `hold_position` action (H) issues a `Command.HOLD` for the selection (Shift + H appends it, so
   the units hold where their routes end).
+- **Targeting from a button:** `begin_targeting(Command.ATTACK_MOVE)` (or `MOVE`, or `ABILITY` with
+  `{"slot": slot}`) waits for the next left click on the world and issues the order there, with Shift
+  appending it as usual; right click, Esc (`ui_cancel`) or `cancel_targeting()` cancels, and
+  `targeting_changed(order_type)` reports the start and the end (`&""`). The order goes through the same
+  validation and batch as a right-click order, so a replay is unchanged. Clicks on HUD controls neither
+  fire nor end targeting; put the `CommandManager` after the `SelectionManager` in the tree so it takes
+  the click first. `targeting_cursors` shows a cursor (an `Input.CursorShape` or a `Texture2D`) per
+  order type while targeting. An ability order goes to the `abilities` bridge (`AbilityRuntimeBridge`)
+  with the clicked point or entity.
 - **Clearing:** the queue clears when the selection becomes empty or the team changes.
 - Exports: `team`, `picking_profile`, `selection_events`, `order_events`, `map_bounds`,
-  `queue_capacity`, `formation`, `simulation`, `queue_action`, `attack_move_action`, `hold_action`.
+  `queue_capacity`, `formation`, `simulation`, `queue_action`, `attack_move_action`, `hold_action`,
+  `cancel_targeting_action`, `targeting_cursors`.
 
 ## RTSController
 
