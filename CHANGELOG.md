@@ -28,6 +28,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Status effects from GDScript (#389).** `StatusEffectBridge` runs a `StatusEffectSystem` for GDScript:
+  register `StatusEffectData` resources (id, duration and period in ticks, a required stacking policy, maximum
+  stacks, tag names, dispellable, remove-when-source-destroyed, and modifiers by attribute key), then `apply`,
+  `remove`, `dispel` by tag name, `entities_destroyed` and `tick`, and read `get_effects(entity)` as Dictionaries.
+  Modifiers go through `AttributeSetEffectSink` into the set of an `AttributeBridge` and leave with the effect.
+  `effect_started`, `effect_refreshed`, `effect_periodic` and `effect_ended` (with the reason) are emitted after
+  the state is committed; requests made from a handler are queued and run after the current signals. Invalid
+  data is refused with a readable reason. The abilities tutorial's Sprint is now a status effect, and the team
+  modifiers demo's recon gives blue units a timed build-speed buff.
 - **Minimap background (#386).** `Minimap.background_texture` (optional) stretches a picture of the ground
   over the map rectangle, below the fog and the markers, over `Minimap.background_color` (default: the old
   red fill, so a minimap without a texture looks as before). Both can be changed at runtime. The background
