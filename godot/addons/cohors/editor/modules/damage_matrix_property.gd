@@ -91,7 +91,7 @@ func _header(axis: Axis, index: int, model: DamageMatrixModel) -> Control:
 	var box: BoxContainer = HBoxContainer.new() if axis == Axis.DAMAGE_TYPE else VBoxContainer.new()
 	var name_edit := LineEdit.new()
 	name_edit.text = model.names(axis)[index]
-	name_edit.custom_minimum_size.x = 80
+	name_edit.custom_minimum_size.x = 80 * _editor_scale()
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_edit.tooltip_text = "Rename (Enter)"
 	name_edit.text_submitted.connect(func(text: String) -> void: _rename(axis, index, text, name_edit))
@@ -106,13 +106,19 @@ func _header(axis: Axis, index: int, model: DamageMatrixModel) -> Control:
 	return box
 
 
+# The editor's display scale (2 on a high-resolution screen), so the fixed widths keep names readable; 1 outside
+# the editor.
+static func _editor_scale() -> float:
+	return EditorInterface.get_editor_scale() if Engine.is_editor_hint() else 1.0
+
+
 func _cell(row: int, column: int, value: float) -> Control:
 	var spin := SpinBox.new()
 	spin.min_value = 0.0
 	spin.max_value = 10.0
 	spin.allow_greater = true
 	spin.step = 0.01
-	spin.custom_minimum_size.x = 70
+	spin.custom_minimum_size.x = 70 * _editor_scale()
 	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spin.set_value_no_signal(value)
 	spin.value_changed.connect(func(next: float) -> void: _set_cell(row, column, next))
