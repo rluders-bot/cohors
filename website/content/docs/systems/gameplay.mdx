@@ -49,6 +49,8 @@ flowchart LR
   and armor class, rounded once (half-up by default). A positive typed hit removes at least `MinimumDamage`
   (1 by default; 0 allows immunity); untyped damage, unlisted ids and amounts `<= 0` pass through unchanged.
   Abilities carry their type in `AbilityDefinition.DamageType`. Without a resolver, damage is raw.
+  In the editor, a `DamageTypeMatrixResource` shows as a grid of damage types (rows) by armor classes
+  (columns), described [below](#the-damage-matrix-grid).
 - **Absorption layers** (shields, plating, barriers) take a hit before health: up to four per entity, hit in
   order, each with a maximum, a regeneration per second and a delay after the last hit, advanced by the tick.
   A layer may have its own armor class: the hit resolves against the layer, and the share it did not absorb goes
@@ -88,6 +90,26 @@ flowchart LR
   Its `DebrisProfile` says what; an entity without one leaves nothing. No physics bodies, no effect on
   navigation, vision or the simulation; the same fog rule, and a mark once seen stays in explored cells. See
   [the API reference](../reference/api/gameplay#battlefieldmarks3d).
+
+### The damage matrix grid
+
+With the Cohors plugin enabled, selecting a `DamageTypeMatrixResource` shows its table as a grid instead of
+three flat arrays: one row per damage type, one column per armor class, the multiplier in each cell.
+
+```text
+type \ class   light   heavy   building
+kinetic         1.00    0.25    0.50      <- red cells: below 1 (weak)
+siege           0.50    1.50    2.00      <- green cells: above 1 (strong); grey: 1
+[New damage type] [Add damage type]   [New armor class] [Add armor class]
+Preview: [100] [siege] [heavy]  100 damage of type siege against class heavy: 150
+```
+
+- Add, rename, move (↑ ↓ for a type, ← → for a class) and remove a type or class; every other cell keeps its
+  value and new cells start at 1. Empty and duplicate names are refused.
+- Each edit is one undo step that writes `DamageTypes`, `ArmorClasses` and `Multipliers` together, into the
+  same `.tres`. `Rounding` and `MinimumDamage` stay as ordinary properties.
+- The preview line runs the resource's own `resolve`, so it shows the rounding and the minimum damage the
+  game will apply.
 
 ## Economy and production
 
