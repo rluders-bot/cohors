@@ -257,6 +257,9 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Fixed
 
+- **`StatusEffectBridge.configure()` leaves no modifier behind (#439).** While it ends the effects of the earlier
+  configuration, each still emits `effect_ended`, but what those handlers request is dropped (`apply` returns
+  `NotConfigured`) instead of running in the system about to be replaced, where its modifier stayed in the set.
 - **`AreaScatter3D`'s navigation filter works in the editor and with a late grid (#440).** `NavigationGridResource`
   and `NavigationGridRuntime` are tool classes, so the editor places the same cover as the game. A grid that
   arrives after `_ready` fills the filtering layers once, and keeps what `clear_area()` removed before it.
