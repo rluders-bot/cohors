@@ -19,8 +19,9 @@ extends RefCounted
 ## Positions are in simulation space: x and z are the ground plane, y is height.
 ##
 ## Custom scenes (#376): a view may build a kind's slots from a game's PackedScene instead of its built-in
-## look. The view instantiates it in `_fx_make` and drives it with `play_scene` / `stop_scene`; the pools,
-## the fog and the events stay here.
+## look. The view instantiates it in `_fx_make`, stops its particles (`stop_particles`) and hides it until it
+## is first played, then drives it with `play_scene` / `stop_scene`; the pools, the fog and the events stay
+## here.
 
 enum Kind { MUZZLE, TRACER, IMPACT, DESTRUCTION, SMOKE }
 
@@ -370,6 +371,13 @@ static func stop_scene(root: Node, particles: Array[Node]) -> void:
 	if root.has_method(&"stop"):
 		root.call(&"stop")
 		return
+	stop_particles(particles)
+
+
+## Ends the emission of every node of `particles`. A view calls it on a new slot's scene before the scene
+## enters the tree: `emitting` is true by default on Godot's particle nodes, so the scene would start at
+## once.
+static func stop_particles(particles: Array[Node]) -> void:
 	for node in particles:
 		node.set(&"emitting", false)
 

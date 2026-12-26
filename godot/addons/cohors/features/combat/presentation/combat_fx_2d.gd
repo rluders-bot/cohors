@@ -9,11 +9,13 @@ extends Node2D
 ## node untransformed.
 ##
 ## Custom scenes (#376): set a kind's scene (`muzzle_scene` ... `smoke_scene`) to use a game's own effect
-## for it; empty keeps the built-in look. The root must be a Node2D, authored at the size of one world unit.
-## Each slot instantiates the scene once, when the pools are built (never during play), under a holder
-## placed at the effect and scaled by `effect_scale`. Playing calls the root's `play()` when it has one,
-## otherwise restarts every particle node (CPU or GPU) in the scene; stopping calls `stop()`, otherwise ends
-## their emission. A tracer scene is modelled one unit long along X and centred on the origin: it is placed
+## for it; empty keeps the built-in look. The root must be a Node2D, authored at the size of one world unit;
+## another root is reported once and the kind keeps its built-in look. Each slot instantiates the scene
+## once, when the pools are built (never during play), under a holder placed at the effect and scaled by
+## `effect_scale`. A new slot is idle: its particle nodes are stopped before it enters the tree, and it
+## stays hidden until it is first played. Playing calls the root's `play()` when it has one, otherwise
+## restarts every particle node (CPU or GPU) in the scene; stopping calls `stop()`, otherwise ends their
+## emission. A tracer scene is modelled one unit long along X and centred on the origin: it is placed
 ## between the two ends, faces the target and is stretched to the distance. Set `durations` when a scene
 ## runs longer than the built-in effect.
 
@@ -57,6 +59,8 @@ var _nodes: Array[Array] = []
 # kind -> Array of the root of each slot's custom scene, and of its particle nodes; empty for built-in kinds.
 var _roots: Array[Array] = []
 var _particles: Array[Array] = []
+# Kinds whose scene had a wrong root: reported once, then built in.
+var _wrong_root := {}
 # The soft round texture every particle emitter shares.
 var _soft_disc: GradientTexture2D
 
@@ -116,11 +120,13 @@ func _fx_make(kind: int, index: int) -> void:
 	var root := _custom(kind)
 	if root != null:
 		node = Node2D.new()
-		node.visible = kind != CombatFxCore.Kind.TRACER
+		node.visible = false
 		node.scale = Vector2.ONE * effect_scale
+		var particles := CombatFxCore.particles_in(root)
+		CombatFxCore.stop_particles(particles)
 		node.add_child(root)
 		_roots[kind].append(root)
-		_particles[kind].append(CombatFxCore.particles_in(root))
+		_particles[kind].append(particles)
 	elif kind == CombatFxCore.Kind.TRACER:
 		var line := Line2D.new()
 		line.points = PackedVector2Array([Vector2.ZERO, Vector2.ZERO])
@@ -175,14 +181,15 @@ func _fx_move(kind: int, index: int, at: Vector3) -> void:
 
 
 # A new instance of the custom scene of `kind`, or null for the built-in look (also when its root is not a
-# Node2D, which is reported).
+# Node2D, which is reported once per kind).
 func _custom(kind: int) -> Node2D:
 	var scene := scene_of(kind)
-	if scene == null:
+	if scene == null or _wrong_root.has(kind):
 		return null
 	var root := scene.instantiate()
 	if root is Node2D:
 		return root
+	_wrong_root[kind] = true
 	push_error("CombatFx2D: the %s scene's root must be a Node2D; using the built-in effect" %
 			CombatFxCore.Kind.keys()[kind].to_lower())
 	root.free()

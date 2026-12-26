@@ -257,6 +257,10 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Fixed
 
+- **A custom combat effect scene waits for its first play (#438).** `CombatFx2D` and `CombatFx3D` stop each
+  slot's particle nodes before the scene enters the tree and keep it hidden until it is played, so pooled scenes
+  no longer burst at start-up. A scene with a wrong root is reported once and the kind keeps its built-in look,
+  including the 3D destruction light flash.
 - **`StatusEffectBridge.configure()` leaves no modifier behind (#439).** While it ends the effects of the earlier
   configuration, each still emits `effect_ended`, but what those handlers request is dropped (`apply` returns
   `NotConfigured`) instead of running in the system about to be replaced, where its modifier stayed in the set.
