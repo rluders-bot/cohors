@@ -24,6 +24,9 @@ class_name AttackComponent
 ## anchor) and `acquisition_stopped`. A unit it hits with `try_attack` returns fire when that unit has a feed.
 ## Changing a weapon property keeps the running cooldown (#385): a changed `cooldown` scales the remaining
 ## time by new / old, so the progress stays the same (0 makes the unit ready). `reset_cooldown` ends it on purpose.
+## Suppression (#453): with `suppression` above 0 and a `suppression_field`, every attack `try_attack` makes is
+## reported as a shot at the target: the target and the enemies within `suppression_radius` of it gain suppression.
+## A ProjectileAttackComponent's projectiles carry their own (`ProjectileData.suppression`).
 
 ## Emitted after `try_attack` attacked `target` and removed `applied` health (presentation hooks, e.g.
 ## CombatFx3D.watch).
@@ -103,7 +106,16 @@ signal acquisition_stopped()
 	set(value):
 		defensive_leash = value
 		_sync_acquisition()
+@export_group("Suppression")
+## Suppression (#453) each attack adds to its target, 0 to 1, before the target's resistance and the game's hit
+## multiplier. 0 (the default) suppresses nobody. Needs `suppression_field`.
+@export_range(0.0, 1.0, 0.01) var suppression: float = 0.0
+## Other entities within this distance (3D) of the target gain the same suppression (a near miss); 0 reaches the
+## target only.
+@export_range(0, 100, 0.1, "or_greater") var suppression_radius: float = 0.0
 @export_group("")
+## The SuppressionBridge `try_attack` reports its shots to (#453), optional. Set it from code.
+var suppression_field: SuppressionBridge
 ## The TargetAcquisitionFeed that decides for this unit (#339), optional. Set it from code.
 var acquisition: TargetAcquisitionFeed:
 	set(value):
@@ -207,9 +219,15 @@ func try_attack(target: Node) -> int:
 		_fail(reason, target)
 		return 0
 	_bridge.start()
+	# Read before the damage, which may free the target.
+	var target_id := _entity_id_of(target)
+	var impact := _simulation_position_of(target)
 	var damageable := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
 	var applied := damageable.apply_damage(_bridge.get_damage(), _entity_id_of(owner), damage_type,
 		DamageableComponent.DamageSource.ATTACK)
+	if suppression > 0.0 and suppression_field != null:
+		suppression_field.report_shot(_entity_id_of(owner), _team_of(owner), target_id, impact, suppression,
+			suppression_radius)
 	attack_performed.emit(target, applied)
 	# Return fire (#339): the victim's feed takes this unit as its target when it has none.
 	var victim := BaseComponent.find_on(target, AttackComponent) as AttackComponent
@@ -286,6 +304,15 @@ static func _ground_of(node: Node) -> Vector2:
 	if node is Node2D:
 		return node.global_position
 	return Vector2.ZERO
+
+
+# Simulation space (#453): x and z are the ground plane, y is height; 2D is (x, 0, y).
+static func _simulation_position_of(node: Node) -> Vector3:
+	if node is Node3D:
+		return node.global_position
+	if node is Node2D:
+		return Vector3(node.global_position.x, 0.0, node.global_position.y)
+	return Vector3.ZERO
 
 
 ## The height a check uses: `y` in 3D; in 2D (no height axis) the line-of-fire plane, the same for both

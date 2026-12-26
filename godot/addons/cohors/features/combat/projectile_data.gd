@@ -39,17 +39,33 @@ enum BlastFalloff { NONE = 0, LINEAR = 1, CURVE = 2 }
 ## The most targets one blast hits, nearest first; 0 is unlimited.
 @export_range(0, 1000, 1, "or_greater") var blast_max_targets: int = 0
 
+@export_group("Suppression")
+## Suppression (#453) the projectile adds when it ends: to its target on a hit, and to every entity within
+## `suppression_radius` of where it ended (a near miss), through `ProjectileSimulationBridge.set_suppression`.
+## 0 to 1; 0 (the default) suppresses nobody.
+@export_range(0.0, 1.0, 0.01) var suppression: float = 0.0
+## The radius of that suppression around the end point, in 3D. A blast suppresses within the larger of this and
+## `blast_radius`.
+@export_range(0.0, 100.0, 0.05, "or_greater") var suppression_radius: float = 0.0
+
 
 ## Spawns this projectile in `simulation`. Returns its ID, or EntityId.INVALID for an invalid target.
 ## `source_team` is the team a blast spares (unless `blast_friendly_fire`); -1 for none. `target_layers` is the
 ## weapon's TargetLayers mask (#338): a target on another layer ends the flight as "target_layer", undamaged.
+## With `suppression` above 0, the projectile also reports its end to the simulation's suppression (#453), as fire
+## from `source_team`.
 func spawn(simulation: ProjectileSimulationBridge, source: int, target: int, start: Vector3,
 		source_team: int = -1, target_layers: int = TargetLayers.ALL) -> int:
+	var id: int
 	if blast_radius > 0.0:
-		return simulation.spawn_blast(source, source_team, target, start, motion, speed, hit_radius, lifetime, damage,
+		id = simulation.spawn_blast(source, source_team, target, start, motion, speed, hit_radius, lifetime, damage,
 			arc_height, damage_type, blast_area(), target_layers)
-	return simulation.spawn_typed(source, target, start, motion, speed, hit_radius, lifetime, damage, arc_height,
-		damage_type, target_layers)
+	else:
+		id = simulation.spawn_typed(source, target, start, motion, speed, hit_radius, lifetime, damage, arc_height,
+			damage_type, target_layers)
+	if suppression > 0.0 and EntityId.is_valid(id):
+		simulation.set_projectile_suppression(id, source_team, suppression, maxf(suppression_radius, blast_radius))
+	return id
 
 
 ## The blast as an `AreaDamageBridge` area dictionary.

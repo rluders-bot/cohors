@@ -78,6 +78,8 @@ public readonly record struct ProjectileState(
 /// the <see cref="IProjectileTargetView"/>. A projectile whose spec has a <see cref="ProjectileSpec.Blast"/>
 /// hands its hit to the <see cref="IAreaDamageSink"/> (#341) instead: area damage centred on the impact point
 /// (the target's position, height included), sparing the source's team unless the blast hits all teams.
+/// A projectile with <see cref="ProjectileSpec.Suppression"/> reports its end to <see cref="Suppression"/> (#453): a
+/// hit is a shot at its target, any other ending an impact where it stopped; both after the damage.
 /// </summary>
 public sealed class ProjectileSimulation
 {
@@ -116,6 +118,9 @@ public sealed class ProjectileSimulation
 
 	public int Count => _live.Count;
 
+	/// <summary>Where projectiles with <see cref="ProjectileSpec.Suppression"/> report their end (#453); null reports nothing.</summary>
+	public ISuppressionSink? Suppression { get; set; }
+
 	/// <summary>Hit, timeout and lost events, in resolution order. The host drains them with <see cref="ClearEvents"/>.</summary>
 	public IReadOnlyList<ProjectileEvent> Events => _events;
 
@@ -149,6 +154,24 @@ public sealed class ProjectileSimulation
 		_live.Add(live);
 		_states.Add(new ProjectileState(live.Id, live.Position, live.Previous, live.Facing, live.Source, live.Target));
 		return live.Id;
+	}
+
+	/// <summary>
+	/// Gives a live projectile suppression (#453): <paramref name="amount"/> within <paramref name="radius"/> of where
+	/// it ends, fire from <paramref name="sourceTeam"/>. False when it is not live.
+	/// </summary>
+	public bool SetSuppression(EntityId id, int sourceTeam, float amount, float radius)
+	{
+		foreach (var p in _live)
+		{
+			if (p.Id == id)
+			{
+				p.Spec = p.Spec with { Suppression = amount, SuppressionRadius = radius };
+				p.SourceTeam = sourceTeam;
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// <summary>Cancels a projectile without damage or event (for example when its owner is removed).</summary>
@@ -188,6 +211,13 @@ public sealed class ProjectileSimulation
 				{
 					_live.Remove(p);
 					_ids.Free(p.Id);
+				}
+				// Retired first: a suppression callback that fails cannot leave a finished projectile live to hit again.
+				if (p.Spec.Suppression > 0f && Suppression != null)
+				{
+					Suppression.Report(new FireReport(p.Source, p.SourceTeam,
+						outcome == ProjectileOutcome.Hit ? p.Target : EntityId.Invalid, p.Position, p.Spec.Suppression,
+						p.Spec.SuppressionRadius));
 				}
 			}
 		}

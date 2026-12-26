@@ -40,6 +40,11 @@ public enum ProjectileMotion
 /// whose layer leaves the mask in flight ends the projectile as <see cref="ProjectileOutcome.TargetLayer"/>, without
 /// damage. Every layer by default.
 /// </param>
+/// <param name="Suppression">
+/// Suppression the projectile hands to <see cref="ProjectileSimulation.Suppression"/> when it ends (#453): to its target
+/// on a hit, and to every entity within <see cref="SuppressionRadius"/> of where it ended. 0 (the default) suppresses nobody.
+/// </param>
+/// <param name="SuppressionRadius">The radius of that suppression around the end point, in 3D; 0 reaches the target only.</param>
 public readonly record struct ProjectileSpec(
 	ProjectileMotion Motion,
 	float Speed,
@@ -49,4 +54,6 @@ public readonly record struct ProjectileSpec(
 	float ArcHeight = 0f,
 	DamageTypeId DamageType = default,
 	AreaEffect Blast = default,
-	TargetLayerMask TargetLayers = TargetLayerMask.All);
+	TargetLayerMask TargetLayers = TargetLayerMask.All,
+	float Suppression = 0f,
+	float SuppressionRadius = 0f);

@@ -75,6 +75,21 @@ public partial class ProjectileSimulationBridge : RefCounted
 
 	public int count => _sim.Count;
 
+	/// <summary>
+	/// Where projectiles given suppression (<see cref="set_projectile_suppression"/>, #453) report their end; null
+	/// reports nothing.
+	/// </summary>
+	public void set_suppression(SuppressionBridge suppression) => _sim.Suppression = suppression?.AsSink;
+
+	/// <summary>
+	/// Gives the live projectile <paramref name="id"/> suppression (#453): when it ends, a hit suppresses its target and
+	/// any ending suppresses every entity within <paramref name="radius"/> of where it stopped, by
+	/// <paramref name="amount"/>, as fire from <paramref name="sourceTeam"/> (-1 for none). False when it is not live.
+	/// <c>ProjectileData.spawn</c> calls it for a projectile with <c>suppression</c>.
+	/// </summary>
+	public bool set_projectile_suppression(long id, int sourceTeam, float amount, float radius) =>
+		_sim.SetSuppression(EntityId.FromGodot(id), sourceTeam, amount, radius);
+
 	public void set_damage_sink(Callable sink)
 	{
 		_sink.Callable = sink;
