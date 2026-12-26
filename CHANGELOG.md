@@ -28,6 +28,14 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Settings and key rebinding (#418).** `CohorsSettings` keeps the player's settings in one `ConfigFile`
+  (`user://cohors_settings.cfg` by default): bindings in `input`, `master_volume` in `audio`, `window_mode` in
+  `video`, plus the values (`register_setting`) and actions (`register_action`) a game adds. `load_settings()`
+  reads and applies it at startup; a corrupt file or a bad entry falls back to the defaults with a warning
+  (`get_warnings()`), and `save_settings()` writes it. The headless rebinding API (`get_rebindable_actions`,
+  `get_binding`, `rebind`, `conflicts`, `all_conflicts`, `reset`, `reset_all_bindings`) covers the Cohors
+  actions the project defines and the game's own; it writes `InputMap` and the file, never `project.godot`,
+  and refuses an action that is not rebindable.
 - **Map definitions and a reachability check (#404).** `MapDefinition` describes a playable map: name, size,
   preview, player slots (`MapPlayerSlot`: start, facing, starting units by catalog id, starting resources),
   team presets, resource spawns (`MapResourceSpawn`) and one `NavigationGridResource` per movement domain.
