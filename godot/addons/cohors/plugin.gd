@@ -1,7 +1,10 @@
 @tool
 extends EditorPlugin
 ## Cohors editor plugin. Registers the types listed in plugin_types.gd (M0-07, #394), enters the editor
-## modules listed in editor/editor_modules.gd (C-21, M7-01), and adds the read-only debug dock (M7-02).
+## modules listed in editor/editor_modules.gd (C-21, M7-01), adds the read-only debug dock (M7-02), and
+## hosts the "Cohors" main-screen tab that the modules' pages fill (#410); with no page there is no tab.
+## The tab is an EditorDock in DOCK_SLOT_MAIN_SCREEN, Godot 4.8's main-screen API: the deprecated
+## _has_main_screen() path wraps get_editor_main_screen() children in a dock it never frees.
 ## The 2D viewport callbacks go to the entered modules (the viewport gizmos, #397).
 ## Disabling or reloading the plugin undoes all of them. Editor-only: exports exclude the editor folder.
 
@@ -13,12 +16,22 @@ const DebugDockScript := preload("res://addons/cohors/editor/debug_dock.gd")
 var _registrar := PluginTypeRegistrar.new()
 var _modules := EditorModuleRegistry.new()
 var _dock: Control
+var _main_screen: EditorDock
 
 
 func _enter_tree() -> void:
 	_register_types()
 	for error in _modules.enter_all(EditorModules.MODULES, self):
 		push_error("Cohors: " + error)
+	if not _modules.page_ids().is_empty():
+		_main_screen = EditorDock.new()
+		_main_screen.title = "Cohors"
+		_main_screen.layout_key = "Cohors"
+		_main_screen.dock_icon = EditorInterface.get_editor_theme().get_icon(&"Node", &"EditorIcons")
+		_main_screen.default_slot = EditorDock.DOCK_SLOT_MAIN_SCREEN
+		_main_screen.available_layouts = EditorDock.DOCK_LAYOUT_MAIN_SCREEN
+		_modules.mount_main_screen(_main_screen)
+		add_dock(_main_screen)
 	_dock = DebugDockScript.new()
 	_dock.root_provider = func() -> Node: return EditorInterface.get_edited_scene_root()
 	add_control_to_dock(DOCK_SLOT_RIGHT_BL, _dock)
@@ -44,7 +57,12 @@ func _exit_tree() -> void:
 	var filesystem := EditorInterface.get_resource_filesystem()
 	if filesystem.script_classes_updated.is_connected(_register_types):
 		filesystem.script_classes_updated.disconnect(_register_types)
+	if _main_screen:
+		remove_dock(_main_screen)
 	_modules.exit_all(self)
+	if _main_screen:
+		_main_screen.free()
+		_main_screen = null
 	_registrar.unregister_all(remove_custom_type)
 	if _dock:
 		remove_control_from_docks(_dock)

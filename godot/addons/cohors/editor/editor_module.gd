@@ -1,9 +1,10 @@
 @tool
 class_name EditorModule
 extends RefCounted
-## IEditorModule (C-21, M7-01): one optional editor feature. Subclass it, override the three methods,
+## IEditorModule (C-21, M7-01): one optional editor feature. Subclass it, override id(), enter() and exit(),
 ## and add the script to editor_modules.gd. A module that draws over the 2D viewport also overrides
 ## handles() and the two forward_canvas_* methods (#397); the plugin forwards its own callbacks to them.
+## A module with a page in the Cohors main screen overrides main_screen_page() (#410).
 ## The plugin enters every enabled module on load and exits it on unload; a project turns a module off
 ## with the project setting `cohors/editor/<id>` (bool, default true). A module must undo in exit() everything enter() added.
 
@@ -36,3 +37,21 @@ func forward_canvas_draw_over_viewport(_overlay: Control) -> void:
 ## 2D viewport input (EditorPlugin._forward_canvas_gui_input) while handles() is true; true consumes it.
 func forward_canvas_gui_input(_event: InputEvent) -> bool:
 	return false
+
+
+## Optional: a page for the Cohors main-screen tab (#410), or null (the default) for none. The
+## registry calls it once after enter() and owns the result: it adds the page to the tab in module
+## order and frees it after exit(), so exit() must not free it. The page is built when the editor
+## starts, so do slow work (scanning the project) when it is first shown.
+func main_screen_page() -> Control:
+	return null
+
+
+## The page's tab title. Empty means the module id.
+func main_screen_title() -> String:
+	return ""
+
+
+## The page's tab icon, or null.
+func main_screen_icon() -> Texture2D:
+	return null

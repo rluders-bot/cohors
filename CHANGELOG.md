@@ -28,6 +28,13 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **A Cohors main-screen tab that editor modules fill (#410).** `EditorModule` gains an optional
+  `main_screen_page() -> Control`, with `main_screen_title()` and `main_screen_icon()`. `EditorModuleRegistry`
+  adds one page per entered module that returns one, in module order, to a `TabContainer`
+  (`mount_main_screen(host)`, `main_screen()`, `page_ids()`), and frees the pages in `exit_all`. `plugin.gd`
+  shows that container as a **Cohors** tab next to 2D, 3D and Script, through a Godot 4.8 `EditorDock` in
+  `DOCK_SLOT_MAIN_SCREEN`; with no page there is no tab. The first page, **Overview** (editor module
+  `overview`), lists the project's modules and every problem `validate_project.gd` reports.
 - **Map definitions and a reachability check (#404).** `MapDefinition` describes a playable map: name, size,
   preview, player slots (`MapPlayerSlot`: start, facing, starting units by catalog id, starting resources),
   team presets, resource spawns (`MapResourceSpawn`) and one `NavigationGridResource` per movement domain.
