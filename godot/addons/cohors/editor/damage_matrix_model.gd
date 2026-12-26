@@ -83,9 +83,12 @@ func get_multiplier(row: int, column: int) -> float:
 
 
 func set_multiplier(row: int, column: int, value: float) -> bool:
-	if not _in_cell(row, column) or not is_finite(value) or value < 0.0:
+	# The cells are float32: a finite value above about 3.4e38 would be stored as infinity, which the
+	# resource rejects at run time, so check the value as it will be stored.
+	var stored: float = PackedFloat32Array([value])[0]
+	if not _in_cell(row, column) or not is_finite(stored) or stored < 0.0:
 		return false
-	multipliers[row * column_count() + column] = value
+	multipliers[row * column_count() + column] = stored
 	return true
 
 

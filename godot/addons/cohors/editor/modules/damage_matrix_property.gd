@@ -172,7 +172,9 @@ func _set_cell(row: int, column: int, value: float) -> void:
 	if not next.set_multiplier(row, column, value):
 		return
 	_paint(_cells[row * next.column_count() + column], value)
-	_commit("Set damage multiplier %s vs %s" % [next.damage_types[row], next.armor_classes[column]], next, UndoRedo.MERGE_ENDS)
+	# The resource is in the name: edits of two resources share the global history and must not merge.
+	_commit("Set damage multiplier %s vs %s (%s)" % [next.damage_types[row], next.armor_classes[column], _resource_label()],
+			next, UndoRedo.MERGE_ENDS)
 
 
 func _add(axis: Axis, field: LineEdit) -> void:
@@ -221,6 +223,10 @@ func _commit(action: String, next: DamageMatrixModel, merge := UndoRedo.MERGE_DI
 	undo_redo.commit_action()
 
 
+func _resource_label() -> String:
+	return _resource.resource_path if not _resource.resource_path.is_empty() else "#%d" % _resource.get_instance_id()
+
+
 func _show_error(message: String) -> void:
 	_message.text = message
 	_message.visible = not message.is_empty()
@@ -236,13 +242,16 @@ func _paint(spin: SpinBox, value: float) -> void:
 
 
 func _fill_options(options: OptionButton, names: PackedStringArray) -> void:
-	var previous := options.get_item_text(options.selected) if options.selected >= 0 else ""
+	var previous_index := options.selected
+	var previous := options.get_item_text(previous_index) if previous_index >= 0 else ""
 	options.clear()
 	for item in names:
 		options.add_item(item)
+	if names.is_empty():
+		return
+	# Follow the name through a move; when it is gone (renamed or removed), keep the position.
 	var index := names.find(previous)
-	if names.size() > 0:
-		options.select(index if index >= 0 else 0)
+	options.select(index if index >= 0 else clampi(previous_index, 0, names.size() - 1))
 
 
 static func _button(text: String, tooltip: String, enabled: bool, pressed: Callable) -> Button:

@@ -115,6 +115,8 @@ func test_invalid_indices_and_values_change_nothing() -> void:
 	assert_bool(model.set_multiplier(0, 3, 2.0)).is_false()
 	assert_bool(model.set_multiplier(0, 0, -1.0)).is_false()
 	assert_bool(model.set_multiplier(0, 0, INF)).is_false()
+	# Finite as a 64-bit float, infinite once stored in the float32 cells.
+	assert_bool(model.set_multiplier(0, 0, 1e39)).is_false()
 	assert_array(Array(model.multipliers)).is_equal(Array(_model().multipliers))
 
 
