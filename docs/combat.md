@@ -86,6 +86,32 @@ Types are in `addons/cohors/dotnet/Combat/DamageResolution.cs`.
 Out of scope: damage over time. Shields are absorption layers (next section). Tests: `tests/csharp/DamageResolverTest.cs`,
 `tests/gdscript/test_damage_types.gd`. Demo: the combat demo's red target is heavily armored.
 
+### The damage matrix grid in the inspector (#409)
+
+Selecting a `DamageTypeMatrixResource` in the editor shows one grid in place of the three arrays
+(the `damage_matrix` editor module; `Rounding` and `MinimumDamage` keep their usual editors):
+
+```text
+type \ class   light   heavy   building
+kinetic         1.00    0.25    0.50      <- red cells: below 1 (weak)
+siege           0.50    1.50    2.00      <- green cells: above 1 (strong); grey: 1
+[New damage type] [Add damage type]   [New armor class] [Add armor class]
+Preview: [100] [siege] [heavy]  100 damage of type siege against class heavy: 150
+```
+
+- Rows are damage types and columns armor classes. Each name is an editable field (Enter or leaving
+  the field renames it) with move (↑ ↓ for a type, ← → for a class) and remove (✕) buttons. Adding,
+  removing and moving reshape `Multipliers`, so every other cell keeps its value; new cells are 1.
+  Empty and duplicate names are refused: an id is a name's position, so a second copy would be unreachable.
+- Every edit is one `EditorUndoRedoManager` action that writes `DamageTypes`, `ArmorClasses` and
+  `Multipliers` together. An edit also writes a full-size `Multipliers` (a short array gets its missing
+  cells as 1, extra trailing values are dropped); just opening the resource changes nothing.
+- The preview calls the resource's own `resolve`, so rounding and the minimum are the runtime's. That
+  is why `DamageTypeMatrixResource` is a `[Tool]` script: in the editor a non-tool C# script has no methods.
+- The reshaping lives in `addons/cohors/editor/damage_matrix_model.gd` (`DamageMatrixModel`, no UI).
+  Like every plugin-loaded script it does not name the C# type (#370, #371): it detects the resource by
+  its script path and uses `get`, `set` and `call`. Tests: `tests/gdscript/test_damage_matrix_model.gd`.
+
 ## Absorption layers: shields and barriers (#378)
 
 An energy shield, plating, or a temporary barrier from an ability takes damage before health. A shield has

@@ -10,7 +10,9 @@ using Godot;
 /// row-major: one row per damage type, one column per armor class; a missing cell is 1.
 /// Node entities use it through <c>DamageableComponent.damage_types</c>; C# code calls
 /// <see cref="ToMatrix"/> and hands the result to a <see cref="DamageTypeMatrixResolver"/>.
+/// A tool script, so the editor's grid inspector (#409) can preview hits with <see cref="resolve"/>.
 /// </summary>
+[Tool]
 [GlobalClass]
 [Icon("res://addons/cohors/icons/damage_type_matrix.svg")]
 public partial class DamageTypeMatrixResource : Resource

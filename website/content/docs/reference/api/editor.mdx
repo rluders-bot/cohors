@@ -55,6 +55,16 @@ Extends `RefCounted`. Contracts and events: C-21. Source: `addons/cohors/editor/
 
 - **Methods:** `default_actions() -> Dictionary`, `plan() -> Array[Dictionary]`, `changes(items) -> Array[Dictionary]`, `apply(items) -> PackedStringArray`, `problems(as_errors) -> Array[Dictionary]`, `describe(item) -> String`, `recommended_assembly_name() -> String`, `template_sources() -> PackedStringArray`
 
+### `DamageMatrixModel`
+
+The damage matrix grid without the UI (#409): the damage types, armor classes and row-major multipliers of a `DamageTypeMatrixResource`. Adding, removing, renaming and moving a row or column reshapes the multipliers so every other cell keeps its value; new cells are 1. It reaches the resource only through `get`, `set` and `call` (it detects it by script path), so the editor plugin loads it in a fresh project. The `damage_matrix` editor module shows it as a grid in the inspector, with every edit one `EditorUndoRedoManager` action over the three arrays.
+
+Extends `RefCounted`. Source: `addons/cohors/editor/damage_matrix_model.gd`.
+
+- **Enums:** `Axis` (`DAMAGE_TYPE`, `ARMOR_CLASS`)
+
+- **Methods:** `handles(object) -> bool`, `from_resource(resource) -> DamageMatrixModel`, `from_arrays(types, classes, values) -> DamageMatrixModel`, `to_properties() -> Dictionary`, `apply_to(resource)`, `get_multiplier(row, column) -> float`, `set_multiplier(row, column, value) -> bool`, `name_error(axis, name, index = -1) -> String`, `add(axis, name, at = -1) -> bool`, `rename(axis, index, name) -> bool`, `remove(axis, index) -> bool`, `move(axis, from, to) -> bool`, `preview(resource, amount, damage_type, armor_class) -> String` (the resource's own `resolve`), `color_for(multiplier) -> Color` (red below 1, grey at 1, green above 1)
+
 ### `DebugDock`
 
 The editor debug dock: a read-only view of navigation, movement, vision, simulation, snapshot, and entity state, overlay toggles, and a rolling frame and tick graph.

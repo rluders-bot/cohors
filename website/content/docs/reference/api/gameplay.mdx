@@ -422,7 +422,7 @@ Source: `addons/cohors/dotnet/Combat/DamageModelBridge.cs`.
 
 #### `DamageTypeMatrixResource`
 
-A Resource that authors a damage type table by name: `DamageTypes`, `ArmorClasses`, row-major `Multipliers` (one row per damage type, one column per armor class; missing cells are 1), `Rounding` (`HalfUp`, `Down`, `Up`) and `MinimumDamage` (default 1). Give it to `DamageableComponent.damage_types`; C# code calls `ToMatrix()` for a `DamageTypeMatrix` and `DamageTypeOf`/`ArmorClassOf` for the ids.
+A Resource that authors a damage type table by name: `DamageTypes`, `ArmorClasses`, row-major `Multipliers` (one row per damage type, one column per armor class; missing cells are 1), `Rounding` (`HalfUp`, `Down`, `Up`) and `MinimumDamage` (default 1). Give it to `DamageableComponent.damage_types`; C# code calls `ToMatrix()` for a `DamageTypeMatrix` and `DamageTypeOf`/`ArmorClassOf` for the ids. A tool script: in the editor its inspector is a grid with a `resolve` preview (`DamageMatrixModel`, #409).
 Source: `addons/cohors/dotnet/Combat/DamageTypeMatrixResource.cs`. Contracts and events: C-16.
 
 - **Methods:** `has_damage_type(name) -> bool`, `has_armor_class(name) -> bool`, `get_damage_type_id(name) -> int`, `get_damage_type_name(id) -> String`, `get_multiplier(damageType, armorClass) -> float`, `resolve(amount, damageType, armorClass) -> int`
