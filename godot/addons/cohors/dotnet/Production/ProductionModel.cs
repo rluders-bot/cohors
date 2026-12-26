@@ -110,6 +110,9 @@ public partial class ProductionModel : RefCounted
 	/// <summary><see cref="ProductionStatus"/> as an int: 0 idle, 1 producing, 2 population blocked.</summary>
 	public int get_status() => (int)_queue.Status;
 	public double get_progress() => _queue.Progress;
+	/// <summary>Seconds the item in progress still needs (its whole duration before it starts); 0 when empty.</summary>
+	public double get_remaining_seconds() =>
+		_queue.TryPeek(out var item) ? System.Math.Max(0, item.DurationSeconds - _queue.Elapsed) : 0;
 
 	/// <summary>Handle at <paramref name="index"/>, or -1.</summary>
 	public long get_handle(int index) => index >= 0 && index < _queue.Count ? _queue[index].Handle : -1;

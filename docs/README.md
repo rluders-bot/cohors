@@ -23,6 +23,7 @@ Each topic has exactly one home. If two pages disagree, fix the one with lower p
 | Contributors | How do queued, appended, and interrupted unit orders work? | [orders.md](orders.md) |
 | Contributors | How do I write or swap a navigation backend? | [navigation.md](navigation.md) |
 | Contributors | What does the editor debug dock show and how do I add a panel source? | [debug-dock.md](debug-dock.md) |
+| Contributors | How does the in-game developer console run commands, and how is it kept out of release exports? | [dev-console.md](dev-console.md) |
 | Contributors | How do the steering stages turn a target into a velocity? | [movement.md](movement.md) |
 | Contributors | How do I author a formation layout, add a new shape, or order a group into one? | [formation.md](formation.md) |
 | Contributors | How do I get a component from an entity? | [components.md](components.md) |

@@ -17,6 +17,12 @@ extends Node
 ## the entry's population, so the third unit waits (population blocked) until one is removed. The demo
 ## never reads a framework field that starts with an underscore. Time advances in step(), a fixed
 ## step, so a run is the same on every machine and tests call it directly.
+##
+## Developer console (#403): backquote opens a DevConsoleOverlay whose commands are the framework's
+## (DevConsoleCommands) over this demo's modules: `give gold 1000`, `pop 10`, `spawn footman [team]
+## [count]` at the cursor, `finish`, `speed 4`, `pause`, `step [n]`, `reveal` / `fog on|off` for the
+## VisionManager's fog. The demo is the clock (set_time_scale ... advance_ticks), as it owns the fixed step.
+## Every line reaches `debug_channel` as CONSOLE_COMMAND, logged in `log_console`.
 
 const STEP := 1.0 / 30.0
 const START_GOLD := 120
@@ -35,6 +41,8 @@ const MINE_GROUND := Vector2(5, 0)
 const ROCKS := Rect2(-3, -1, 1, 2)
 ## Right-click this close to the mine (world units) rallies to the mine instead of the ground.
 const MINE_PICK_RADIUS := 1.5
+## Vision cells of the demo's fog (VisionManager.fog_size).
+const FOG_SIZE := Vector2i(16, 8)
 
 @export_enum("2D:2", "3D:3") var dimension := 2
 ## Steps itself from _process when true; tests turn it off and call step().
@@ -62,6 +70,18 @@ var log_economy: Array[StringName] = []
 ## Every economy event, for tests that read payloads (STOCK_CHANGED).
 var economy_events: Array[GameEvent] = []
 var log_production: Array[StringName] = []
+## The developer console (#403) and where its lines go (E-12).
+var console_overlay: DevConsoleOverlay
+var debug_channel := EventChannel.new()
+## Every CONSOLE_COMMAND line run, in order.
+var log_console: Array[String] = []
+## The fog `reveal` and `fog` change (it steps itself; the demo has no viewers).
+var vision: VisionManager
+## Fixed steps run so far.
+var tick := 0
+## The clock the console drives: simulated seconds per real second, and whether _process steps.
+var time_scale := 1.0
+var paused := false
 
 var _acc := 0.0
 var _harvest_timer := 0.0
@@ -92,16 +112,20 @@ func _ready() -> void:
 	world.block(ROCKS)
 	_make_mine()
 	_make_rally_markers()
+	_make_vision()
 	var layer := CanvasLayer.new()
 	layer.add_child(_label)
 	add_child(layer)
+	_make_console()
 	_refresh()
 
 
 func _process(delta: float) -> void:
 	if not autoplay:
 		return
-	_acc += delta
+	if paused:
+		return
+	_acc += delta * time_scale
 	while _acc >= STEP:
 		_acc -= STEP
 		step()
@@ -172,6 +196,54 @@ func place_building(ground: Vector2) -> bool:
 	production.set_rally_target(mine_host.entity_id, GenreDemoView.from_ground(dimension, MINE_GROUND))
 	_refresh()
 	return true
+
+
+## The clock of the console's speed, pause and step (DevConsoleCommands.register_time).
+func set_time_scale(scale: float) -> void:
+	time_scale = maxf(scale, 0.0)
+
+
+func get_time_scale() -> float:
+	return time_scale
+
+
+func set_paused(value: bool) -> void:
+	paused = value
+
+
+func is_paused() -> bool:
+	return paused
+
+
+func advance_ticks(count: int) -> void:
+	for i in count:
+		step()
+
+
+## The ground point under the mouse; next to the building's door (or the map centre) when the mouse is
+## not over the ground, so `spawn` always has a place.
+func cursor_ground() -> Vector2:
+	var ground := GenreDemoView.screen_to_ground(dimension, get_viewport(), get_viewport().get_mouse_position())
+	if ground.is_finite():
+		return ground
+	return BUILDING_GROUND + Vector2(0, 1.5) if building != null else Vector2.ZERO
+
+
+## Makes one unit of `entry` for `team` standing at `ground`, as production does, and takes its population.
+func spawn_unit(entry: CatalogEntry, team: int, ground: Vector2) -> Node:
+	if entry == null or entry.scene == null:
+		return null
+	var unit := entry.scene.instantiate()
+	add_child(unit)
+	GenreDemoView.marker(dimension, unit, Color(0.3, 0.6, 0.9), 0.9)
+	GenreDemoView.place(dimension, unit, ground)
+	units.append(unit)
+	_next_entity += 1
+	var id := EntityId.pack(_next_entity, 1)
+	unit_ids.append(id)
+	population.add(id, team, 0, entry.population)
+	_refresh()
+	return unit
 
 
 ## The catalog entry of the produced unit.
@@ -245,6 +317,7 @@ func step() -> void:
 		_step_unit(unit)
 	if production != null:
 		production.advance(STEP)
+	tick += 1
 	_refresh()
 
 
@@ -280,6 +353,29 @@ func _on_rally_changed(_rally: Dictionary) -> void:
 	rally_markers.markers.set_rally(building.entity_id, production.rally_route())
 
 
+func _make_vision() -> void:
+	vision = VisionManager.new()
+	vision.fog_size = FOG_SIZE
+	add_child(vision)
+
+
+func _make_console() -> void:
+	console_overlay = DevConsoleOverlay.new()
+	debug_channel.domain = &"debug"
+	debug_channel.warn_without_listeners = false
+	debug_channel.subscribe(func(e: GameEvent) -> void: log_console.append(e.payload["line"]))
+	console_overlay.events = debug_channel
+	add_child(console_overlay)
+	var console := console_overlay.console
+	console.local_team = TEAM
+	DevConsoleCommands.register_economy(console, economy, PackedStringArray(["gold"]))
+	DevConsoleCommands.register_population(console, population)
+	DevConsoleCommands.register_spawn(console, catalog, spawn_unit, cursor_ground)
+	DevConsoleCommands.register_vision(console, vision)
+	DevConsoleCommands.register_time(console, self)
+	DevConsoleCommands.register_finish(console, func() -> Array: return [production] if production != null else [])
+
+
 func _make_mine() -> void:
 	var host := _make_host(MINE_GROUND)
 	mine_host = host
@@ -304,20 +400,12 @@ func _make_host(ground: Vector2) -> Node:
 
 ## The game's spawner: the unit appears on the exit cell and walks to the rally (a point: a move; the
 ## mine: walk there and harvest). No free cell: it waits on the building's doorstep.
-func _on_produced(scene: PackedScene, exit: Vector2, rally: Dictionary) -> void:
-	var unit := scene.instantiate()
-	add_child(unit)
-	GenreDemoView.marker(dimension, unit, Color(0.3, 0.6, 0.9), 0.9)
+func _on_produced(_scene: PackedScene, exit: Vector2, rally: Dictionary) -> void:
 	var spawn := GenreDemoView.to_ground(dimension, exit) if exit != Vector2.INF else BUILDING_GROUND + Vector2(0, 1.5)
-	GenreDemoView.place(dimension, unit, spawn)
+	# The unit takes the population its production reserved.
+	var unit := spawn_unit(unit_entry(), TEAM, spawn)
 	if rally["kind"] != ProductionComponent.RALLY_NONE and rally["position"] != Vector2.INF:
 		_unit_targets[unit] = GenreDemoView.to_ground(dimension, rally["position"])
-	units.append(unit)
-	# The unit takes the population its production reserved.
-	_next_entity += 1
-	var id := EntityId.pack(_next_entity, 1)
-	unit_ids.append(id)
-	population.add(id, TEAM, 0, unit_entry().population)
 	unit_produced.emit(unit)
 	_refresh()
 
@@ -345,13 +433,14 @@ func _refresh() -> void:
 	if production != null:
 		rally = {ProductionComponent.RALLY_NONE: "none", ProductionComponent.RALLY_POINT: "point",
 			ProductionComponent.RALLY_ENTITY: "mine"}[production.get_rally()["kind"]]
-	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d (%d harvesting) | rally %s\nB: place building  Q: queue a unit  K: remove a unit  right-click: rally (ground or mine)" % [
+	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d (%d harvesting) | rally %s | fog %s | speed %.2f%s\nB: place building  Q: queue a unit  K: remove a unit  right-click: rally (ground or mine)  `: console" % [
 		gold() if economy != null else 0, mine.resource_amount if mine != null else 0,
 		"yes" if building != null else "no",
 		population.used(TEAM) if population != null else 0, population.capacity(TEAM) if population != null else 0,
 		production.get_count() if production != null else 0,
 		(production.get_progress() * 100.0) if production != null else 0.0,
-		" population blocked" if blocked else "", units.size(), _unit_harvests.size(), rally]
+		" population blocked" if blocked else "", units.size(), _unit_harvests.size(), rally,
+		"revealed" if vision != null and vision.reveal_fog else "on", time_scale, " paused" if paused else ""]
 
 
 class HostNode2D extends Node2D:

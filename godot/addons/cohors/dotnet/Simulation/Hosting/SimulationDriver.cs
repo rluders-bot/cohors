@@ -32,6 +32,7 @@ public partial class SimulationDriver : Node
 	private FixedStepAccumulator? _accumulator;
 
 	private double _tickRate = FixedStepAccumulator.DefaultTickRate;
+	private double _timeScale = 1.0;
 
 	/// <summary>
 	/// Fixed steps per second. Setting it before units exist rebuilds a lazily created world and accumulator
@@ -55,6 +56,18 @@ public partial class SimulationDriver : Node
 
 	/// <summary>Stops the automatic stepping from <c>_Process</c>; <see cref="step_once"/> still works.</summary>
 	[Export] public bool Paused { get; set; }
+
+	/// <summary>
+	/// How fast simulated time runs against frame time (the developer console's <c>speed</c>, #403): the
+	/// accumulator advances by <c>delta * TimeScale</c>, so the step stays fixed and only the steps per frame
+	/// change, still capped by <see cref="MaxCatchUpSteps"/>. Values that are not finite or below 0 are stored as 0.
+	/// </summary>
+	[Export(PropertyHint.Range, "0,16,0.25,or_greater")]
+	public double TimeScale
+	{
+		get => _timeScale;
+		set => _timeScale = double.IsFinite(value) && value > 0 ? value : 0;
+	}
 
 	/// <summary>
 	/// Index of the first unit ID (<see cref="SimulationConfig.FirstIndex"/>), set before the world is
@@ -127,7 +140,7 @@ public partial class SimulationDriver : Node
 		{
 			return;
 		}
-		var steps = Accumulator.Advance(delta);
+		var steps = Accumulator.Advance(delta * _timeScale);
 		for (var i = 0; i < steps; i++)
 		{
 			World.Step();
@@ -140,6 +153,30 @@ public partial class SimulationDriver : Node
 
 	/// <summary>Runs exactly one world step, regardless of frame time.</summary>
 	public void step_once() => World.Step();
+
+	// The clock the developer console drives (DevConsoleCommands.register_time, #403).
+	public void set_time_scale(double scale) => TimeScale = scale;
+	public double get_time_scale() => TimeScale;
+	public void set_paused(bool paused) => Paused = paused;
+	public bool is_paused() => Paused;
+
+	/// <summary>
+	/// Runs <paramref name="count"/> world steps now and emits <c>stepped</c> once for them, as a frame of
+	/// <c>_Process</c> would, so whatever follows the tick (production, vision) steps too. The console's
+	/// <c>step</c>; works while <see cref="Paused"/>. A count below 1 does nothing.
+	/// </summary>
+	public void advance_ticks(int count)
+	{
+		if (count < 1)
+		{
+			return;
+		}
+		for (var i = 0; i < count; i++)
+		{
+			World.Step();
+		}
+		EmitSignal(SignalName.stepped, (long)World.Tick, count, 0);
+	}
 
 	public long get_tick() => (long)World.Tick;
 	public int get_unit_count() => World.UnitCount;

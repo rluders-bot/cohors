@@ -27,7 +27,7 @@ cohors/
 │   │   ├── dotnet/<Module>/      # C# side per module: Attributes, Combat, Construction, Core, Economy, Environment,
 │   │   │                         # Formation, Gameplay, Logistics, Movement, Navigation, Presentation, Production,
 │   │   │                         # Requirements, Simulation, Spatial, Tasks, Teams, Unlocks, Upgrades, Vision
-│   │   ├── editor/  debug/       # editor modules, validation, project setup, script and scene templates, debug dock, viewport gizmos; navigation overlays
+│   │   ├── editor/  debug/       # editor modules, validation, project setup, script and scene templates, debug dock, viewport gizmos; navigation overlays; dev console
 │   │   ├── icons/                # editor icons of the public nodes and Resources (style, licence: README.md)
 │   │   ├── native/               # the built GDExtension (not committed; tools/ci/build-native.sh)
 │   │   ├── plugin.cfg  plugin.gd # plugin entry
@@ -71,7 +71,7 @@ cohors/
 │   │   ├── features/<module>/              # navigation, movement, formation, combat, vision,
 │   │   │                                   # resource, construction, simulation, presentation/{2d,3d}
 │   │   ├── dotnet/<Module>/                # C# per-module sources (M0-02 onward, ADR-024)
-│   │   ├── debug/  editor/                 # (M2-11, M5-05, M7-01, M7-02)
+│   │   ├── debug/  editor/                 # (M2-11, M5-05, M7-01, M7-02, #403)
 │   │   └── bin/                            # native binaries, built, not committed (M2-08)
 │   ├── tests/{gdscript,csharp,data,fixtures}/  # (M0-04)
 │   ├── benchmarks/                         # harness and workload scenes (M0-05, M0.5-01)

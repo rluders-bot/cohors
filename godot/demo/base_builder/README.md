@@ -26,4 +26,13 @@ A unit appears on the first free cell around the building's footprint that `Prod
 the demo's placement adapter (`base_builder_world.gd`); the rocks east of the building block the nearest cells,
 so the first unit steps out at the corner just past them.
 
+**Developer console (#403).** Backquote (the key left of 1) opens a `DevConsoleOverlay` with the framework's
+commands over the demo's modules (`DevConsoleCommands`): `give gold 1000`, `pop 10`, `spawn footman [team]
+[count]` at the cursor (next to the building when the mouse is off the ground), `finish` the unit in
+production, `speed 4`, `pause`, `step [n]`, and `reveal` / `fog on|off` for the demo's `VisionManager` fog
+(the label shows its state; the demo draws no fog overlay). The demo is the clock of `speed`, `pause` and
+`step`, since it owns the fixed step. Every line is in the console's log and
+reaches the debug channel as `CONSOLE_COMMAND`. Tab completes, Up/Down walk the history, `bind F5 give gold
+100` binds a key.
+
 See [docs/tutorials/genre-demos.md](../../../docs/tutorials/genre-demos.md).

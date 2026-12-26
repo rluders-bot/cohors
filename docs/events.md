@@ -66,10 +66,11 @@ Use the constants; never write the names as raw strings.
 | E-04 | `DAMAGE_ABSORBED` | valid `subject` (the target); `payload.amount`, `layer`, `remaining`: `int` (what one absorption layer took, its key and its value after the hit), plus `payload.damage_type` and `payload.kind` of the hit (as for `DAMAGE_APPLIED`, #393); `other` is the attacker; one per layer a hit reached, before the `DAMAGE_APPLIED` of the same hit (#378, see [combat.md](combat.md#absorption-layers-shields-and-barriers-378)) |
 | E-04 | `SHIELD_BROKEN`, `SHIELD_RESTORED` | valid `subject`; `payload.layer`: `int`; BROKEN once by the hit that took the layer to zero (`other` is the attacker; `payload.damage_type` and `payload.kind` of that hit, #393), RESTORED once when it regenerates above zero (#378) |
 | E-11 | `OWNERSHIP_CHANGED` | `subject` (the entity), `other` (the actor or `INVALID`); `payload.previous_owner`, `new_owner`, `tick`, `revision`: `int` (sent by `OwnershipService`, see [ownership.md](ownership.md)) |
+| E-12 | `CONSOLE_COMMAND` | no subject; `payload.line`, `command`, `output`: `String`, `args`: `Array` of `String`, `ok`: `bool`; one per line the developer console runs, also a failed one (sent by `DevConsole`, see [dev-console.md](dev-console.md), #403) |
 | E-10 | `MODULE_REGISTERED` | `payload.module`: `String` (sent by `ModuleRegistry`, see [modules.md](modules.md)) |
 | E-10 | `MODULE_WARNING` | `payload.module`, `payload.message`: `String`; `payload.other` names the second module |
 
-`GameEvents.DOMAINS` groups the events into the `entity`, `selection`, `orders`, `combat`, and `framework`
+`GameEvents.DOMAINS` groups the events into the `entity`, `selection`, `orders`, `combat`, `framework`, and `debug`
 domains, one channel each. Any other non-empty name is a custom event with no extra requirements. Selection (M1-08)
 and commands (M1-09) start emitting these events in their tasks.
 

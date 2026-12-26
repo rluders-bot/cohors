@@ -1,0 +1,74 @@
+---
+title: Developer console
+description: An in-game console to give resources, spawn units, reveal the map and change the tick speed while you test, kept out of release exports.
+---
+
+<Status state="done" milestone="#403" />
+
+The developer console gets a running game into the state you want to test: more resources, a unit at the
+cursor, the map revealed, a building finished, time sped up. It is a `DevConsoleOverlay` node (the UI) over
+a `DevConsole` (the commands), and it is **off in release exports** unless the project turns it on.
+
+## Adding it to a scene
+
+Add a `DevConsoleOverlay`, then register the commands of the modules your scene has:
+
+```gdscript
+var overlay := DevConsoleOverlay.new()
+overlay.events = debug_channel  # optional: every line as CONSOLE_COMMAND
+add_child(overlay)
+var console := overlay.console
+DevConsoleCommands.register_economy(console, economy, PackedStringArray(["gold"]))
+DevConsoleCommands.register_population(console, population)
+DevConsoleCommands.register_spawn(console, catalog, spawn_unit, cursor_ground)
+DevConsoleCommands.register_vision(console, vision_manager)
+DevConsoleCommands.register_time(console, simulation_driver)
+```
+
+Press **backquote** (the key left of 1, `toggle_key`) to open it. **Enter** runs the line, **Tab** completes
+the command or argument, **Up** and **Down** walk the history, **Escape** closes it.
+
+## Commands
+
+| Command | Registered by | Does |
+|---|---|---|
+| `give <resource> <amount> [team]` | `register_economy` | deposits into the team's `EconomyModule` stock (a negative amount withdraws) |
+| `pop <capacity> [team]` | `register_population` | sets the team's `PopulationModule` capacity |
+| `spawn <entry> [team] [count]` | `register_spawn` | calls your spawner with a `Catalog` entry at the cursor |
+| `kill`, `damage <amount>` | `register_combat` | `DamageableComponent.apply_damage` on the selection |
+| `reveal [team]`, `fog on\|off [team]` | `register_vision` | the `VisionManager` fog of the observing team |
+| `speed <factor>`, `pause`, `step [n]` | `register_time` | the tick of a clock: a `SimulationDriver`, or your own fixed step |
+| `finish` | `register_finish` | completes the selected production (`ProductionComponent.finish`) or construction |
+| `cooldowns on\|off` | `register_cooldowns` | calls your cooldown switch |
+| `team <id>` | built in | switches the local player (`local_team_changed`); `[team]` arguments default to it |
+| `help`, `bind <key> <command...>`, `unbind <key>`, `binds`, `clear` | built in | help, key bindings, clearing the log |
+
+`bind F5 give gold 500` runs the line each time F5 is pressed while the console is closed.
+
+A game adds its own command with `register`:
+
+```gdscript
+var heal := func(args: PackedStringArray) -> Variant:
+	if args.is_empty() or not args[0].is_valid_int():
+		return DevConsole.fail("usage: heal <amount>")
+	return "healed %d units" % my_game.heal_selection(int(args[0]))
+console.register(&"heal", heal, "heal <amount>", "Repairs the selected units.")
+```
+
+## Same paths as gameplay
+
+A command calls the module's public API, the one gameplay calls, so the module reports the change as usual:
+`give` raises `STOCK_CHANGED`, `pop` `POPULATION_CHANGED`, `damage` `DAMAGE_APPLIED`, `finish`
+`PRODUCTION_COMPLETED`. The console never writes around a module. Every line run, also a failed one, is in
+the console's log, printed to the output, and sent as `CONSOLE_COMMAND` (E-12, payload `line`, `command`,
+`args`, `ok`, `output`) on the overlay's `events` channel: record that channel to replay a session by running
+the lines again.
+
+## Release exports
+
+`DevConsole.is_available()` is true in the editor and debug exports and false in a release export, unless the
+project setting **`cohors/debug/console_in_release`** is on (the Cohors plugin declares it, off). When it is
+false the overlay builds no UI and takes no input, and the console refuses every line.
+
+The base-builder demo (`demo/base_builder/`) has the console: try `give gold 1000`, `spawn footman`,
+`speed 4` and `reveal`.
