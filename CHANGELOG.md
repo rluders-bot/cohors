@@ -257,6 +257,8 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Fixed
 
+- **Adding an entity prints nothing (#443).** `BaseEntity._ready()` no longer prints a leftover
+  `Calling framework BaseEntity::_ready` debug line for every `UnitEntity` and `BuildingEntity` that enters the tree.
 - **`AreaScatter3D`'s navigation filter works in the editor and with a late grid (#440).** `NavigationGridResource`
   and `NavigationGridRuntime` are tool classes, so the editor places the same cover as the game. A grid that
   arrives after `_ready` fills the filtering layers once, and keeps what `clear_area()` removed before it.
