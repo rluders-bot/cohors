@@ -7,8 +7,9 @@
 
 An example built **only from public modules**, not framework internals: `CollectableComponent` and an
 `EconomyModule` stock (C-17, E-05), a `PopulationModule` (#343), `ProductionComponent` (C-18, E-06) and
-`EventChannel` resources. The scene plays itself (build, then keep one unit queued while gold lasts). Keys:
-**B** place the building, **Q** queue a unit, **K** remove a unit. A worker moves 10 gold every 0.5 s from
+`EventChannel` resources, plus an `UpgradeModule` over an `AttributeBridge` for research. The scene plays itself
+(build, then keep one unit queued while gold lasts). Keys: **B** place the building, **Q** queue a unit, **R**
+research plate armor, **K** remove a unit. A worker moves 10 gold every 0.5 s from
 the mine into the stockpile; a unit costs 40 and takes 2 s. Cancelling a queued unit refunds its cost.
 
 **Game data (#405).** The unit is the `footman` entry of a `Catalog` (`base_builder_catalog_2d.tres` and
@@ -25,5 +26,11 @@ mine the entity rally again; the rally is drawn with the waypoint marker (`Route
 A unit appears on the first free cell around the building's footprint that `ProductionComponent` finds through
 the demo's placement adapter (`base_builder_world.gd`); the rocks east of the building block the nearest cells,
 so the first unit steps out at the corner just past them.
+
+**Research (#444).** **R** (and the autoplay, once the first unit is out) queues the `plate_armor` research in
+the building's queue (`ProductionComponent.request_item`). When it completes, the demo submits it to an
+`UpgradeModule`, which applies it on the next step: it pays 30 gold from the team stock and adds +2 armor (an
+`AttributeBridge` attribute) to every footman, the living ones and each one produced afterwards
+(`UpgradeModule.add_entity`). The label shows the research state.
 
 See [docs/tutorials/genre-demos.md](../../../docs/tutorials/genre-demos.md).

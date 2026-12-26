@@ -17,6 +17,11 @@ extends Node
 ## the entry's population, so the third unit waits (population blocked) until one is removed. The demo
 ## never reads a framework field that starts with an underscore. Time advances in step(), a fixed
 ## step, so a run is the same on every machine and tests call it directly.
+##
+## Research (#444): the building also researches `plate_armor` in the same queue
+## (ProductionComponent.request_item). When the item completes, the UpgradeModule applies it on the next
+## step: it pays RESEARCH_COST gold from the team stock and adds +2 armor (an AttributeBridge attribute) to
+## every footman, those alive and those produced later (UpgradeModule.add_entity).
 
 const STEP := 1.0 / 30.0
 const START_GOLD := 120
@@ -31,6 +36,11 @@ const PRODUCER_KIND := &"barracks"
 const UNIT_SPEED := 4.0
 const BUILDING_GROUND := Vector2(-4, 0)
 const MINE_GROUND := Vector2(5, 0)
+## The upgrade the building researches: a key of the queue and an UpgradeModule definition.
+const RESEARCH_ID := &"plate_armor"
+const RESEARCH_TIME := 1.5
+const RESEARCH_COST := 30
+const ARMOR_BONUS := 2.0
 ## Ground cells east of the building that the placement world blocks.
 const ROCKS := Rect2(-3, -1, 1, 2)
 ## Right-click this close to the mine (world units) rallies to the mine instead of the ground.
@@ -46,6 +56,9 @@ signal unit_produced(unit: Node)
 
 var economy: EconomyModule
 var population: PopulationModule
+## Units' armor (an attribute) and the team's researched upgrades.
+var attributes: AttributeBridge
+var upgrades: UpgradeModule
 var building: Node
 var production: ProductionComponent
 var mine: CollectableComponent
@@ -62,12 +75,15 @@ var log_economy: Array[StringName] = []
 ## Every economy event, for tests that read payloads (STOCK_CHANGED).
 var economy_events: Array[GameEvent] = []
 var log_production: Array[StringName] = []
+## Why each refused research was refused (e.g. "unaffordable").
+var research_refusals: Array[String] = []
 
 var _acc := 0.0
 var _harvest_timer := 0.0
 var _worker := EntityId.pack(900, 1)
 var _label := Label.new()
 var _next_entity := 100
+var _tick := 0
 var _unit_targets := {} # unit -> ground position it walks to
 var _unit_harvests := {} # unit -> true once it is harvesting at the mine
 var _unit_timers := {} # unit -> harvest timer
@@ -80,6 +96,7 @@ func _ready() -> void:
 	economy.stock_changed.connect(_on_stock_changed)
 	population = PopulationModule.new()
 	population.population_changed.connect(_on_population_changed)
+	_make_upgrades()
 	economy_channel.domain = &"economy"
 	production_channel.domain = &"production"
 	economy_channel.warn_without_listeners = false
@@ -109,7 +126,11 @@ func _process(delta: float) -> void:
 	if building == null:
 		place_building(BUILDING_GROUND)
 	elif production.get_count() == 0:
-		queue_unit()
+		# Once the first unit is out, research its armor; otherwise keep producing.
+		if not units.is_empty() and not upgrades.is_owned(TEAM, RESEARCH_ID) and gold() >= RESEARCH_COST:
+			research()
+		else:
+			queue_unit()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -121,6 +142,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				queue_unit()
 			KEY_K:
 				remove_unit()
+			KEY_R:
+				research()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -161,6 +184,7 @@ func place_building(ground: Vector2) -> bool:
 	production.owner = host
 	production.auto_step = false  # step() drives it
 	production.production_completed.connect(_on_produced)
+	production.item_completed.connect(func(key: StringName) -> void: upgrades.submit(TEAM, String(key)))
 	production.production_blocked.connect(func(_scene: PackedScene) -> void: _refresh())
 	production.rally_changed.connect(_on_rally_changed)
 	add_child(host)  # after the owner is set, so the queue configures with the building's EntityId
@@ -188,6 +212,32 @@ func queue_unit() -> bool:
 	return true
 
 
+## Queues the armor research in the building. False when there is no building, it is owned or already
+## queued, or the queue is full. The upgrade pays when it is applied, after the research completes.
+func research() -> bool:
+	if production == null or upgrades.is_owned(TEAM, RESEARCH_ID) or is_researching():
+		return false
+	if not production.request_item(RESEARCH_ID, RESEARCH_TIME):
+		return false
+	_refresh()
+	return true
+
+
+## True while the research is in the building's queue.
+func is_researching() -> bool:
+	if production == null:
+		return false
+	for i in production.get_count():
+		if production.get_item(i) == RESEARCH_ID:
+			return true
+	return false
+
+
+## The armor of the unit at `index` of `units`, as the attribute set evaluates it.
+func armor_of(index: int) -> float:
+	return attributes.evaluate_batch(PackedInt64Array([unit_ids[index]]), attributes.get_attribute_id("armor"))[0]
+
+
 ## Cancels the unit in progress; the building gives the refund back to the stock itself (its reported
 ## refund is 0 for a charged item). Returns the gold that came back, -1 when nothing was cancelled.
 func cancel_unit() -> int:
@@ -208,7 +258,10 @@ func gold() -> int:
 func remove_unit() -> bool:
 	if units.is_empty():
 		return false
-	population.remove(unit_ids.pop_front())
+	var id: int = unit_ids.pop_front()
+	population.remove(id)
+	upgrades.remove_entity(id)
+	attributes.remove_entities(PackedInt64Array([id]))
 	var unit: Node = units.pop_front()
 	_unit_targets.erase(unit)
 	_unit_harvests.erase(unit)
@@ -245,6 +298,9 @@ func step() -> void:
 		_step_unit(unit)
 	if production != null:
 		production.advance(STEP)
+	# The upgrade's tick boundary: research that completed this step is applied (and paid) here.
+	_tick += 1
+	upgrades.step(_tick)
 	_refresh()
 
 
@@ -265,6 +321,21 @@ func _step_unit(unit: Node) -> void:
 		_unit_targets.erase(unit)
 		if next.distance_to(MINE_GROUND) <= MINE_PICK_RADIUS:
 			_unit_harvests[unit] = true
+
+
+func _make_upgrades() -> void:
+	attributes = AttributeBridge.new()
+	attributes.configure([{"id": 0, "key": "armor", "unit": "points", "default": 0.0, "min": 0.0, "max": 100.0}])
+	upgrades = UpgradeModule.new()
+	upgrades.configure(attributes, economy)
+	var problem := upgrades.define({"id": String(RESEARCH_ID), "cost": {"gold": RESEARCH_COST},
+		"modifiers": [{"attribute": "armor", "op": 0, "value": ARMOR_BONUS, "applies_to": String(UNIT_ID)}]})
+	if not problem.is_empty():
+		push_error("base builder: %s" % problem)
+	upgrades.upgrade_applied.connect(func(_team: int, _id: String, _n: int) -> void: _refresh())
+	upgrades.upgrade_refused.connect(func(_team: int, id: String, status: String) -> void:
+		research_refusals.append(status)
+		push_warning("base builder: %s refused (%s)" % [id, status]))
 
 
 func _make_rally_markers() -> void:
@@ -318,6 +389,11 @@ func _on_produced(scene: PackedScene, exit: Vector2, rally: Dictionary) -> void:
 	var id := EntityId.pack(_next_entity, 1)
 	unit_ids.append(id)
 	population.add(id, TEAM, 0, unit_entry().population)
+	# The unit's armor, then everything the team has researched so far.
+	attributes.set_base_batch(PackedInt64Array([id]), attributes.get_attribute_id("armor"), PackedFloat32Array([0.0]))
+	var refused := upgrades.add_entity(id, TEAM, String(UNIT_ID))
+	if not refused.is_empty():
+		push_warning("base builder: the unit got no upgrades: %s" % refused)
 	unit_produced.emit(unit)
 	_refresh()
 
@@ -345,13 +421,14 @@ func _refresh() -> void:
 	if production != null:
 		rally = {ProductionComponent.RALLY_NONE: "none", ProductionComponent.RALLY_POINT: "point",
 			ProductionComponent.RALLY_ENTITY: "mine"}[production.get_rally()["kind"]]
-	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d (%d harvesting) | rally %s\nB: place building  Q: queue a unit  K: remove a unit  right-click: rally (ground or mine)" % [
+	var armor := "owned" if upgrades != null and upgrades.is_owned(TEAM, RESEARCH_ID) else ("researching" if is_researching() else "-")
+	_label.text = "gold %d | mine %d | building %s | population %d/%d | queue %d (%.0f%%)%s | units %d (%d harvesting) | rally %s | plate armor %s\nB: place building  Q: queue a unit  R: research plate armor  K: remove a unit  right-click: rally (ground or mine)" % [
 		gold() if economy != null else 0, mine.resource_amount if mine != null else 0,
 		"yes" if building != null else "no",
 		population.used(TEAM) if population != null else 0, population.capacity(TEAM) if population != null else 0,
 		production.get_count() if production != null else 0,
 		(production.get_progress() * 100.0) if production != null else 0.0,
-		" population blocked" if blocked else "", units.size(), _unit_harvests.size(), rally]
+		" population blocked" if blocked else "", units.size(), _unit_harvests.size(), rally, armor]
 
 
 class HostNode2D extends Node2D:
