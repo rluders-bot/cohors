@@ -184,6 +184,130 @@ func test_navigation_filter_reads_the_live_runtime_and_needs_a_grid() -> void:
 		assert_float(point.x).is_greater_equal(5.0)
 
 
+func test_a_grid_that_arrives_after_ready_regenerates_once() -> void:
+	# #440: a runtime that gets its Grid late, and a grid resource filled late, fill the layer without a
+	# manual regenerate(); later cell changes do not regenerate (clear_area() is for that).
+	var runtime: Node = load(RUNTIME).new()
+	_world.add_child(runtime)
+	var layer := _layer(1.0)
+	layer.navigation_filter = AreaScatterLayer.NavigationFilter.WALKABLE
+	var from_runtime := _scatter(func(s: AreaScatter3D) -> void:
+		s.navigation_runtime_path = NodePath("../" + runtime.name), layer)
+	var blocked := _layer(1.0, 9)
+	blocked.navigation_filter = AreaScatterLayer.NavigationFilter.BLOCKED
+	var empty_grid: Resource = load(GRID_RESOURCE).new()
+	var from_grid := _scatter(func(s: AreaScatter3D) -> void: s.navigation_grid = empty_grid, blocked)
+	await get_tree().process_frame
+	assert_int(from_runtime.instance_count()).is_equal(0)
+	assert_int(from_grid.instance_count()).is_equal(0)
+	var generations := {from_runtime: 0, from_grid: 0}
+	for scatter: AreaScatter3D in generations:
+		scatter.generated.connect(func(_count: int, _capped: bool) -> void: generations[scatter] += 1)
+	runtime.set("Grid", _grid())
+	var filled: Resource = _grid()
+	empty_grid.Data = filled.Data
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_int(from_runtime.instance_count()).is_between(150, 250)
+	assert_int(from_grid.instance_count()).is_between(150, 250)
+	for point in _points(from_grid):
+		assert_float(point.x).is_less(0.0)
+	assert_dict(generations).is_equal({from_runtime: 1, from_grid: 1})
+	var count := from_runtime.instance_count()
+	runtime.set_area_blocked(Rect2(0, -10, 10, 20), true)
+	empty_grid.Data = PackedByteArray()
+	empty_grid.Data = filled.Data
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_dict(generations).is_equal({from_runtime: 1, from_grid: 1})
+	assert_int(from_runtime.instance_count()).is_equal(count)
+
+
+func test_the_late_regeneration_keeps_what_clear_area_removed() -> void:
+	# #440 review: a game clears cover under its first buildings before it fills the grid; the automatic
+	# regeneration when the grid arrives must not bring that cover back, in any layer.
+	var runtime: Node = load(RUNTIME).new()
+	_world.add_child(runtime)
+	var walkable := _layer(1.0, 11)
+	walkable.navigation_filter = AreaScatterLayer.NavigationFilter.WALKABLE
+	var scatter := _scatter(func(s: AreaScatter3D) -> void:
+		s.navigation_runtime_path = NodePath("../" + runtime.name)
+		s.layers = [_layer(1.0), walkable])
+	await get_tree().process_frame
+	var cleared := Rect2(2, -5, 6, 10)
+	assert_int(scatter.clear_area(cleared)).is_greater(0)
+	var reported := [-1]
+	scatter.generated.connect(func(placed: int, _capped: bool) -> void: reported[0] = placed)
+	runtime.set("Grid", _grid())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# One automatic regeneration, and it reports the count after clearing again.
+	assert_int(reported[0]).is_equal(scatter.instance_count())
+	var walkable_points := 0
+	for point in _points(scatter):
+		assert_bool(cleared.has_point(point)).override_failure_message("instance back at %s" % point).is_false()
+		if point.x >= 0.0:
+			walkable_points += 1
+	assert_int(walkable_points).is_greater(0)
+	# A manual regeneration brings everything back, as documented.
+	scatter.regenerate()
+	assert_bool(_points(scatter).any(func(point: Vector2) -> bool: return cleared.has_point(point))).is_true()
+
+
+func test_a_setting_change_while_waiting_for_the_grid_keeps_the_cleared_area() -> void:
+	# #472 review: a queued regeneration while the grid is still missing (a setting change or a move)
+	# must not drop what clear_area() removed, so the late-grid regeneration clears it again.
+	var runtime: Node = load(RUNTIME).new()
+	_world.add_child(runtime)
+	var walkable := _layer(1.0, 11)
+	walkable.navigation_filter = AreaScatterLayer.NavigationFilter.WALKABLE
+	var scatter := _scatter(func(s: AreaScatter3D) -> void:
+		s.navigation_runtime_path = NodePath("../" + runtime.name)
+		s.layers = [_layer(1.0), walkable])
+	await get_tree().process_frame
+	var cleared := Rect2(2, -5, 6, 10)
+	assert_int(scatter.clear_area(cleared)).is_greater(0)
+	scatter.size = Vector2(20.0, 20.0)  # a setting change queues a regeneration
+	await get_tree().process_frame
+	runtime.set("Grid", _grid())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for point in _points(scatter):
+		assert_bool(cleared.has_point(point)).override_failure_message("instance back at %s" % point).is_false()
+
+
+func test_an_emptied_runtime_grid_does_not_regenerate_every_frame() -> void:
+	# #440 review: the per-frame check and the regeneration must agree on whether a grid is there.
+	var runtime: Node = load(RUNTIME).new()
+	runtime.set("Grid", _grid())
+	_world.add_child(runtime)
+	var layer := _layer(1.0)
+	layer.navigation_filter = AreaScatterLayer.NavigationFilter.WALKABLE
+	var scatter := _scatter(func(s: AreaScatter3D) -> void:
+		s.navigation_runtime_path = NodePath("../" + runtime.name), layer)
+	var generations := [0]
+	scatter.generated.connect(func(_count: int, _capped: bool) -> void: generations[0] += 1)
+	(runtime.get("Grid") as Resource).set("Data", PackedByteArray())
+	scatter.regenerate()
+	for i in 20:
+		await get_tree().process_frame
+	assert_int(generations[0]).is_less_equal(2)
+
+
+func test_a_filtered_layer_without_a_grid_warns_once_at_run_time() -> void:
+	var layer := _layer(1.0)
+	layer.navigation_filter = AreaScatterLayer.NavigationFilter.WALKABLE
+	var scatter := _scatter(Callable(), layer)
+	var plain := _scatter()
+	assert_bool(scatter._warned_no_navigation).is_false()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(scatter._warned_no_navigation).is_true()
+	assert_bool(scatter.is_processing()).is_true()
+	assert_bool(plain._warned_no_navigation).is_false()
+	assert_bool(plain.is_processing()).is_false()
+
+
 func test_clear_area_removes_instances_in_a_world_rectangle() -> void:
 	var scatter := _scatter(func(s: AreaScatter3D) -> void:
 		s.position = Vector3(100, 0, 50)
