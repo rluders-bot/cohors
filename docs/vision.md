@@ -413,3 +413,53 @@ path are deleted here instead of being extended; the zero-node requirement of M5
 unconditional (`test_no_legacy_vision_path_remains`).
 
 Tests: `tests/gdscript/test_vision_parity.gd`, `tests/gdscript/test_vision_manager.gd`.
+
+## Team memory: seen enemies and danger (#454)
+
+A computer player that respects fog forgets an enemy the moment it leaves sight; vision keeps explored
+cells, not what was seen there. `TeamMemory` (`addons/cohors/dotnet/Vision/TeamMemory.cs`, GDScript face
+`TeamMemoryBridge`) keeps, per team, what its units learned and where it lost them.
+
+- **Sightings.** Each update, for each team, every entity of another team that the team sees now is written
+  with its position, the tick, its team and the game's `kind` number. Memory reads visibility only through
+  `ITeamSight` (`VisionBackendSight` over the vision backend), so a hidden enemy never reaches it, and a
+  remembered one keeps its last seen place while it moves out of sight.
+- **Forgetting.** A sighting not refreshed in an update is dropped when the team sees its place now (the place
+  is empty, or the entity is gone), or after `SightingExpiryTicks` unseen ticks (0: never). A permanent
+  sighting (a building) never expires, but still clears when its place is seen empty. `ReportDeath(id, x, y)`
+  drops the sighting for each team that sees the death (the entity or the place); a team that did not see it
+  keeps the sighting until it looks.
+- **Danger map.** A coarse float grid per team (its own size, cell size and origin). `AddDanger(team, x, y,
+  amount, radius)` puts all of `amount` in the point's cell and amount × (1 − d / radius) in every cell whose
+  centre is within `radius`; negative amounts lower it, never below zero. The game decides what feeds it (a
+  loss, a known enemy with its strength and reach). Each update subtracts `DangerFadePerTick` × the ticks
+  since the last one. Reads: the value at a point, and the safest or most dangerous cell whose centre lies in
+  a rectangle (ties: nearest the rectangle's centre, then row-major).
+- **Path cost.** `DangerCostOverlay` is an `IGridCostOverlay` for `GridPathfinder.Find`: entering a navigation
+  cell costs danger × weight more (100 = one normal cell; capped), so a scout or worker routes around a place
+  where others died. `TeamMemoryBridge.find_path(navigation, team, from, to, weight)` runs one such query on a
+  `GridNavigationBackend`, always on the managed pathfinder; the backend's own queries, the native pathfinder
+  and the flow fields are unchanged. The overlay is never negative, so A* stays admissible.
+- **Ticks and determinism.** `Update` runs at most once per `UpdateInterval` ticks (`IsDue`). There is no clock
+  and no randomness; reads are in ascending packed ID or row-major order; the fade is a linear subtraction, so
+  results do not depend on `pow` rounding across platforms.
+
+Feeding: set `VisionManager.team_memory` to a configured `TeamMemoryBridge` (with the manager's
+`team_count`). At each due step the manager hands it every tracked entity with a team, after the vision
+compute, in one call of packed arrays. An entity's kind is its `memory_kind` property (0 without one); a
+`BuildingEntity`, or an entity with `memory_permanent` true, is permanent. Simulation units are fed with
+kind 0. Deaths are game events, so the game calls `report_death(id, position, vision.get_vision_grid())`
+before the entity leaves vision; without it a seen death still clears on the next update, because the place
+is visible and empty.
+
+Presentation: `DangerMapOverlay2D` / `DangerMapOverlay3D` (`addons/cohors/debug/`) draw a team's danger cells
+and a cross per sighting; they join the vision overlay group, so the debug dock toggles them. The `Minimap`
+draws a hollow "last seen here" mark at each remembered enemy that is out of sight (`show_last_seen`).
+
+Tests: `tests/csharp/TeamMemoryTest.cs` (seen, hidden, moved while hidden, place seen empty, seen dying,
+unseen death, expiry and permanent sightings, interval, fading, falloff, extremes, the path overlay, two teams
+with different knowledge, determinism) and `tests/gdscript/test_team_memory.gd` (the manager feed, the bridge,
+`find_path`, the overlays, the minimap marks).
+
+Cost: [performance/team-memory/report.md](performance/team-memory/report.md). With 1,000 entities in two
+teams one update costs about 1.4 ms p50 in a Debug build, against about 21 ms for the vision compute it reads.

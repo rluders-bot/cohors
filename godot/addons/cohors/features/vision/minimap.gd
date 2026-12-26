@@ -6,7 +6,8 @@ extends TextureRect
 ## (the same one the main view uses), and markers come from the EntityRegistry (C-01) filtered by
 ## VisionManager.is_entity_visible, so a live enemy outside vision is never drawn. Selection rings come
 ## from the SelectionManager (E-02 state). Markers are drawn in this control's own canvas pass; no node
-## is created per unit.
+## is created per unit. With the manager's `team_memory` set, remembered enemies out of sight get a hollow
+## "last seen here" mark at their last known place (`show_last_seen`), never at where they are now.
 ##
 ## Input: a left click or left drag centres `camera` on the point under the cursor, and any mouse button
 ## press emits `minimap_clicked` so a game can map, say, right click to a move order. With a `camera`
@@ -38,6 +39,9 @@ signal minimap_clicked(world_position : Vector2, button : int)
 ## Optional: the CameraController (3D) or CameraController2D the minimap pans and outlines. Without one,
 ## the footprint is not drawn and clicks only emit `minimap_clicked`.
 @export var camera : Node
+## Draws a hollow "last seen here" mark at every enemy the observing team remembers but does not see now. Needs
+## the vision manager's `team_memory` (#454).
+@export var show_last_seen : bool = true
 ## Height of the ground plane in 3D: the footprint is projected onto it and panning centres on it.
 @export var ground_height : float = 0.0
 @export var footprint_color : Color = Color("f0dbaf")
@@ -64,6 +68,9 @@ var _marker_colors : PackedColorArray = PackedColorArray()
 var _marker_selected : PackedByteArray = PackedByteArray()
 ## Camera footprint of the last refresh, in minimap coordinates (0..1 of the map); empty when not drawn.
 var _footprint : PackedVector2Array = PackedVector2Array()
+var _last_seen_ids : PackedInt64Array = PackedInt64Array()
+var _last_seen_uv : PackedVector2Array = PackedVector2Array()
+var _last_seen_colors : PackedColorArray = PackedColorArray()
 
 ## The fog texture, multiplied over the minimap background.
 var fog_texture : Texture2D :
@@ -99,6 +106,9 @@ func refresh() -> void:
 	_marker_uv.clear()
 	_marker_colors.clear()
 	_marker_selected.clear()
+	_last_seen_ids.clear()
+	_last_seen_uv.clear()
+	_last_seen_colors.clear()
 	_footprint = camera_footprint()
 	if vision_manager == null or vision_manager.get_vision_grid() == null:
 		queue_redraw()
@@ -114,7 +124,22 @@ func refresh() -> void:
 			var team = entity.get("team")
 			_add_marker(id, uv, _team_color(entity, int(team) if team != null else 0))
 	_add_simulation_markers()
+	_add_last_seen_markers()
 	queue_redraw()
+
+
+# Remembered enemies (TeamMemoryBridge sightings of the observing team) that are not in sight now.
+func _add_last_seen_markers() -> void:
+	var memory : RefCounted = vision_manager.team_memory
+	if not show_last_seen or memory == null:
+		return
+	for sighting in memory.get_sightings(vision_manager.observing_team):
+		var id : int = sighting["id"]
+		if vision_manager.is_entity_visible(id):
+			continue
+		_last_seen_ids.append(id)
+		_last_seen_uv.append(world_to_minimap(sighting["position"]))
+		_last_seen_colors.append(_team_color(null, int(sighting["team"])))
 
 
 func _add_simulation_markers() -> void:
@@ -229,6 +254,11 @@ func get_marker_ids() -> PackedInt64Array:
 	return _marker_ids
 
 
+## The remembered enemies the last refresh marked "last seen here", in sighting order.
+func get_last_seen_ids() -> PackedInt64Array:
+	return _last_seen_ids
+
+
 ## Color of the marker for `id`; Color.TRANSPARENT when there is none.
 func get_marker_color(id : int) -> Color:
 	var i := _marker_ids.find(id)
@@ -294,6 +324,9 @@ func _draw() -> void:
 		draw_rect(Rect2(at - Vector2.ONE * marker_size * 0.5, Vector2.ONE * marker_size), _marker_colors[i])
 		if _marker_selected[i] == 1:
 			draw_arc(at, marker_size, 0.0, TAU, 16, selection_color, 1.0)
+	for i in _last_seen_ids.size():
+		var at := _last_seen_uv[i] * area
+		draw_rect(Rect2(at - Vector2.ONE * marker_size * 0.5, Vector2.ONE * marker_size), _last_seen_colors[i], false, 1.0)
 	if _footprint.size() == 4:
 		var outline := PackedVector2Array()
 		for corner in _footprint:

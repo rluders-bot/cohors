@@ -22,6 +22,7 @@ public partial class GridNavigationBackend : NavigationBackend
 	private FlowFieldCache? _flowCache;
 	private FlowFieldCache<NativeFlowField>? _nativeFlowCache;
 	private NativeGridPathfinder? _native;
+	private IGridCostOverlay? _overlay;
 
 	/// <summary>The live grid; takes precedence over <see cref="Grid"/>.</summary>
 	[Export]
@@ -120,6 +121,24 @@ public partial class GridNavigationBackend : NavigationBackend
 	}
 
 	public override Variant get_revision() => (long)(World?.Revision ?? 0UL);
+
+	/// <summary>
+	/// <see cref="NavigationBackend.find_path"/> with an extra cost per entered cell from <paramref name="overlay"/>
+	/// (#454: <c>TeamMemoryBridge.find_path</c>). Always runs on the managed pathfinder, which is the one that takes
+	/// an overlay; the native one and the flow fields are not affected.
+	/// </summary>
+	internal Variant FindPathWithOverlay(Variant from, Variant to, IGridCostOverlay overlay)
+	{
+		_overlay = overlay;
+		try
+		{
+			return find_path(from, to);
+		}
+		finally
+		{
+			_overlay = null;
+		}
+	}
 
 	/// <summary>A point is walkable when its cell is in the grid and not blocked; without a grid, all is.</summary>
 	protected override bool IsWalkablePoint(Vector2 point, float height) =>
@@ -323,9 +342,9 @@ public partial class GridNavigationBackend : NavigationBackend
 		}
 		var start = world.WorldToCell(from.X, from.Y);
 		var goal = world.WorldToCell(to.X, to.Y);
-		LastResult = UsesNative
+		LastResult = UsesNative && _overlay == null
 			? NativeFinder().FindMany(world, new[] { (start, goal) }, Algorithm, Policy, MaxExpansions)[0]
-			: _pathfinder.Find(world, start, goal, Algorithm, Policy, MaxExpansions);
+			: _pathfinder.Find(world, start, goal, Algorithm, Policy, MaxExpansions, _overlay);
 		return LastResult.Found ? LastResult.Cells : null;
 	}
 }

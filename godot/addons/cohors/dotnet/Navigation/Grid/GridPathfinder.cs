@@ -27,6 +27,19 @@ public sealed record GridPathResult(GridPathStatus Status, CellCoord[] Cells, lo
 }
 
 /// <summary>
+/// An extra cost per cell on top of the terrain cost, in cell cost units (100 = one normal cell), for one query
+/// (#454: a team's danger map). Values below zero count as zero, and values above <see cref="MaxExtraCost"/> count
+/// as <see cref="MaxExtraCost"/>, so a path cost cannot overflow.
+/// </summary>
+public interface IGridCostOverlay
+{
+	/// <summary>The largest extra cost per cell (10,000,000 normal cells); larger values are clamped to it.</summary>
+	const long MaxExtraCost = 1_000_000_000L;
+
+	long ExtraCost(CellCoord cell);
+}
+
+/// <summary>
 /// A* and Dijkstra over a <see cref="NavigationWorld"/> (M2-06, C# interim tier).
 ///
 /// Costs are integers: entering a cell costs its cell cost (1/100 multiplier, 100 = normal) times
@@ -65,7 +78,15 @@ public sealed class GridPathfinder
 	private long _minCost;
 
 	public GridPathResult Find(NavigationWorld world, CellCoord start, CellCoord goal, GridSearchAlgorithm algorithm,
-		DiagonalPolicy diagonals, int maxExpansions)
+		DiagonalPolicy diagonals, int maxExpansions) => Find(world, start, goal, algorithm, diagonals, maxExpansions, null);
+
+	/// <summary>
+	/// <see cref="Find(NavigationWorld, CellCoord, CellCoord, GridSearchAlgorithm, DiagonalPolicy, int)"/> with an
+	/// optional <paramref name="overlay"/> whose extra cost is added to every entered cell's cost (#454). The extra
+	/// cost is never negative, so the heuristic stays admissible.
+	/// </summary>
+	public GridPathResult Find(NavigationWorld world, CellCoord start, CellCoord goal, GridSearchAlgorithm algorithm,
+		DiagonalPolicy diagonals, int maxExpansions, IGridCostOverlay? overlay)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 		if (!world.InBounds(start) || !world.InBounds(goal) || world.GetCell(goal).Blocked)
@@ -128,7 +149,9 @@ public sealed class GridPathfinder
 				{
 					continue;
 				}
-				var g = _g[index] + (long)cell.Cost * (diagonal ? DiagonalStep : CardinalStep);
+				var cost = (long)cell.Cost
+					+ (overlay != null ? Math.Clamp(overlay.ExtraCost(next), 0L, IGridCostOverlay.MaxExtraCost) : 0L);
+				var g = _g[index] + cost * (diagonal ? DiagonalStep : CardinalStep);
 				if (_seen[nextIndex] == _stamp && g >= _g[nextIndex])
 				{
 					continue;

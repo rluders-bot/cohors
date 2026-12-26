@@ -28,6 +28,17 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Added
 
+- **Team memory of seen enemies and dangerous places (#454).** `TeamMemoryBridge` (C# core `TeamMemory`) keeps,
+  per team, the last known position, tick, kind and team of every enemy the team has seen, fed only by what it
+  sees in a `VisionGrid`. A sighting is forgotten when the team sees its place empty, sees the enemy die
+  (`report_death`), or after an optional expiry; buildings are kept for good. A coarse danger grid per team takes
+  `add_danger(team, position, amount, radius)`, fades linearly per tick, and answers `get_danger`,
+  `find_safest_point` and `find_most_dangerous_point`. `find_path(navigation, team, from, to, weight)` adds the
+  danger as extra cost on a `GridNavigationBackend` (`GridPathfinder.Find` takes an optional `IGridCostOverlay`).
+  `VisionManager.team_memory` feeds it at its update interval (`memory_kind`, `memory_permanent`);
+  `DangerMapOverlay2D` and `DangerMapOverlay3D` draw it, and the `Minimap` shows "last seen here" marks
+  (`show_last_seen`). Cost: about 1.4 ms per update with 1,000 entities and two teams
+  ([report](docs/performance/team-memory/report.md)).
 - **"Set up project" (#395).** **Project > Tools > Cohors: Set up project...** shows a plan, then adds only what is
   missing: the InputMap actions the Cohors managers read (select, command, queue_order, attack_move,
   hold_position, zoom, camera_rotate, control groups 0-9), the recommended physics tick rate when it is still the

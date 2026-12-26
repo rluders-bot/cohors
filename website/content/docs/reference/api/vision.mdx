@@ -1,11 +1,39 @@
 ---
 title: Vision
-description: VisionGrid and the vision backends, VisionManager, FogOfWarManager, and Minimap.
+description: VisionGrid and the vision backends, VisionManager, FogOfWarManager, Minimap, and per-team memory of seen enemies and danger.
 ---
 
 Grid visibility per team (C-15) and its batched events (E-07). See [Vision](../../systems/vision) and the [vision tutorial](../../tutorials/vision).
 
 ## GDScript types
+
+### `DangerMapOverlay2D`
+
+A 2D debug overlay of one team's danger map (#454): cells shaded yellow to red by danger, and a white cross on every "last seen here" sighting, drawn in one node. It reads the `TeamMemoryBridge` set as the `VisionManager`'s `team_memory`. Off unless `enabled_at_runtime`; it joins the vision overlay group, so the debug dock toggles it with them.
+
+Extends `Node2D`. Source: `addons/cohors/debug/danger_map_overlay_2d.gd`.
+
+- **Exports:** `manager_path`, `enabled_at_runtime`, `team` (-1 follows the observing team), `full_danger` (the danger drawn fully opaque; 0 scales to the grid's highest), `show_sightings`
+
+- **Methods:** `get_debug_stats() -> Dictionary` (`drawn_cells`, `truncated`, `sightings`), `is_active() -> bool`, `refresh() -> void`
+
+### `DangerMapOverlay3D`
+
+The same overlay on the (x, z) plane at `height`, drawn with one `ImmediateMesh` that exists only while the overlay is active.
+
+Extends `Node3D`. Source: `addons/cohors/debug/danger_map_overlay_3d.gd`.
+
+- **Exports:** the exports of `DangerMapOverlay2D` and `height`
+
+- **Methods:** `get_debug_stats() -> Dictionary`, `is_active() -> bool`, `refresh() -> void`, `redraw() -> void`
+
+### `DangerMapOverlayModel`
+
+What both danger overlays draw, independent of 2D or 3D. It reads a `VisionManager`'s `team_memory` and never writes to it.
+
+Extends `RefCounted`. Source: `addons/cohors/debug/danger_map_overlay_model.gd`.
+
+- **Methods:** `memory() -> RefCounted`, `has_memory() -> bool`, `shown_team() -> int`, `cell_rect(cell) -> Rect2`, `danger_cells() -> Array[Dictionary]` (`cell`, `value`, `color` for every cell above zero), `sightings() -> PackedVector2Array`, `mark(point, cell_size) -> PackedVector2Array`, `danger_color(value, scale) -> Color` (static)
 
 ### `FogOfWarManager`
 
@@ -21,11 +49,11 @@ A minimap: the fog plus one marker per entity the observing team can see, drawn 
 
 Extends `TextureRect`. Contracts and events: C-01, C-15, E-02. Source: `addons/cohors/features/vision/minimap.gd`.
 
-- **Exports:** `vision_manager`, `selection_manager`, `resolution`, `marker_size`, `selection_color`, `team_colors`, `camera` (a `CameraController` or `CameraController2D`; optional), `ground_height`, `footprint_color`, `footprint_width`, `background_color`, `background_texture` (optional; a picture of the ground stretched over the map rectangle, below the fog and markers; can be changed at runtime)
+- **Exports:** `vision_manager`, `selection_manager`, `resolution`, `marker_size`, `selection_color`, `team_colors`, `camera` (a `CameraController` or `CameraController2D`; optional), `ground_height`, `footprint_color`, `footprint_width`, `background_color`, `background_texture` (optional; a picture of the ground stretched over the map rectangle, below the fog and markers; can be changed at runtime), `show_last_seen` (a hollow "last seen here" mark at each enemy the observing team remembers but does not see now; needs the manager's `team_memory`)
 
 - **Signals:** `minimap_clicked(world_position, button)`: a mouse button (not the wheel) was pressed on the minimap; `world_position` is the map-plane point under the cursor.
 
-- **Methods:** `refresh() -> void`, `world_to_minimap(plane_position) -> Vector2`, `minimap_to_world(minimap_position) -> Vector2`, `local_to_world(local_position) -> Vector2`, `pan_to(world_position) -> void`, `camera_footprint() -> PackedVector2Array`, `get_camera_footprint() -> PackedVector2Array`, `get_marker_count() -> int`, `get_marker_ids() -> PackedInt64Array`, `get_marker_color(id) -> Color`, `is_marker_selected(id) -> bool`
+- **Methods:** `refresh() -> void`, `world_to_minimap(plane_position) -> Vector2`, `minimap_to_world(minimap_position) -> Vector2`, `local_to_world(local_position) -> Vector2`, `pan_to(world_position) -> void`, `camera_footprint() -> PackedVector2Array`, `get_camera_footprint() -> PackedVector2Array`, `get_marker_count() -> int`, `get_marker_ids() -> PackedInt64Array`, `get_marker_color(id) -> Color`, `is_marker_selected(id) -> bool`, `get_last_seen_ids() -> PackedInt64Array`
 
 A left click or left drag centres `camera` on the point under the cursor; with a `camera` set, its footprint (the screen corners projected on the ground in 3D, the visible rect in 2D) is outlined.
 
@@ -59,7 +87,7 @@ Extends `RefCounted`. Contracts and events: C-15. Source: `addons/cohors/debug/v
 
 ### `VisionManager`
 
-Drives fog and visibility for the entities of a registry from a `VisionGrid`, uploads the fog texture only when the observing team's vision changes, hides enemy nodes, and emits the E-07 batches as signals and channel events.
+Drives fog and visibility for the entities of a registry from a `VisionGrid`, uploads the fog texture only when the observing team's vision changes, hides enemy nodes, and emits the E-07 batches as signals and channel events. With `team_memory` (a `TeamMemoryBridge`) set, each step at the memory's interval feeds it every tracked entity with a team after the compute; an entity's kind is its `memory_kind` (0 without one), and a `BuildingEntity` or an entity with `memory_permanent` true never expires.
 
 Extends `BaseManager`. Contracts and events: C-15, E-07. Source: `addons/cohors/features/vision/vision_manager.gd`.
 
@@ -92,6 +120,14 @@ Source: `addons/cohors/dotnet/Vision/VisionBenchmark.cs`.
 
 - **Methods:** `populate(viewers, size, radius, seed, implementation)`, `step()`, `get_implementation()`, `get_memory_bytes()`, `visible_digest(team)`, `get_stats()`
 
+#### `TeamMemoryBridge`
+
+Per-team memory for computer players that respect fog (#454): the last known position, tick, kind and team of every enemy a team has seen, and a coarse danger grid that fades. Fed only by what each team sees in a `VisionGrid`.
+Source: `addons/cohors/dotnet/Vision/TeamMemoryBridge.cs`.
+
+- **Properties:** `team_count`, `danger_width`, `danger_height`, `danger_cell_size`, `danger_origin`, `update_interval`
+- **Methods:** `configure(teams, danger_size, danger_cell_size, origin, interval_ticks, sighting_expiry_ticks, danger_fade_per_tick) -> bool` (expiry 0: never; fade 0: never), `is_due(tick) -> bool`, `get_last_update_tick() -> int` (-1 before the first), `update(tick, vision, ids, teams, kinds, positions, permanent) -> bool` (parallel packed arrays; `permanent` a PackedByteArray, nonzero never expires), `report_death(id, position, vision) -> int` (teams that saw it die forget it), `forget(team, id) -> bool`, `get_sighting_count(team)`, `has_sighting(team, id)`, `get_sighting(team, id) -> Dictionary`, `get_sightings(team) -> Array` (`id`, `team`, `kind`, `position`, `tick`, `permanent`, ascending ID), `get_sighting_positions(team) -> PackedVector2Array`, `add_danger(team, position, amount, radius) -> int`, `get_danger(team, position) -> float`, `get_danger_cells(team) -> PackedFloat32Array`, `get_max_danger(team) -> float`, `clear_danger(team)`, `find_safest_point(team, area: Rect2) -> Vector2`, `find_most_dangerous_point(team, area: Rect2) -> Vector2` (`Vector2.INF` when no cell centre is in the area), `find_path(navigation: GridNavigationBackend, team, from, to, weight)` (a path where each cell also costs danger × weight; managed pathfinder)
+
 #### `VisionGrid`
 
 The GDScript facade over a vision backend: configure a grid, set blockers, update viewers and targets as packed arrays, and `compute(tick)` the batched E-07 changes.
@@ -110,6 +146,13 @@ Plain C# types for gameplay code in the `Cohors` assembly.
 | `GridVisionBackend` | class | The C# interim IVisionBackend: per-viewer Bresenham line of sight over a bitmap of blockers. |  |
 | `IVisionBackend` | interface | Batched grid visibility per team. | C-08, C-15 |
 | `NativeVisionBackend` | class | IVisionBackend over the native CohorsVision: the C++ port of GridVisionBackend, with the same visible cells, explored cells and events for the same calls. | C-15 |
+| `DangerCostOverlay` | class | An `IGridCostOverlay` from a team's danger map: entering a navigation cell costs danger × weight more (100 = one normal cell), capped at `MaxExtraCost`. |  |
+| `ITeamSight` | interface | What a team can see now, as `TeamMemory` reads it: entity visibility and the visibility of the cell under a plane point. | C-15 |
+| `MemoryObservation` | record struct | One entity offered to `TeamMemory.Update`: ID, team, the game's kind number, plane position, and whether its sighting is permanent. |  |
+| `Sighting` | record struct | What a team last saw of an enemy: its team, kind, position and the tick it was last visible. |  |
+| `TeamMemory` | class | Per-team sightings of seen enemies and a fading danger grid (#454); deterministic, updated at an interval of ticks. |  |
+| `TeamMemoryOptions` | record | Settings of a `TeamMemory`: danger grid geometry, update interval, sighting expiry and danger fade per tick. |  |
+| `VisionBackendSight` | class | `ITeamSight` over an `IVisionBackend` and the `NavigationWorld` it was configured with. | C-15 |
 | `VisionBackends` | class | The switch between the C# and C++ vision backends. |  |
 | `VisionBatch` | record | Everything one IVisionBackend.Compute changed: at most one event of each kind per team, never one per cell or per viewer. |  |
 | `VisionChanged` | record | E-07 VisionChanged: the cells one team gained or lost sight of in a tick (cell index = y * width + x). | E-07 |
