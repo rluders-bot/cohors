@@ -65,7 +65,6 @@ func _unregister_identity() -> void:
 	_registry = null
 
 func _ready() -> void:
-	print_debug("Calling framework BaseEntity::_ready")
 	add_to_group("entities")
 	if has_node("Components"):
 		# Initialize components array with existing components

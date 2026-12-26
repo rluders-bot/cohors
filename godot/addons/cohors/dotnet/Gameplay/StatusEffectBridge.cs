@@ -19,7 +19,8 @@ using Cohors.Core;
 /// A request made from a signal handler (<see cref="apply"/>, <see cref="remove"/>, <see cref="dispel"/>,
 /// <see cref="entities_destroyed"/>) is queued and runs after the current signals, in request order, as
 /// <see cref="EffectContext"/> requests do in C#; it returns <c>Queued</c> (apply) or false / 0.
-/// <see cref="tick"/> and <see cref="configure"/> are refused from a handler.
+/// <see cref="tick"/> and <see cref="configure"/> are refused from a handler. While <see cref="configure"/> ends the
+/// effects of an earlier configuration, requests from the handlers of those endings are dropped, not queued.
 /// </para>
 /// Entities are alive until <see cref="entities_destroyed"/> names them; entity IDs are generational, so a reused
 /// index with a new generation is a new entity.
@@ -38,6 +39,7 @@ public partial class StatusEffectBridge : RefCounted
 
 	private const int MaxTags = 64;
 	private const int MaxDispatchRounds = 1024;
+	private const string ClearingReason = "the bridge is being configured again; the effects of the old configuration are ending";
 
 	private AttributeBridge? _attributes;
 	private AttributeSet? _set;
@@ -49,11 +51,14 @@ public partial class StatusEffectBridge : RefCounted
 	private readonly List<EffectEvent> _events = new();
 	private readonly List<Action> _pending = new();
 	private bool _dispatching;
+	private bool _clearing;
 
 	/// <summary>
 	/// Binds the bridge to the attribute set of <paramref name="attributes"/> (configure that bridge first) and starts
 	/// empty: no definitions, no effects, tick 0. Effects of an earlier configuration are removed first, with their
-	/// modifiers. Returns "" or the reason it was refused.
+	/// modifiers, and each emits <see cref="effect_ended"/> (reason Removed); what a handler requests then is dropped
+	/// (<see cref="apply"/> returns <c>NotConfigured</c>), so no effect of the old configuration outlives it and the
+	/// attribute set holds no modifier of this bridge afterwards. Returns "" or the reason it was refused.
 	/// </summary>
 	public string configure(AttributeBridge attributes)
 	{
@@ -75,7 +80,15 @@ public partial class StatusEffectBridge : RefCounted
 				ids[i] = all[i].Instance;
 			}
 			_system.RemoveBatch(ids);
-			Flush();
+			_clearing = true;
+			try
+			{
+				Flush();
+			}
+			finally
+			{
+				_clearing = false;
+			}
 		}
 		_attributes = attributes;
 		_set = set;
@@ -188,6 +201,10 @@ public partial class StatusEffectBridge : RefCounted
 	/// </summary>
 	public Dictionary apply(string effectId, long target, long source)
 	{
+		if (_clearing)
+		{
+			return ApplyResult("NotConfigured", 0, ClearingReason);
+		}
 		if (_dispatching)
 		{
 			_pending.Add(() => ApplyCore(effectId, target, source));
@@ -217,6 +234,10 @@ public partial class StatusEffectBridge : RefCounted
 	/// <summary>Removes one instance, whatever its dispel policy. False when it is not active (or the call was queued).</summary>
 	public bool remove(long instance)
 	{
+		if (_clearing)
+		{
+			return false;
+		}
 		if (_dispatching)
 		{
 			_pending.Add(() => RemoveCore(instance));
@@ -230,6 +251,10 @@ public partial class StatusEffectBridge : RefCounted
 	/// <summary>Removes the dispellable effects on <paramref name="target"/> that carry any of <paramref name="tags"/>, in application order. Returns the count.</summary>
 	public int dispel(long target, string[] tags)
 	{
+		if (_clearing)
+		{
+			return 0;
+		}
 		if (_dispatching)
 		{
 			_pending.Add(() => DispelCore(target, tags));
@@ -247,6 +272,10 @@ public partial class StatusEffectBridge : RefCounted
 	/// </summary>
 	public int entities_destroyed(long[] entities)
 	{
+		if (_clearing)
+		{
+			return 0;
+		}
 		if (_dispatching)
 		{
 			_pending.Add(() => DestroyCore(entities));
