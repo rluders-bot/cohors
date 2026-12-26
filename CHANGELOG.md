@@ -39,7 +39,6 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `DangerMapOverlay2D` and `DangerMapOverlay3D` draw it, and the `Minimap` shows "last seen here" marks
   (`show_last_seen`). Cost: about 1.4 ms per update with 1,000 entities and two teams
   ([report](docs/performance/team-memory/report.md)).
-- **The Cohors nodes in the Create Node dialog, with icons (#394).** `plugin_types.gd` lists the 52 public
 - **"Set up project" (#395).** **Project > Tools > Cohors: Set up project...** shows a plan, then adds only what is
   missing: the InputMap actions the Cohors managers read (select, command, queue_order, attack_move,
   hold_position, zoom, camera_rotate, control groups 0-9), the recommended physics tick rate when it is still the
