@@ -162,6 +162,59 @@ func test_base_builder_point_rally_moves_the_produced_unit(dimension: int, _name
 	assert_int(demo.production.get_rally()["target"]).is_equal(demo.mine_host.entity_id)
 
 
+## #403 acceptance: in the base builder the developer console gives gold, spawns a unit, speeds the tick up
+## and reveals the fog, and every line reaches the log and the debug channel (CONSOLE_COMMAND).
+func test_base_builder_console_gives_spawns_speeds_and_reveals(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(BASE_BUILDER[dimension])
+	var console: DevConsole = demo.console_overlay.console
+	console.print_to_output = false
+	console.enabled = true # a debug build; release builds are covered in test_dev_console.gd
+	assert_bool(console.execute("give gold 1000")["ok"]).is_true()
+	assert_int(demo.gold()).is_equal(1000)
+	assert_array(demo.economy_events.map(func(e: GameEvent) -> StringName: return e.name)).contains([GameEvents.STOCK_CHANGED])
+	assert_bool(console.execute("spawn footman")["ok"]).is_true()
+	assert_int(demo.units.size()).is_equal(1)
+	assert_int(demo.population.used(demo.TEAM)).is_equal(demo.unit_entry().population)
+	assert_bool(console.execute("speed 4")["ok"]).is_true()
+	assert_float(demo.get_time_scale()).is_equal(4.0)
+	# One frame of one step's length now runs four steps of the demo's tick.
+	demo.autoplay = true
+	var ticks: int = demo.tick
+	demo._process(demo.STEP + 0.0001)
+	assert_int(demo.tick - ticks).is_equal(4)
+	demo.autoplay = false
+	assert_bool(console.execute("reveal")["ok"]).is_true()
+	assert_bool(demo.vision.reveal_fog).is_true()
+	var fog: Image = demo.vision.get_fog_image()
+	assert_int(Array(fog.get_data()).count(255)).is_equal(fog.get_width() * fog.get_height())
+	var lines: Array[String] = ["give gold 1000", "spawn footman", "speed 4", "reveal"]
+	assert_array(demo.log_console).is_equal(lines)
+	for line in lines:
+		assert_array(Array(console.get_log())).contains(["> " + line])
+
+
+## #403: `finish` completes the unit in production through the queue, and `pause` / `step` drive the tick.
+func test_base_builder_console_finishes_production_and_steps_while_paused(dimension: int, _name: String, test_parameters := [[2, "2d"], [3, "3d"]]) -> void:
+	var demo := _boot(BASE_BUILDER[dimension])
+	var console: DevConsole = demo.console_overlay.console
+	console.print_to_output = false
+	console.enabled = true
+	demo.place_building(Vector2(-4, 0))
+	console.execute("give gold 100")
+	assert_bool(demo.queue_unit()).is_true()
+	assert_bool(console.execute("finish")["ok"]).is_true()
+	assert_int(demo.units.size()).is_equal(1)
+	assert_bool(console.execute("pause")["ok"]).is_true()
+	assert_bool(demo.is_paused()).is_true()
+	var ticks: int = demo.tick
+	demo.autoplay = true
+	demo._process(demo.STEP * 3.0)
+	demo.autoplay = false
+	assert_int(demo.tick).is_equal(ticks)
+	assert_bool(console.execute("step 2")["ok"]).is_true()
+	assert_int(demo.tick - ticks).is_equal(2)
+
+
 func test_demo_scripts_touch_no_private_member() -> void:
 	var pattern := RegEx.create_from_string("[A-Za-z_\\)\\]]\\._[a-z]")
 	for dir in ["res://demo/base_builder", "res://demo/combat", "res://demo/squads", "res://demo/common/genre"]:

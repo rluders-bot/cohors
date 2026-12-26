@@ -1,0 +1,76 @@
+---
+title: Console de desenvolvedor
+description: Um console dentro do jogo para dar recursos, criar unidades, revelar o mapa e mudar a velocidade do tick enquanto você testa, fora das exportações de release.
+---
+
+<Status state="done" milestone="#403" />
+
+O console de desenvolvedor coloca um jogo em execução no estado que você quer testar: mais recursos, uma
+unidade no cursor, o mapa revelado, uma construção concluída, o tempo acelerado. Ele é um nó
+`DevConsoleOverlay` (a interface) sobre um `DevConsole` (os comandos), e fica **desligado nas exportações de
+release**, a menos que o projeto o ative.
+
+## Adicionando a uma cena
+
+Adicione um `DevConsoleOverlay` e registre os comandos dos módulos que a cena tem:
+
+```gdscript
+var overlay := DevConsoleOverlay.new()
+overlay.events = debug_channel  # opcional: cada linha como CONSOLE_COMMAND
+add_child(overlay)
+var console := overlay.console
+DevConsoleCommands.register_economy(console, economy, PackedStringArray(["gold"]))
+DevConsoleCommands.register_population(console, population)
+DevConsoleCommands.register_spawn(console, catalog, spawn_unit, cursor_ground)
+DevConsoleCommands.register_vision(console, vision_manager)
+DevConsoleCommands.register_time(console, simulation_driver)
+```
+
+Aperte a **crase** (a tecla à esquerda do 1, `toggle_key`) para abrir. **Enter** executa a linha, **Tab**
+completa o comando ou o argumento, **Cima** e **Baixo** percorrem o histórico, **Esc** fecha.
+
+## Comandos
+
+| Comando | Registrado por | Faz |
+|---|---|---|
+| `give <resource> <amount> [team]` | `register_economy` | deposita no estoque do time no `EconomyModule` (um valor negativo retira) |
+| `pop <capacity> [team]` | `register_population` | define a capacidade de população do time no `PopulationModule` |
+| `spawn <entry> [team] [count]` | `register_spawn` | chama o seu spawner com uma entrada do `Catalog` no cursor |
+| `kill`, `damage <amount>` | `register_combat` | `DamageableComponent.apply_damage` na seleção |
+| `reveal [team]`, `fog on\|off [team]` | `register_vision` | a névoa do `VisionManager` para o time observador |
+| `speed <factor>`, `pause`, `step [n]` | `register_time` | o tick de um relógio: um `SimulationDriver`, ou o seu próprio passo fixo |
+| `finish` | `register_finish` | conclui a produção (`ProductionComponent.finish`) ou a construção selecionada |
+| `cooldowns on\|off` | `register_cooldowns` | chama o seu interruptor de cooldowns |
+| `team <id>` | embutido | troca o jogador local (`local_team_changed`); argumentos `[team]` usam ele por padrão |
+| `help`, `bind <key> <command...>`, `unbind <key>`, `binds`, `clear` | embutido | ajuda, atalhos de tecla, limpar o log |
+
+`bind F5 give gold 500` executa a linha toda vez que F5 é apertado com o console fechado.
+
+Um jogo adiciona o próprio comando com `register`:
+
+```gdscript
+var heal := func(args: PackedStringArray) -> Variant:
+	if args.is_empty() or not args[0].is_valid_int():
+		return DevConsole.fail("usage: heal <amount>")
+	return "healed %d units" % my_game.heal_selection(int(args[0]))
+console.register(&"heal", heal, "heal <amount>", "Repairs the selected units.")
+```
+
+## Os mesmos caminhos do jogo
+
+Um comando chama a API pública do módulo, a mesma que o jogo chama, então o módulo informa a mudança como
+sempre: `give` gera `STOCK_CHANGED`, `pop` `POPULATION_CHANGED`, `damage` `DAMAGE_APPLIED`, `finish`
+`PRODUCTION_COMPLETED`. O console nunca escreve por fora de um módulo. Toda linha executada, também uma que
+falhou, fica no log do console, é impressa na saída e enviada como `CONSOLE_COMMAND` (E-12, payload `line`,
+`command`, `args`, `ok`, `output`) no canal `events` do overlay: grave esse canal para repetir uma sessão
+executando as linhas de novo.
+
+## Exportações de release
+
+`DevConsole.is_available()` é verdadeiro no editor e em exportações de debug, e falso em uma exportação de
+release, a menos que a configuração de projeto **`cohors/debug/console_in_release`** esteja ligada (o plugin
+Cohors a declara, desligada). Quando é falso, o overlay não cria interface nem recebe entrada, e o console
+recusa toda linha.
+
+A demo base-builder (`demo/base_builder/`) tem o console: experimente `give gold 1000`, `spawn footman`,
+`speed 4` e `reveal`.

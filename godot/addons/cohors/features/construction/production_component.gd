@@ -249,6 +249,16 @@ func advance(seconds: float) -> int:
 	return _model.advance(seconds)
 
 
+## Completes the item in progress now (the developer console's `finish`, #403): advances the queue by the
+## time the item still needs, through the same ProductionModel.advance as a tick, so PRODUCTION_COMPLETED
+## and `production_completed` follow as usual and the next item starts from zero. Returns the items
+## completed: 0 when the queue is empty or its head waits for population.
+func finish() -> int:
+	if _model.get_count() == 0:
+		return 0
+	return _model.advance(maxf(_model.get_remaining_seconds(), 0.000001))
+
+
 ## Advance from the simulation tick of `driver` (a SimulationDriver or SimulationFacade.driver) instead of
 ## _physics_process, while `auto_step` is on.
 func follow_simulation(driver: Node) -> void:

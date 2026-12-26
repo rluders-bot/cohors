@@ -47,6 +47,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   **Updating:** these are new global class names (`MapDefinition`, `MapPlayerSlot`, `MapResourceSpawn`,
   `MapPreview`, `MapGridView`, `StartPosition2D`, `StartPosition3D`, `ResourceSpawn2D`, `ResourceSpawn3D`). A
   game script with the same `class_name` fails with "hides a global script class"; rename it when updating.
+- **In-game developer console (#403).** `DevConsoleOverlay` (backquote opens it) over a `DevConsole`: a
+  registry of text commands with tab completion, history, key bindings (`bind F5 give gold 500`) and a log.
+  `DevConsoleCommands` registers the framework's commands per module, each through the module's public API:
+  `give`, `pop`, `spawn` (through the game's spawner, at the cursor), `kill` / `damage`, `reveal` / `fog`,
+  `speed` / `pause` / `step`, `finish`, `cooldowns`; `team <id>` switches the local player. Every line is sent
+  as the new E-12 event `GameEvents.CONSOLE_COMMAND` (domain `debug`). Release exports have no console unless
+  the project setting `cohors/debug/console_in_release` is on. `SimulationDriver` gains `TimeScale` and the
+  console clock methods (`set_time_scale`, `get_time_scale`, `set_paused`, `is_paused`, `advance_ticks`), and
+  `ProductionComponent.finish()` completes the item in progress. The base-builder demo has the console.
 - **Team memory of seen enemies and dangerous places (#454).** `TeamMemoryBridge` (C# core `TeamMemory`) keeps,
   per team, the last known position, tick, kind and team of every enemy the team has seen, fed only by what it
   sees in a `VisionGrid`. A sighting is forgotten when the team sees its place empty, sees the enemy die

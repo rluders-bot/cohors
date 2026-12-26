@@ -1,9 +1,9 @@
 ---
 title: Editor, debug, and plugin
-description: Editor modules and validation, scene templates, the debug dock, the navigation overlays, map authoring and map definitions, and the plugin registration table.
+description: Editor modules and validation, scene templates, the debug dock, the in-game developer console, the navigation overlays, map authoring and map definitions, and the plugin registration table.
 ---
 
-Editor tooling (C-21): module registration, inspector warnings, the headless validation command, the scene templates, the debug dock, the navigation grid overlays, the `PathScatter3D` and `AreaScatter3D` map-authoring nodes, and `MapDefinition` with its start and resource markers (C-20 benchmarks live under [Performance budgets](../performance-budgets)).
+Editor tooling (C-21): module registration, inspector warnings, the headless validation command, the scene templates, the debug dock, the in-game developer console, the navigation grid overlays, the `PathScatter3D` and `AreaScatter3D` map-authoring nodes, and `MapDefinition` with its start and resource markers (C-20 benchmarks live under [Performance budgets](../performance-budgets)).
 
 ## GDScript types
 
@@ -80,6 +80,40 @@ The rolling frame and tick graph control of the debug dock.
 Extends `Control`. Source: `addons/cohors/editor/debug_graph.gd`.
 
 - **Methods:** `set_series(frame_samples, tick_samples, budget) -> void`
+
+### `DevConsole`
+
+The in-game developer console (#403): a registry of text commands with a line parser, tab completion (`complete(line)`, `completions(line)`), history, key bindings and a log. Built-ins: `help`, `team <id>` (the local player, `local_team_changed`), `bind <key> <command...>`, `unbind`, `binds`, `clear`. A handler takes the arguments and returns a `String` or `DevConsole.fail(message)`. Every line run is logged, printed when `print_to_output`, and sent as `CONSOLE_COMMAND` (E-12) on `events`. `is_available()` is false in a release export unless the `cohors/debug/console_in_release` project setting is on; a console that is not `enabled` refuses every line. See [Developer console](../../systems/dev-console).
+
+Extends `RefCounted`. Contracts and events: E-12. Source: `addons/cohors/debug/dev_console.gd`.
+
+- **Properties:** `enabled`, `events`, `local_team`, `print_to_output`, `history_size`, `log_size`
+
+- **Signals:** `command_executed`, `output_added`, `local_team_changed`
+
+- **Methods:** `is_available() -> bool`, `is_available_for(debug_build) -> bool`, `fail(message) -> Dictionary`, `register(command_name, handler, usage, help_text, arg_options) -> bool`, `unregister(command_name) -> bool`, `has_command(command_name) -> bool`, `command_names() -> PackedStringArray`, `execute(line) -> Dictionary`, `tokenize(line) -> PackedStringArray`, `completions(line) -> PackedStringArray`, `complete(line) -> String`, `history() -> PackedStringArray`, `history_previous() -> String`, `history_next() -> String`, `bind(key, line) -> bool`, `unbind(key) -> bool`, `binding_of(key) -> String`, `run_binding(key) -> bool`, `get_log() -> PackedStringArray`, `write(text) -> void`, `team_arg(args, index) -> Variant`
+
+### `DevConsoleCommands`
+
+The framework's console commands, one `register_*` per module, each calling the module's public API so its own signals and events report the change: `register_economy` (`give <resource> <amount> [team]`), `register_population` (`pop <capacity> [team]`), `register_spawn` (`spawn <entry> [team] [count]` at the cursor, through your spawner), `register_combat` (`kill`, `damage <amount>` on the selection), `register_vision` (`reveal [team]`, `fog on|off [team]`), `register_time` (`speed <factor>`, `pause`, `step [n]` on a clock such as `SimulationDriver`), `register_finish` (`finish` production or construction), `register_cooldowns` (`cooldowns on|off`, your switch).
+
+Extends `RefCounted`. Source: `addons/cohors/debug/dev_console_commands.gd`.
+
+- **Methods:** `register_economy(console, economy, resource_types) -> bool`, `register_population(console, population) -> bool`, `register_spawn(console, catalog, spawner, cursor) -> bool`, `register_combat(console, selection, resolve) -> bool`, `register_vision(console, vision) -> bool`, `register_time(console, clock) -> bool`, `register_finish(console, producers, construction, sites) -> bool`, `register_cooldowns(console, set_enabled) -> bool`
+
+### `DevConsoleOverlay`
+
+The console's in-game UI: a log and an input line, opened with `toggle_key` (backquote); Enter runs, Tab completes, Up and Down walk the history, Escape closes, and a bound key runs its line while it is closed. Without `DevConsole.is_available()` it builds no UI and takes no input.
+
+Extends `CanvasLayer`. Source: `addons/cohors/debug/dev_console_overlay.gd`.
+
+- **Exports:** `toggle_key`, `events`, `visible_lines`
+
+- **Properties:** `console`, `available`
+
+- **Signals:** `toggled`
+
+- **Methods:** `is_open() -> bool`, `open() -> void`, `close() -> void`, `toggle() -> void`, `get_input_text() -> String`, `set_input_text(text) -> void`, `submit() -> void`, `get_shown_text() -> String`
 
 ### `EditorModule`
 

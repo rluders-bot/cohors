@@ -58,6 +58,9 @@ extends RefCounted
 ##                                                                            the actor or INVALID; payload.previous_owner,
 ##                                                                            payload.new_owner (team ids, -1 = neutral),
 ##                                                                            payload.tick, payload.revision: int
+## E-12 debug (#403)        CONSOLE_COMMAND                                   no subject; payload.line, command:
+##                                                                            String, args: Array of String, ok:
+##                                                                            bool, output: String; one per line run
 ## E-10 framework           MODULE_REGISTERED                                 payload.module: String
 ##                          MODULE_WARNING                                    payload.module, payload.message
 ## Custom events: any other non-empty name is accepted; subclass GameEvent and override validate()
@@ -101,6 +104,8 @@ const VISION_CHANGED := &"vision_changed"
 const ENTITY_REVEALED := &"entity_revealed"
 const ENTITY_HIDDEN := &"entity_hidden"
 const OWNERSHIP_CHANGED := &"ownership_changed"
+## A developer console line was run (DevConsole, #403): what was typed and what it answered.
+const CONSOLE_COMMAND := &"console_command"
 const MODULE_REGISTERED := &"module_registered"
 const MODULE_WARNING := &"module_warning"
 
@@ -114,6 +119,7 @@ const DOMAINS := {
 	&"vision": [VISION_CHANGED, ENTITY_REVEALED, ENTITY_HIDDEN],
 	&"ownership": [OWNERSHIP_CHANGED],
 	&"framework": [MODULE_REGISTERED, MODULE_WARNING],
+	&"debug": [CONSOLE_COMMAND],
 }
 
 const _NEEDS_SUBJECT: Array[StringName] = [
@@ -165,6 +171,9 @@ static func check_requirements(event: GameEvent) -> String:
 	if event.name == OWNERSHIP_CHANGED and not (event.payload.get("previous_owner") is int
 			and event.payload.get("new_owner") is int and event.payload.get("tick") is int and event.payload.get("revision") is int):
 		return "%s needs payload.previous_owner, new_owner, tick and revision (int)" % event.name
+	if event.name == CONSOLE_COMMAND and not (event.payload.get("line") is String and event.payload.get("command") is String
+			and event.payload.get("args") is Array and event.payload.get("ok") is bool and event.payload.get("output") is String):
+		return "%s needs payload.line, command, output (String), args (Array) and ok (bool)" % event.name
 	if event.name in [MODULE_REGISTERED, MODULE_WARNING] and not event.payload.get("module") is String:
 		return "%s needs payload.module (String)" % event.name
 	if event.name == MODULE_WARNING and not event.payload.get("message") is String:

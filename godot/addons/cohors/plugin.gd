@@ -4,6 +4,8 @@ extends EditorPlugin
 ## modules listed in editor/editor_modules.gd (C-21, M7-01), and adds the read-only debug dock (M7-02).
 ## The 2D viewport callbacks go to the entered modules (the viewport gizmos, #397).
 ## Disabling or reloading the plugin undoes all of them. Editor-only: exports exclude the editor folder.
+## It also declares the `cohors/debug/console_in_release` project setting (off: release exports have no
+## developer console, #403); the setting stays in the project when the plugin is disabled.
 
 const PluginTypes := preload("res://addons/cohors/plugin_types.gd")
 const PluginTypeRegistrar := preload("res://addons/cohors/plugin_type_registrar.gd")
@@ -16,6 +18,7 @@ var _dock: Control
 
 
 func _enter_tree() -> void:
+	_declare_settings()
 	_register_types()
 	for error in _modules.enter_all(EditorModules.MODULES, self):
 		push_error("Cohors: " + error)
@@ -62,3 +65,12 @@ func _forward_canvas_draw_over_viewport(overlay: Control) -> void:
 
 func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	return _modules.forward_canvas_gui_input(event)
+
+
+func _declare_settings() -> void:
+	var setting := DevConsole.SETTING_IN_RELEASE
+	if not ProjectSettings.has_setting(setting):
+		ProjectSettings.set_setting(setting, false)
+	ProjectSettings.set_initial_value(setting, false)
+	ProjectSettings.add_property_info({"name": setting, "type": TYPE_BOOL})
+	ProjectSettings.set_as_basic(setting, true)
