@@ -39,7 +39,7 @@ cohors/
 │   │   │   └── dressing/         # DemoModels (kit paths, unit and crystal visuals), DemoDressing3D (prop scatter)
 │   │   └── <feature>/            # area_scatter, base_builder, combat, construction, control_points, cover, crowd,
 │   │                             # domains, formation, harvesting, line_of_fire, movement, multimesh, navigation, path_scatter,
-│   │                             # presentation, projectiles, sandbox, simulation, squads, teams, vision
+│   │                             # presentation, projectiles, sandbox, simulation, squads, suppression, teams, vision
 │   ├── addons/gdUnit4/           # GDScript test runner (test dependency, not shipped)
 │   ├── tests/{gdscript,csharp,data,fixtures}/   # see docs/testing.md; test_tutorials.gd runs the tutorials
 │   ├── benchmarks/               # harness, runner, report schema, scenarios; see docs/benchmarks.md

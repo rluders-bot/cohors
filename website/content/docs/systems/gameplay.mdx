@@ -431,6 +431,33 @@ same contract through `CoverBridge`. 2D passes (x, y) with heights 0; 3D passes 
 Edits to blockers are staged on the geometry publisher and visible after `Commit()`; each result carries the snapshot generation.
 See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md) for the full semantics.
 
+## Suppression
+
+Suppression is what makes covering fire worth doing: shots that land near a unit slow it down even when they
+do not hurt it. `SuppressionBridge` keeps an opt-in value from 0 to 1 for each entity you `track`. A weapon
+adds to it: `AttackComponent.suppression` for each attack (with `suppression_field` set), and
+`ProjectileData.suppression` when a projectile ends (with `ProjectileSimulationBridge.set_suppression`). The
+target of a shot gets the amount, and so does every entity within the weapon's `suppression_radius` of the
+impact (in 3D, the edge inside); a blast reaches at least its `blast_radius`, and a projectile that loses its
+target still suppresses around where it stopped. Both are 0 by default, so nothing changes until a weapon has
+them. `report_shot` and `report_impact` take fire from your own code.
+
+- **Only enemy fire counts**, unless `friendly_fire` is on; a shooter never suppresses itself.
+- **Resistance** multiplies every hit per entity: 1 in full, 0 immune (track vehicles and buildings with 0, or
+  not at all).
+- **The hit multiplier** is yours: `set_hit_multiplier(cover.multiplier)` is called with the entity, the source
+  and the impact for each entity a report reaches, so cover can reduce what gets through.
+- **Recovery:** after `recovery_delay` seconds without fire the value falls by `recovery_rate` per second.
+  `step(dt)` on the fixed tick advances it; every pass runs in `EntityId` order, without randomness.
+- **Thresholds** such as `suppressed` and `pinned` have hysteresis: entered at their `enter` value, left at
+  their lower `exit` value. Each can hold a status effect (`set_status_effects`) while an entity is in it, so
+  you decide what it means: a speed modifier, a longer cooldown, no movement. The effect is removed when the
+  entity recovers, and when it dies (`entities_destroyed`). `threshold_entered` and `threshold_exited` fire
+  after it, and `get_suppression(id)` and `get_thresholds(id)` are the reads for a HUD.
+
+Morale, retreat and surrender are not part of it. The Suppression demo has a blue line pin an advancing red
+group. See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md) for the details.
+
 ## Target layers
 
 A weapon only engages the kinds of target it is configured for (#338). Every target is on one layer, a stable id:

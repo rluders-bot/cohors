@@ -67,6 +67,18 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `_on_command_issued`: MOVE and ATTACK_MOVE walk to the point, STOP and HOLD stand still, ATTACK and FOLLOW
   are ignored. A unit script that defines its own `_on_command_issued` overrides it, as before.
 
+- **Suppression from incoming fire (#453).** `SuppressionBridge` keeps an opt-in value from 0 to 1 per tracked
+  entity (`track(id, team, resistance)`, `set_positions`). It rises with a shot at the entity and with shots and
+  impacts within a radius of it, and falls by `recovery_rate` per second after `recovery_delay` seconds without
+  fire. The amount and radius belong to the weapon: `AttackComponent.suppression` and `suppression_radius` (with
+  `suppression_field`), `ProjectileData.suppression` and `suppression_radius` (a blast reaches at least its
+  `blast_radius`; with `ProjectileSimulationBridge.set_suppression`), all 0 by default, so existing games are
+  unchanged. Only enemy fire counts unless `friendly_fire`; `resistance` multiplies each hit (0 is immune), and
+  `set_hit_multiplier` lets the game scale each hit, for example by cover. Named thresholds with hysteresis
+  (`add_threshold(name, enter, exit, effect)`) hold a `StatusEffectBridge` effect while an entity is in them,
+  removed on recovery and on death (`entities_destroyed`), and emit `threshold_entered` and `threshold_exited`;
+  `get_suppression` and `get_thresholds` are the HUD reads. The C# core is `SuppressionField`
+  (`ProjectileSpec.Suppression`, `ProjectileSimulation.Suppression`). New demo: `demo/suppression/`.
 - **Read APIs for a HUD (#407).** `SelectionManager.get_control_group(digit)` returns a control group's live
   members (the ones a recall selects) and `get_control_group_count(digit)` their number. The new signal
   `control_groups_changed(digit)` fires once per change: on save or clear, as soon as a Node member leaves the
