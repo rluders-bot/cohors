@@ -254,3 +254,45 @@ func test_invalid_data_is_refused_with_a_readable_reason() -> void:
 	var unknown: Dictionary = effects.apply("nope", TARGET, SOURCE)
 	assert_str(unknown["outcome"]).is_equal("UnknownDefinition")
 	assert_str(unknown["reason"]).contains("'nope'")
+
+
+## #439: configure() ends the old effects with effect_ended, and drops what the handlers request then.
+func _configure_again_with_a_handler_that_applies_to(entity_of: Callable) -> Array:
+	var haste := _data("haste", "independent", 0)
+	haste.Modifiers = [{"attribute": "speed", "op": 1, "value": 1.5}] as Array[Dictionary]
+	_register(haste)
+	var results: Array = []
+	effects.effect_ended.connect(func(e: Dictionary, _reason: String) -> void:
+		if e["effect"] == "haste":
+			results.append(effects.apply(e["effect"], entity_of.call(e), e["source"])))
+	effects.apply("haste", TARGET, TARGET)
+	assert_float(_speed()).is_equal(BASE * 1.5)
+	assert_str(effects.configure(attributes)).is_empty()
+	return results
+
+
+func _assert_cleared_and_usable(results: Array) -> void:
+	assert_array(log.map(func(e: Array) -> Array: return [e[0], e[1], e[5]])).is_equal([
+		["started", "haste", ""], ["ended", "haste", "Removed"]])
+	assert_int(results.size()).is_equal(1)
+	assert_str(results[0]["outcome"]).is_equal("NotConfigured")
+	assert_str(results[0]["reason"]).contains("configure")
+	assert_int(effects.get_active_count()).is_equal(0)
+	assert_float(_speed(TARGET)).is_equal(BASE)
+	assert_float(_speed(OTHER)).is_equal(BASE)
+	assert_bool(effects.has_definition("haste")).is_false()
+	_register(_data("slow", "independent", 2))
+	assert_str(effects.apply("slow", OTHER, SOURCE)["outcome"]).is_equal("Started")
+	assert_float(_speed(OTHER)).is_equal(BASE + 5.0)
+	effects.tick(2)
+	assert_float(_speed(OTHER)).is_equal(BASE)
+
+
+func test_configure_again_drops_a_reapplication_requested_while_it_clears() -> void:
+	_assert_cleared_and_usable(_configure_again_with_a_handler_that_applies_to(
+		func(e: Dictionary) -> int: return e["target"]))
+
+
+func test_configure_again_drops_an_application_to_another_entity_requested_while_it_clears() -> void:
+	_assert_cleared_and_usable(_configure_again_with_a_handler_that_applies_to(
+		func(_e: Dictionary) -> int: return OTHER))
