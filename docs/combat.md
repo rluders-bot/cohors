@@ -581,9 +581,12 @@ The shared logic is `CombatFxCore`.
   built-in look; a set scene replaces it for that kind and keeps the pools, the fog checks and the events.
   Each slot instantiates the scene once, in `_ready` when the pools are built, under a holder node that is
   placed at the effect, scaled by `effect_scale` and hidden in fog; nothing is instantiated during play.
+  A new slot is idle (#438): its particle nodes are stopped before it enters the tree (`emitting` is true by
+  default on Godot's particle nodes), and its holder stays hidden until the slot is first played, so a scene
+  that starts itself in `_ready` shows nothing either.
   The contract:
-  - The root is a `Node3D` (`CombatFx3D`) or `Node2D` (`CombatFx2D`). Another root is reported with
-    `push_error` and the kind keeps its built-in look.
+  - The root is a `Node3D` (`CombatFx3D`) or `Node2D` (`CombatFx2D`). Another root is reported once per
+    kind with `push_error` and the kind keeps its built-in look, the destruction light flash included.
   - Playing calls the root's `play()` when it has one; otherwise every particle node in the scene
     (`GPUParticles*`, `CPUParticles*`, the root included, collected once per slot) restarts.
   - Stopping (the slot's duration ran out, or the smoke's entity healed, died or left) calls `stop()` when

@@ -11,13 +11,15 @@ extends Node3D
 ## Effects sit at the entity's global position (or `core.position_of`); keep this node at the origin.
 ##
 ## Custom scenes (#376): set a kind's scene (`muzzle_scene` ... `smoke_scene`) to use a game's own effect
-## for it; empty keeps the built-in look. The root must be a Node3D. Each slot instantiates the scene once,
-## when the pools are built (never during play), under a holder placed at the effect and scaled by
-## `effect_scale`. Playing calls the root's `play()` when it has one, otherwise restarts every particle node
-## (CPU or GPU) in the scene; stopping calls `stop()`, otherwise ends their emission. A tracer scene is
-## modelled one unit long along Z and centred on the origin: it is placed between the two ends, faces the
-## target and is stretched to the distance. A custom destruction scene gets no built-in light flash. Set
-## `durations` when a scene runs longer than the built-in effect.
+## for it; empty keeps the built-in look. The root must be a Node3D; another root is reported once and the
+## kind keeps its built-in look. Each slot instantiates the scene once, when the pools are built (never
+## during play), under a holder placed at the effect and scaled by `effect_scale`. A new slot is idle: its
+## particle nodes are stopped before it enters the tree, and it stays hidden until it is first played.
+## Playing calls the root's `play()` when it has one, otherwise restarts every particle node (CPU or GPU) in
+## the scene; stopping calls `stop()`, otherwise ends their emission. A tracer scene is modelled one unit
+## long along Z and centred on the origin: it is placed between the two ends, faces the target and is
+## stretched to the distance. A custom destruction scene gets no built-in light flash. Set `durations` when
+## a scene runs longer than the built-in effect.
 
 ## E-04 channel: DAMAGE_APPLIED plays impacts (and smoke), ENTITY_DESTROYED a destruction burst.
 @export var combat_channel: EventChannel
@@ -66,6 +68,8 @@ var _emitters: Array[Array] = []
 var _particles: Array[Array] = []
 var _lights: Array[OmniLight3D] = []
 var _flash_left := PackedFloat32Array()
+# Kinds whose scene had a wrong root: reported once, then built in.
+var _wrong_root := {}
 var _material: StandardMaterial3D
 var _soft_disc: GradientTexture2D
 var _quad: QuadMesh
@@ -85,9 +89,9 @@ func _ready() -> void:
 		_holders.append([])
 		_emitters.append([])
 		_particles.append([])
-	if destruction_scene == null:
-		_flash_left.resize(max_bursts)
 	core.make_pools()
+	# One flash per built-in destruction slot: none when the kind is really custom.
+	_flash_left.resize(_lights.size())
 	core.vision = vision
 	if combat_channel != null:
 		core.bind_channel(combat_channel)
@@ -137,8 +141,10 @@ func _fx_make(kind: int, index: int) -> void:
 	if custom:
 		# A tracer's holder gets its width and length in _fx_play.
 		holder.scale = Vector3.ONE * effect_scale
-		_particles[kind].append(CombatFxCore.particles_in(emitter))
-		holder.visible = kind != CombatFxCore.Kind.TRACER
+		var particles := CombatFxCore.particles_in(emitter)
+		CombatFxCore.stop_particles(particles)
+		_particles[kind].append(particles)
+		holder.visible = false
 	elif kind == CombatFxCore.Kind.TRACER:
 		var mesh := MeshInstance3D.new()
 		mesh.mesh = _tracer_mesh
@@ -203,14 +209,15 @@ func _fx_move(kind: int, index: int, at: Vector3) -> void:
 
 
 # A new instance of the custom scene of `kind`, or null for the built-in look (also when its root is not a
-# Node3D, which is reported).
+# Node3D, which is reported once per kind).
 func _custom(kind: int) -> Node3D:
 	var scene := scene_of(kind)
-	if scene == null:
+	if scene == null or _wrong_root.has(kind):
 		return null
 	var root := scene.instantiate()
 	if root is Node3D:
 		return root
+	_wrong_root[kind] = true
 	push_error("CombatFx3D: the %s scene's root must be a Node3D; using the built-in effect" %
 			CombatFxCore.Kind.keys()[kind].to_lower())
 	root.free()
