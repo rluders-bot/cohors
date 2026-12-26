@@ -198,6 +198,22 @@ public partial class StatusEffectBridge : RefCounted
 		return result;
 	}
 
+	/// <summary>
+	/// <see cref="apply"/> for a C# owner that holds what it applies (the suppression bridge, #453): runs
+	/// <paramref name="done"/> with the result once the application has run, at once (before its signals), or, from a
+	/// signal handler, when the queued request runs.
+	/// </summary>
+	internal void ApplyThen(string effectId, long target, long source, Action<Dictionary> done)
+	{
+		if (_dispatching)
+		{
+			_pending.Add(() => done(ApplyCore(effectId, target, source)));
+			return;
+		}
+		done(ApplyCore(effectId, target, source));
+		Flush();
+	}
+
 	/// <summary>Removes one instance, whatever its dispel policy. False when it is not active (or the call was queued).</summary>
 	public bool remove(long instance)
 	{

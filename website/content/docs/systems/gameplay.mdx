@@ -446,14 +446,16 @@ them. `report_shot` and `report_impact` take fire from your own code.
 - **Resistance** multiplies every hit per entity: 1 in full, 0 immune (track vehicles and buildings with 0, or
   not at all).
 - **The hit multiplier** is yours: `set_hit_multiplier(cover.multiplier)` is called with the entity, the source
-  and the impact for each entity a report reaches, so cover can reduce what gets through.
+  and the impact for each entity a report reaches, so cover can reduce what gets through. It may untrack
+  entities: one it untracks gets nothing from that report, the others still do.
 - **Recovery:** after `recovery_delay` seconds without fire the value falls by `recovery_rate` per second.
   `step(dt)` on the fixed tick advances it; every pass runs in `EntityId` order, without randomness.
 - **Thresholds** such as `suppressed` and `pinned` have hysteresis: entered at their `enter` value, left at
   their lower `exit` value. Each can hold a status effect (`set_status_effects`) while an entity is in it, so
   you decide what it means: a speed modifier, a longer cooldown, no movement. The effect is removed when the
-  entity recovers, and when it dies (`entities_destroyed`). `threshold_entered` and `threshold_exited` fire
-  after it, and `get_suppression(id)` and `get_thresholds(id)` are the reads for a HUD.
+  entity recovers, and when it dies (`entities_destroyed`). Only the instance suppression started is removed: an
+  effect you had already put on the unit stays, and two thresholds cannot name the same effect.
+  `threshold_entered` and `threshold_exited` fire after it, and `get_suppression(id)` and `get_thresholds(id)` are the reads for a HUD.
 
 Morale, retreat and surrender are not part of it. The Suppression demo has a blue line pin an advancing red
 group. See [docs/combat.md](https://github.com/rluders/cohors/blob/main/docs/combat.md) for the details.

@@ -80,6 +80,10 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if suppression.threshold_entered.is_connected(_on_threshold_changed):
+		suppression.threshold_entered.disconnect(_on_threshold_changed)
+	if suppression.threshold_exited.is_connected(_on_threshold_changed):
+		suppression.threshold_exited.disconnect(_on_threshold_changed)
 	if presenter != null:
 		presenter.release()
 

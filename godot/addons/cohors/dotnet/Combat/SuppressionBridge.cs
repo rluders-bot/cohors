@@ -21,7 +21,11 @@ using NumVector3 = System.Numerics.Vector3;
 /// leaves it (recovery, <see cref="untrack"/> or <see cref="entities_destroyed"/>), so the game decides what being
 /// suppressed means. Give such effects a duration of 0 (until removed). The effect is applied or removed first, then
 /// <c>threshold_entered</c> or <c>threshold_exited</c> is emitted. A call made from a handler runs at once; the
-/// signals it causes follow the current ones.
+/// signals it causes follow the current ones. Only the instance suppression started (or replaced) is removed: an
+/// effect that was already on the entity (refreshed, or a rejected stack) belongs to the game and stays. When fire is
+/// reported from a status effect signal handler, the application is queued by that bridge: the entry signal comes
+/// first, and the effect starts once the status effect handlers return (and is removed at once if the entity has
+/// left the threshold by then).
 /// </para>
 /// </summary>
 [GlobalClass]
@@ -54,7 +58,15 @@ public partial class SuppressionBridge : RefCounted
 	private readonly Sink _sink = new();
 	private readonly List<StringName> _names = new();
 	private readonly List<string> _effectIds = new();
-	private readonly Dictionary<(EntityId, int), long> _instances = new();
+	// The effect suppression holds for an entity in a threshold, with the bridge it was applied through. Instance 0
+	// while that bridge has the application queued.
+	private sealed class Held
+	{
+		public StatusEffectBridge Bridge = null!;
+		public long Instance;
+	}
+
+	private readonly Dictionary<(EntityId, int), Held> _held = new();
 	private StatusEffectBridge? _effects;
 	private bool _dispatching;
 
@@ -109,10 +121,16 @@ public partial class SuppressionBridge : RefCounted
 	/// Adds a threshold named <paramref name="name"/>: entered at <paramref name="enter"/> (0 &lt; enter &lt;= 1) or above,
 	/// left at <paramref name="exit"/> (0 &lt;= exit &lt; enter) or below. <paramref name="effect"/> is the id of a
 	/// status effect to hold while an entity is in it, or "" for none. Returns false (with <c>push_error</c>) for a bad
-	/// or duplicate threshold.
+	/// or duplicate threshold, and for an effect another threshold already holds (one instance cannot be held twice).
 	/// </summary>
 	public bool add_threshold(StringName name, float enter, float exit, string effect)
 	{
+		effect ??= "";
+		if (effect.Length > 0 && _effectIds.Contains(effect))
+		{
+			GD.PushError($"SuppressionBridge.add_threshold: the effect \"{effect}\" is already held by another threshold.");
+			return false;
+		}
 		try
 		{
 			_field.AddThreshold(name.ToString(), enter, exit);
@@ -123,14 +141,17 @@ public partial class SuppressionBridge : RefCounted
 			return false;
 		}
 		_names.Add(name);
-		_effectIds.Add(effect ?? "");
+		_effectIds.Add(effect);
 		return true;
 	}
 
 	/// <summary>The threshold names, in the order they were added.</summary>
 	public Godot.Collections.Array<StringName> get_threshold_names() => new(_names);
 
-	/// <summary>Where threshold effects are applied and removed; null applies none (the signals still fire).</summary>
+	/// <summary>
+	/// Where threshold effects are applied; null applies none (the signals still fire). An effect already held is
+	/// removed through the bridge that applied it, even after this changes.
+	/// </summary>
 	public void set_status_effects(StatusEffectBridge effects) => _effects = effects;
 
 	/// <summary>
@@ -169,13 +190,19 @@ public partial class SuppressionBridge : RefCounted
 		return removed;
 	}
 
-	/// <summary>The entities died: each tracked one is untracked. Returns how many were tracked.</summary>
+	/// <summary>The entities died: each tracked one is untracked, in <c>EntityId</c> order. Returns how many were tracked.</summary>
 	public int entities_destroyed(long[] ids)
 	{
-		int count = 0;
-		foreach (var id in ids)
+		var sorted = new EntityId[ids.Length];
+		for (int i = 0; i < ids.Length; i++)
 		{
-			if (_field.Untrack(EntityId.FromGodot(id)))
+			sorted[i] = EntityId.FromGodot(ids[i]);
+		}
+		Array.Sort(sorted, (a, b) => a.Packed.CompareTo(b.Packed));
+		int count = 0;
+		foreach (var id in sorted)
+		{
+			if (_field.Untrack(id))
 			{
 				count++;
 			}
@@ -285,27 +312,52 @@ public partial class SuppressionBridge : RefCounted
 	private void ApplyEffect(EntityId entity, int threshold)
 	{
 		string effect = _effectIds[threshold];
-		if (_effects == null || effect.Length == 0)
+		var bridge = _effects;
+		if (bridge == null || effect.Length == 0)
 		{
 			return;
 		}
-		var result = _effects.apply(effect, entity.ToGodot(), EntityId.Invalid.ToGodot());
+		var key = (entity, threshold);
+		var held = new Held { Bridge = bridge };
+		_held[key] = held;
+		bridge.ApplyThen(effect, entity.ToGodot(), EntityId.Invalid.ToGodot(), result => Applied(key, held, effect, result));
+	}
+
+	// The application ran (at once, or later when it was queued).
+	private void Applied((EntityId Entity, int Threshold) key, Held held, string effect, Godot.Collections.Dictionary result)
+	{
+		string outcome = result["outcome"].AsString();
 		long instance = result.TryGetValue("instance", out var value) ? value.AsInt64() : 0;
-		if (instance != 0)
+		bool started = instance != 0 && outcome is ("Started" or "Replaced");
+		bool current = _held.TryGetValue(key, out var now) && ReferenceEquals(now, held);
+		if (!started)
 		{
-			_instances[(entity, threshold)] = instance;
+			if (current)
+			{
+				_held.Remove(key);
+			}
+			// Refreshed or RejectedStacking: the effect is already on the entity, put there by the game; it stays.
+			if (outcome is not ("Refreshed" or "RejectedStacking"))
+			{
+				GD.PushWarning($"SuppressionBridge: status effect \"{effect}\" was not applied to {key.Entity}: {outcome}.");
+			}
+			return;
+		}
+		if (current)
+		{
+			held.Instance = instance;
 		}
 		else
 		{
-			GD.PushWarning($"SuppressionBridge: status effect \"{effect}\" was not applied to {entity}: {result["outcome"]}.");
+			held.Bridge.remove(instance);  // queued, and the entity left the threshold before it ran
 		}
 	}
 
 	private void RemoveEffect(EntityId entity, int threshold)
 	{
-		if (_instances.Remove((entity, threshold), out long instance) && _effects != null)
+		if (_held.Remove((entity, threshold), out var held) && held.Instance != 0)
 		{
-			_effects.remove(instance);
+			held.Bridge.remove(held.Instance);
 		}
 	}
 }

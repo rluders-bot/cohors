@@ -754,15 +754,24 @@ does is a status effect the game defines. Morale, retreat and surrender are out 
 - **Resistance** is per entity: 1 takes every hit in full, 0 is immune (vehicles, buildings; or leave them
   untracked). The **hit multiplier** is the game's, called for each entity a report reaches after the team and
   resistance checks, for example from `CoverBridge` exposure; 0 or less leaves the entity untouched. From
-  GDScript it must be a bound method (a lambda does not survive on the C# side and is refused).
+  GDScript it must be a bound method (a lambda does not survive on the C# side and is refused). It may track or
+  untrack entities: the report goes on over the entities tracked when it started, and one untracked meanwhile
+  gets nothing (no value, no event).
 - **Recovery.** `Step(dt)` adds `dt` to the time since the last report; only the part past `RecoveryDelay`
   recovers, at `RecoveryRate` per second, down to 0.
 - **Thresholds and hysteresis.** A threshold has `0 < enter <= 1` and `0 <= exit < enter`. An entity enters it
   when a report takes its value to `enter` or above, and leaves it when recovery takes the value to `exit` or
   below, so a value between the two keeps the current state. Untracking (death: `entities_destroyed`) leaves
-  every threshold. Events are in `EntityId` order, then threshold order.
+  every threshold. Events are in `EntityId` order, then threshold order; `entities_destroyed` untracks its batch
+  in `EntityId` order too, whatever order it is given.
 - **Effects.** A threshold may name a status effect: the bridge applies it on entry (source invalid) and removes
-  that instance on exit, before the signal. Give it `DurationTicks = 0` so only suppression ends it. When the
+  that instance on exit, before the signal, through the `StatusEffectBridge` that applied it (even if
+  `set_status_effects` changed since). Only an instance suppression started or replaced is held: when the effect
+  was already on the entity (`Refreshed`, `RejectedStacking`), it is the game's and stays on exit. Two thresholds
+  cannot name the same effect (`add_threshold` refuses the second): one instance cannot be held twice. Fire
+  reported from a status effect signal handler gets its application queued by that bridge: the entry signal comes
+  first, the effect starts when the status effect handlers return, and it is removed at once if the entity left
+  the threshold before then. Give it `DurationTicks = 0` so only suppression ends it. When the
   host also reports the death to the `StatusEffectBridge`, the effect ends there (TargetDestroyed) and the
   bridge's removal is a no-op.
 - **Determinism.** No clocks or randomness; reports and steps visit entities in `EntityId` order. Step the

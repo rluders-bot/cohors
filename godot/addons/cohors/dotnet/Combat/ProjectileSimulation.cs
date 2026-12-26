@@ -207,16 +207,17 @@ public sealed class ProjectileSimulation
 			if (Advance(p, dt, out var outcome, out int applied))
 			{
 				_events.Add(new ProjectileEvent(outcome, p.Id, p.Source, p.Target, p.Position, applied));
+				if (!p.Cancelled)
+				{
+					_live.Remove(p);
+					_ids.Free(p.Id);
+				}
+				// Retired first: a suppression callback that fails cannot leave a finished projectile live to hit again.
 				if (p.Spec.Suppression > 0f && Suppression != null)
 				{
 					Suppression.Report(new FireReport(p.Source, p.SourceTeam,
 						outcome == ProjectileOutcome.Hit ? p.Target : EntityId.Invalid, p.Position, p.Spec.Suppression,
 						p.Spec.SuppressionRadius));
-				}
-				if (!p.Cancelled)
-				{
-					_live.Remove(p);
-					_ids.Free(p.Id);
 				}
 			}
 		}

@@ -114,7 +114,10 @@ public sealed class SuppressionField : ISuppressionSink
 	/// <summary>Fire from the entity's own team counts too. Off by default: only enemy fire suppresses.</summary>
 	public bool CountsFriendlyFire { get; set; }
 
-	/// <summary>The game's per-hit multiplier (cover), or null for 1.</summary>
+	/// <summary>
+	/// The game's per-hit multiplier (cover), or null for 1. It may track or untrack entities: the report goes on
+	/// over the entities tracked when it started, and an entity untracked meanwhile gets nothing.
+	/// </summary>
 	public ISuppressionHitModifier? HitModifier { get; set; }
 
 	public int Count => _entries.Count;
@@ -255,7 +258,10 @@ public sealed class SuppressionField : ISuppressionSink
 		}
 		float r2 = report.Radius > 0f && float.IsFinite(report.Radius) ? report.Radius * report.Radius : -1f;
 		int affected = 0;
-		foreach (var entry in _entries)
+		// The hit modifier is game code and may track or untrack entities: walk a snapshot then, and skip an entry it
+		// removed.
+		IReadOnlyList<Entry> entries = HitModifier == null ? _entries : _entries.ToArray();
+		foreach (var entry in entries)
 		{
 			if (entry.Id == report.Source || !(entry.Resistance > 0f))
 			{
@@ -271,6 +277,10 @@ public sealed class SuppressionField : ISuppressionSink
 				continue;
 			}
 			float multiplier = HitModifier?.Multiplier(entry.Id, report) ?? 1f;
+			if (!_byId.TryGetValue(entry.Id, out var current) || !ReferenceEquals(current, entry))
+			{
+				continue;
+			}
 			if (!(multiplier > 0f) || !float.IsFinite(multiplier))
 			{
 				continue;

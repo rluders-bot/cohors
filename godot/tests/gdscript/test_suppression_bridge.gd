@@ -214,6 +214,109 @@ func test_a_handler_sees_the_effect_already_applied_and_its_own_reports_follow()
 	assert_array(signals).is_equal([["entered", TARGET, &"pinned"], ["entered", NEIGHBOUR, &"pinned"]])
 
 
+# Review of #463: a cover rule that untracks the entity it is asked about (it died behind its wall).
+func _untrack_target(entity: int, _source: int, _impact: Vector3) -> float:
+	cover_calls.append(entity)
+	if entity == TARGET:
+		field.untrack(TARGET)
+	return 1.0
+
+
+func test_a_hit_multiplier_that_untracks_an_entity_leaves_it_out_and_goes_on() -> void:
+	var effects := _speed_effects()
+	field.set_status_effects(effects)
+	field.add_threshold(&"pinned", 0.5, 0.2, "pinned_slow")
+	field.set_hit_multiplier(_untrack_target)
+	assert_int(field.report_impact(SHOOTER, BLUE, Vector3(11, 0, 0), 0.6, 1.0)).is_equal(1)
+	assert_array(cover_calls).is_equal([TARGET, NEIGHBOUR])
+	assert_bool(field.is_tracked(TARGET)).is_false()
+	assert_bool(effects.has_effect(TARGET, "pinned_slow")).is_false()
+	assert_float(field.get_suppression(NEIGHBOUR)).is_equal_approx(0.6, 0.0001)
+	assert_bool(effects.has_effect(NEIGHBOUR, "pinned_slow")).is_true()
+	assert_array(signals).is_equal([["entered", NEIGHBOUR, &"pinned"]])
+
+
+func test_an_effect_the_game_applied_is_not_removed_by_recovery() -> void:
+	var effects := _speed_effects()
+	field.set_status_effects(effects)
+	field.add_threshold(&"pinned", 0.5, 0.2, "pinned_slow")
+	var own: int = effects.apply("pinned_slow", TARGET, EntityId.INVALID)["instance"]
+	_shoot(0.6)  # stacking reject: suppression gets the game's instance back and does not hold it
+	assert_bool(field.is_in(TARGET, &"pinned")).is_true()
+	_steps(10 + 9)
+	assert_bool(field.is_in(TARGET, &"pinned")).is_false()
+	assert_bool(effects.has_effect(TARGET, "pinned_slow")).is_true()
+	assert_bool(effects.remove(own)).is_true()
+
+
+func test_two_thresholds_cannot_hold_the_same_effect() -> void:
+	assert_bool(field.add_threshold(&"low", 0.3, 0.1, "pinned_slow")).is_true()
+	assert_bool(field.add_threshold(&"high", 0.8, 0.5, "pinned_slow")).is_false()
+	assert_bool(field.add_threshold(&"plain", 0.6, 0.4, "")).is_true()
+	assert_bool(field.add_threshold(&"plain_too", 0.7, 0.4, "")).is_true()
+	assert_array(field.get_threshold_names()).is_equal([&"low", &"plain", &"plain_too"])
+
+
+func test_batched_deaths_exit_in_entity_id_order() -> void:
+	field.add_threshold(&"pinned", 0.5, 0.2, "")
+	field.report_impact(SHOOTER, BLUE, Vector3(11, 0, 0), 0.6, 1.0)
+	signals.clear()
+	assert_int(field.entities_destroyed(PackedInt64Array([NEIGHBOUR, TARGET, NEIGHBOUR]))).is_equal(2)
+	assert_array(signals).is_equal([["exited", TARGET, &"pinned"], ["exited", NEIGHBOUR, &"pinned"]])
+
+
+func test_an_effect_is_removed_through_the_bridge_that_applied_it() -> void:
+	var first := _speed_effects()
+	var second := _speed_effects()
+	field.set_status_effects(first)
+	field.add_threshold(&"pinned", 0.5, 0.2, "pinned_slow")
+	_shoot(0.6)
+	assert_bool(first.has_effect(TARGET, "pinned_slow")).is_true()
+	field.set_status_effects(second)
+	field.untrack(TARGET)
+	assert_bool(first.has_effect(TARGET, "pinned_slow")).is_false()
+	assert_bool(second.has_effect(TARGET, "pinned_slow")).is_false()
+
+
+var _queued_effects: StatusEffectBridge
+var _untrack_in_handler := false
+
+
+# A status effect handler of the game's own (an effect on FRIEND started) that reports fire: the threshold effect it
+# causes is queued by the status effect bridge, which is dispatching.
+func _shoot_neighbour_on_start(effect: Dictionary) -> void:
+	if effect["target"] == FRIEND:
+		field.report_shot(SHOOTER, BLUE, NEIGHBOUR, Vector3(12, 0, 0), 0.6, 0.0)
+		if _untrack_in_handler:
+			field.untrack(NEIGHBOUR)
+
+
+func test_an_effect_queued_from_a_status_effect_handler_is_held_and_removed() -> void:
+	_queued_effects = _speed_effects()
+	field.set_status_effects(_queued_effects)
+	field.add_threshold(&"pinned", 0.5, 0.2, "pinned_slow")
+	_queued_effects.effect_started.connect(_shoot_neighbour_on_start)
+	_queued_effects.apply("pinned_slow", FRIEND, EntityId.INVALID)
+	assert_bool(field.is_in(NEIGHBOUR, &"pinned")).is_true()
+	assert_bool(_queued_effects.has_effect(NEIGHBOUR, "pinned_slow")).is_true()
+	_steps(10 + 9)
+	assert_bool(field.is_in(NEIGHBOUR, &"pinned")).is_false()
+	assert_bool(_queued_effects.has_effect(NEIGHBOUR, "pinned_slow")).is_false()
+
+
+func test_a_queued_effect_is_removed_when_the_entity_left_the_threshold_before_it_ran() -> void:
+	_queued_effects = _speed_effects()
+	field.set_status_effects(_queued_effects)
+	field.add_threshold(&"pinned", 0.5, 0.2, "pinned_slow")
+	_untrack_in_handler = true
+	_queued_effects.effect_started.connect(_shoot_neighbour_on_start)
+	_queued_effects.apply("pinned_slow", FRIEND, EntityId.INVALID)
+	_untrack_in_handler = false
+	assert_bool(field.is_tracked(NEIGHBOUR)).is_false()
+	assert_bool(_queued_effects.has_effect(NEIGHBOUR, "pinned_slow")).is_false()
+	assert_array(signals).is_equal([["entered", NEIGHBOUR, &"pinned"], ["exited", NEIGHBOUR, &"pinned"]])
+
+
 func test_the_same_fire_gives_the_same_result() -> void:
 	var runs: Array = []
 	for run in 2:
