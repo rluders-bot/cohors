@@ -139,8 +139,9 @@ registers one twice, and the project setting `cohors/editor/<id>` set to `false`
 - **Cohors main screen**: a *Cohors* tab next to 2D, 3D, and Script that editor modules fill with
   wide pages, one per module that returns one from `main_screen_page()`, in module order. The first
   page, **Overview**, lists the project's modules and every problem the headless validation reports
-  (**Refresh** re-reads the project). With no page, or with `cohors/editor/overview` set to `false`,
-  there is no tab. Disabling the plugin removes the tab and frees its pages.
+  (**Refresh** re-reads the project). When no module has a page there is no tab: setting
+  `cohors/editor/overview` to `false` removes the Overview page, and the tab too only when no other
+  module adds one. Disabling the plugin removes the tab and frees its pages.
 - **Headless validation** prints the same messages and exits `1` on an error, for CI. It also prints the
   setup checks (a missing input action, a recommended setting not set, a missing or unbuilt C# project) as
   warnings; `--require-setup` makes them errors:
