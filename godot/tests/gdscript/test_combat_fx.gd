@@ -11,6 +11,8 @@ class Unit extends BaseEntity:
 var registry: EntityRegistry
 var channel: EventChannel
 var fx: CombatFx3D
+# Set while a test records engine errors; removed after each test, also when the test stops early.
+var errors: Logger
 
 
 func before_test() -> void:
@@ -22,6 +24,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if errors != null:
+		OS.remove_logger(errors)
+		errors = null
 	if is_instance_valid(fx):
 		fx.free()
 	registry.free()
@@ -553,3 +558,124 @@ func test_a_root_of_the_wrong_dimension_keeps_the_built_in_look() -> void:
 	assert_int(fx.find_children("*", "CPUParticles3D", true, false).size()).is_equal(2 * 3 + 1)
 	var index := fx.core.play(Kind.IMPACT, 0, Vector3.ONE)
 	assert_bool((fx.get_child(2 * 2 + index).get_child(0) as CPUParticles3D).emitting).is_true()
+
+
+# --- #438: a custom slot is idle until played, and a wrong root falls back cleanly --------------
+
+# Records every error and warning the engine reports while it is added with OS.add_logger.
+class ErrorLog extends Logger:
+	var messages: Array[String] = []
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String,
+			_editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		messages.append("%s %s" % [code, rationale])
+
+	func count(text: String) -> int:
+		return messages.filter(func(m: String) -> bool: return m.contains(text)).size()
+
+
+# A scene of particle nodes left at Godot's defaults (`emitting` is true), looping or one-shot. With
+# `starts_itself`, the root also turns them on in its own _ready.
+func _default_scene(dim: int, looping: bool, starts_itself := false) -> PackedScene:
+	var root := _node("Node%dD" % dim, "Boom")
+	if starts_itself:
+		var script := GDScript.new()
+		script.source_code = "extends Node%dD\nfunc _ready() -> void:\n\tfor p in get_children():\n\t\tp.emitting = true\n" % dim
+		assert_int(script.reload()).is_equal(OK)
+		root.set_script(script)
+	for type in ["GPUParticles%dD" % dim, "CPUParticles%dD" % dim]:
+		var particles := _node(type, type)
+		particles.set(&"one_shot", not looping)
+		root.add_child(particles)
+		particles.owner = root
+	var scene := PackedScene.new()
+	assert_int(scene.pack(root)).is_equal(OK)
+	root.free()
+	return scene
+
+
+func _holder_visible(presenter: Node, kind: int, index: int) -> bool:
+	return _root_of(presenter, kind, index).get_parent().get(&"visible")
+
+
+func test_custom_scenes_with_default_particles_stay_idle_and_hidden_until_played() -> void:
+	fx = CombatFx3D.new()
+	fx.registry = registry
+	fx.smoke_scene = _default_scene(3, true)
+	fx.impact_scene = _default_scene(3, false)
+	add_child(fx)
+	var fx2d := _fx2d(48, 16, {&"smoke_scene": _default_scene(2, true), &"impact_scene": _default_scene(2, false)})
+	var smoker := _unit(1, Vector3(3, 0, 3))
+	for presenter: Node in [fx, fx2d]:
+		var core: CombatFxCore = presenter.core
+		var label: String = presenter.get_script().get_global_name()
+		for kind in [Kind.SMOKE, Kind.IMPACT]:
+			for i in core.pool_size(kind):
+				assert_array(_emitting(_root_of(presenter, kind, i))) \
+						.override_failure_message("%s %s %d emits before it is played" % [label, Kind.keys()[kind], i]) \
+						.is_equal([false, false])
+				assert_bool(_holder_visible(presenter, kind, i)) \
+						.override_failure_message("%s %s %d is visible before it is played" % [label, Kind.keys()[kind], i]) \
+						.is_false()
+		core.advance(2.5)
+		assert_int(core.active_count(Kind.SMOKE)).is_equal(0)
+		assert_array(_emitting(_root_of(presenter, Kind.SMOKE, 0))).is_equal([false, false])
+		var impact := core.play(Kind.IMPACT, 0, Vector3.ONE)
+		assert_array(_emitting(_root_of(presenter, Kind.IMPACT, impact))).is_equal([true, true])
+		assert_bool(_holder_visible(presenter, Kind.IMPACT, impact)).is_true()
+		var smoke := core.start_smoke(smoker.entity_id)
+		assert_array(_emitting(_root_of(presenter, Kind.SMOKE, smoke))).is_equal([true, true])
+		assert_bool(_holder_visible(presenter, Kind.SMOKE, smoke)).is_true()
+		# The slots not played stay idle.
+		assert_array(_emitting(_root_of(presenter, Kind.SMOKE, 1 - smoke))).is_equal([false, false])
+		assert_bool(_holder_visible(presenter, Kind.IMPACT, 1 - impact)).is_false()
+	fx2d.free()
+
+
+func test_a_scene_that_starts_itself_is_hidden_until_played() -> void:
+	fx = CombatFx3D.new()
+	fx.max_bursts = 2
+	fx.max_smoke = 2
+	fx.smoke_scene = _default_scene(3, true, true)
+	fx.impact_scene = _default_scene(3, false, true)
+	add_child(fx)
+	var fx2d := _fx2d(2, 2, {&"smoke_scene": _default_scene(2, true, true), &"impact_scene": _default_scene(2, false, true)})
+	for presenter: Node in [fx, fx2d]:
+		for kind in [Kind.SMOKE, Kind.IMPACT]:
+			for i in 2:
+				assert_bool(_holder_visible(presenter, kind, i)).is_false()
+		var index: int = presenter.core.play(Kind.IMPACT, 0, Vector3.ONE)
+		assert_bool(_holder_visible(presenter, Kind.IMPACT, index)).is_true()
+	fx2d.free()
+
+
+func test_a_wrong_destruction_root_plays_the_built_in_burst_with_its_flash() -> void:
+	var plain := Node.new()
+	var wrong := PackedScene.new()
+	assert_int(wrong.pack(plain)).is_equal(OK)
+	plain.free()
+	var log_ := ErrorLog.new()
+	errors = log_
+	OS.add_logger(log_)
+	fx = CombatFx3D.new()
+	fx.destruction_scene = wrong
+	add_child(fx)
+	var fx2d := _fx2d(48, 16, {&"destruction_scene": wrong})
+	var index := fx.core.play(Kind.DESTRUCTION, 0, Vector3(2, 0, 3))
+	var index_2d := fx2d.core.play(Kind.DESTRUCTION, 0, Vector3(2, 0, 3))
+	fx._process(CombatFx3D.FLASH_SECONDS * 0.5)
+	OS.remove_logger(log_)
+	errors = null
+	# Reported once per presenter and kind, not once per slot; nothing else went wrong.
+	assert_int(log_.count("destruction scene's root must be a Node3D")).is_equal(1)
+	assert_int(log_.count("destruction scene's root must be a Node2D")).is_equal(1)
+	assert_int(log_.messages.size()).override_failure_message(str(log_.messages)).is_equal(2)
+	var holder := fx.get_child(3 * fx.max_bursts + index) as Node3D
+	assert_vector(holder.position).is_equal(Vector3(2, 0, 3))
+	assert_bool((holder.get_child(0) as CPUParticles3D).emitting).is_true()
+	var light := holder.get_child(1) as OmniLight3D
+	assert_bool(light.visible).is_true()
+	assert_float(light.light_energy).is_equal_approx(fx.flash_energy * 0.5, 0.0001)
+	assert_int(fx.find_children("*", "OmniLight3D", true, false).size()).is_equal(fx.max_bursts)
+	assert_bool((fx2d.get_child(3 * fx2d.max_bursts + index_2d) as CPUParticles2D).emitting).is_true()
+	fx2d.free()

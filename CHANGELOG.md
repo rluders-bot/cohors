@@ -118,6 +118,12 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   removed on recovery and on death (`entities_destroyed`), and emit `threshold_entered` and `threshold_exited`;
   `get_suppression` and `get_thresholds` are the HUD reads. The C# core is `SuppressionField`
   (`ProjectileSpec.Suppression`, `ProjectileSimulation.Suppression`). New demo: `demo/suppression/`.
+- **A damage matrix grid in the inspector (#409).** Selecting a `DamageTypeMatrixResource` shows a grid of
+  damage types (rows) by armor classes (columns) instead of three flat arrays: add, rename, move and remove a
+  type or class while every other cell keeps its value (new cells are 1), a red-grey-green colour scale, and a
+  preview through the resource's own `resolve`. Each edit is one undo step over the three arrays. The
+  reshaping is `DamageMatrixModel`, testable without the editor. `DamageTypeMatrixResource` is now a `[Tool]`
+  script, so its methods run in the editor.
 - **Read APIs for a HUD (#407).** `SelectionManager.get_control_group(digit)` returns a control group's live
   members (the ones a recall selects) and `get_control_group_count(digit)` their number. The new signal
   `control_groups_changed(digit)` fires once per change: on save or clear, as soon as a Node member leaves the
@@ -264,6 +270,15 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
 
 ### Fixed
 
+- **A custom combat effect scene waits for its first play (#438).** `CombatFx2D` and `CombatFx3D` stop each
+  slot's particle nodes before the scene enters the tree and keep it hidden until it is played, so pooled scenes
+  no longer burst at start-up. A scene with a wrong root is reported once and the kind keeps its built-in look,
+  including the 3D destruction light flash.
+- **`StatusEffectBridge.configure()` leaves no modifier behind (#439).** While it ends the effects of the earlier
+  configuration, each still emits `effect_ended`, but what those handlers request is dropped (`apply` returns
+  `NotConfigured`) instead of running in the system about to be replaced, where its modifier stayed in the set.
+- **Adding an entity prints nothing (#443).** `BaseEntity._ready()` no longer prints a leftover
+  `Calling framework BaseEntity::_ready` debug line for every `UnitEntity` and `BuildingEntity` that enters the tree.
 - **`AreaScatter3D`'s navigation filter works in the editor and with a late grid (#440).** `NavigationGridResource`
   and `NavigationGridRuntime` are tool classes, so the editor places the same cover as the game. A grid that
   arrives after `_ready` fills the filtering layers once, and keeps what `clear_area()` removed before it.
