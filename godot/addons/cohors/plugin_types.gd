@@ -77,6 +77,7 @@ const TYPES: Array[Dictionary] = [
 	{"name": "DangerMapOverlay2D", "base": "Node2D", "script": "res://addons/cohors/debug/danger_map_overlay_2d.gd"},
 	{"name": "DangerMapOverlay3D", "base": "Node3D", "script": "res://addons/cohors/debug/danger_map_overlay_3d.gd"},
 	{"name": "VisionRayDebug3D", "base": "Node3D", "script": "res://addons/cohors/features/vision/vision_ray_debug_3d.gd"},
+	{"name": "DevConsoleOverlay", "base": "CanvasLayer", "script": "res://addons/cohors/debug/dev_console_overlay.gd"},
 	# Map authoring
 	{"name": "PathScatter3D", "base": "Node3D", "script": "res://addons/cohors/features/authoring/path_scatter_3d.gd"},
 	{"name": "AreaScatter3D", "base": "Node3D", "script": "res://addons/cohors/features/authoring/area_scatter_3d.gd"},

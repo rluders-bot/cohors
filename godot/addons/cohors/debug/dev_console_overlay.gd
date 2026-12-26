@@ -1,3 +1,4 @@
+@icon("res://addons/cohors/icons/dev_console.svg")
 class_name DevConsoleOverlay
 extends CanvasLayer
 ## The developer console's in-game UI (#403): a log and an input line over the game, opened and closed

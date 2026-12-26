@@ -5,6 +5,8 @@ extends GdUnitTestSuite
 
 var channel: EventChannel
 var events: Array[GameEvent] = []
+## Every console a test made: released after it, since handlers capture their console (a reference cycle).
+var consoles: Array[DevConsole] = []
 
 
 class Host2D extends Node2D:
@@ -41,8 +43,15 @@ func before_test() -> void:
 	channel.subscribe(func(event: GameEvent) -> void: events.append(event))
 
 
+func after_test() -> void:
+	for console in consoles:
+		console.release()
+	consoles.clear()
+
+
 func _console() -> DevConsole:
 	var console := DevConsole.new()
+	consoles.append(console)
 	console.enabled = true
 	console.print_to_output = false
 	console.events = channel
@@ -365,6 +374,21 @@ func test_cooldowns_calls_the_games_switch() -> void:
 	console.execute("cooldowns on")
 	assert_bool(console.execute("cooldowns")["ok"]).is_false()
 	assert_array(states).is_equal([false, true])
+
+
+func test_release_drops_commands_bindings_and_connections() -> void:
+	var console := _console()
+	var vision := VisionManager.new()
+	vision.auto_step = false
+	add_child(auto_free(vision))
+	DevConsoleCommands.register_vision(console, vision)
+	console.bind(KEY_F5, "reveal")
+	assert_int(console.local_team_changed.get_connections().size()).is_equal(1)
+	console.release()
+	assert_bool(console.has_command(&"reveal")).is_false()
+	assert_str(console.binding_of(KEY_F5)).is_empty()
+	assert_int(console.local_team_changed.get_connections().size()).is_equal(0)
+	assert_bool(console.execute("help")["ok"]).is_false()
 
 
 class _Holder extends Node:
