@@ -28,10 +28,14 @@ public sealed record GridPathResult(GridPathStatus Status, CellCoord[] Cells, lo
 
 /// <summary>
 /// An extra cost per cell on top of the terrain cost, in cell cost units (100 = one normal cell), for one query
-/// (#454: a team's danger map). Values below zero count as zero.
+/// (#454: a team's danger map). Values below zero count as zero, and values above <see cref="MaxExtraCost"/> count
+/// as <see cref="MaxExtraCost"/>, so a path cost cannot overflow.
 /// </summary>
 public interface IGridCostOverlay
 {
+	/// <summary>The largest extra cost per cell (10,000,000 normal cells); larger values are clamped to it.</summary>
+	const long MaxExtraCost = 1_000_000_000L;
+
 	long ExtraCost(CellCoord cell);
 }
 
@@ -145,7 +149,8 @@ public sealed class GridPathfinder
 				{
 					continue;
 				}
-				var cost = (long)cell.Cost + (overlay != null ? Math.Max(0L, overlay.ExtraCost(next)) : 0L);
+				var cost = (long)cell.Cost
+					+ (overlay != null ? Math.Clamp(overlay.ExtraCost(next), 0L, IGridCostOverlay.MaxExtraCost) : 0L);
 				var g = _g[index] + cost * (diagonal ? DiagonalStep : CardinalStep);
 				if (_seen[nextIndex] == _stamp && g >= _g[nextIndex])
 				{

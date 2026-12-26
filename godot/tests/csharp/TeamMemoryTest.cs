@@ -279,6 +279,31 @@ public class TeamMemoryTest
 		AssertThat(none.Cost).IsEqual(plain.Cost);
 	}
 
+	private sealed class ConstantOverlay(long extra) : IGridCostOverlay
+	{
+		public long ExtraCost(CellCoord cell) => extra;
+	}
+
+	[TestCase]
+	public void AnOverlayCostIsClampedSoThePathCostCannotOverflow()
+	{
+		var world = new NavigationWorld(4, 1, 1f, 8);
+		var finder = new GridPathfinder();
+		var start = new CellCoord(0, 0);
+		var goal = new CellCoord(3, 0);
+		var huge = finder.Find(world, start, goal, GridSearchAlgorithm.AStar, DiagonalPolicy.NoCornerCutting, 1_000,
+			new ConstantOverlay(long.MaxValue / 1000));
+		var capped = finder.Find(world, start, goal, GridSearchAlgorithm.AStar, DiagonalPolicy.NoCornerCutting, 1_000,
+			new ConstantOverlay(IGridCostOverlay.MaxExtraCost));
+		AssertThat(huge.Found).IsTrue();
+		AssertThat(huge.Cost > 0).IsTrue();
+		AssertThat(huge.Cost).IsEqual(capped.Cost);
+		var negative = finder.Find(world, start, goal, GridSearchAlgorithm.AStar, DiagonalPolicy.NoCornerCutting, 1_000,
+			new ConstantOverlay(-500));
+		var plain = finder.Find(world, start, goal, GridSearchAlgorithm.AStar, DiagonalPolicy.NoCornerCutting, 1_000);
+		AssertThat(negative.Cost).IsEqual(plain.Cost);
+	}
+
 	[TestCase]
 	public void SameInputsGiveTheSameMemory()
 	{

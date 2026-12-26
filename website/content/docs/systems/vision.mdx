@@ -133,8 +133,8 @@ memory.add_danger(1, Vector2(unit.position.x, unit.position.z), 5.0, 12.0)
 var path = memory.find_path(grid_navigation_backend, 1, scout.position, goal, 50.0)
 ```
 
-An entity's kind is its `memory_kind` property, and a `BuildingEntity` (or `memory_permanent = true`) is kept
-for good. `DangerMapOverlay2D` and `DangerMapOverlay3D` draw a team's danger and its sightings, and the
+An entity's kind is its `memory_kind` property, and a `BuildingEntity` (or `memory_permanent = true`) is exempt
+from time-based expiry; it is still removed when its last-known place is seen empty or its death is reported. `DangerMapOverlay2D` and `DangerMapOverlay3D` draw a team's danger and its sightings, and the
 `Minimap` shows a "last seen here" mark for each remembered enemy out of sight. The rules are in
 [docs/vision.md](https://github.com/rluders/cohors/blob/main/docs/vision.md#team-memory-seen-enemies-and-danger-454).
 

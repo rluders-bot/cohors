@@ -34,6 +34,8 @@ var stats := {"drawn_cells": 0, "truncated": false, "sightings": 0}
 var model := DangerMapOverlayModel.new()
 
 var _last_tick := -1
+## The team drawn last: a change of the manager's observing team redraws without a new tick.
+var _last_team := -1
 
 
 ## Cells and sightings drawn; empty while the overlay is off or has drawn nothing.
@@ -59,7 +61,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	var manager := model.manager
-	if manager != null and is_instance_valid(manager) and manager.get_tick() != _last_tick:
+	if manager != null and is_instance_valid(manager) and (manager.get_tick() != _last_tick or model.shown_team() != _last_team):
 		queue_redraw()
 
 
@@ -71,6 +73,7 @@ func _draw() -> void:
 	if not is_active() or not model.has_memory():
 		return
 	_last_tick = model.manager.get_tick()
+	_last_team = model.shown_team()
 	for entry in model.danger_cells():
 		draw_rect(model.cell_rect(entry["cell"]), entry["color"])
 		stats["drawn_cells"] += 1

@@ -40,6 +40,8 @@ var model := DangerMapOverlayModel.new()
 var _mesh_instance: MeshInstance3D
 var _dirty := false
 var _last_tick := -1
+## The team drawn last: a change of the manager's observing team redraws without a new tick.
+var _last_team := -1
 
 
 ## Cells and sightings drawn; empty while the overlay is off or has drawn nothing.
@@ -76,7 +78,7 @@ func _process(_delta: float) -> void:
 			set_process(false)
 		return
 	var manager := model.manager
-	if manager != null and is_instance_valid(manager) and manager.get_tick() != _last_tick:
+	if manager != null and is_instance_valid(manager) and (manager.get_tick() != _last_tick or model.shown_team() != _last_team):
 		_dirty = true
 	if _dirty:
 		redraw()
@@ -93,6 +95,7 @@ func redraw() -> void:
 		_release()
 		return
 	_last_tick = model.manager.get_tick()
+	_last_team = model.shown_team()
 	_ensure_mesh()
 	var mesh := _mesh_instance.mesh as ImmediateMesh
 	mesh.clear_surfaces()

@@ -378,9 +378,11 @@ func _step_backend() -> void:
 	_warn_without_height_data()
 	_feed_backend()
 	var batch : Dictionary = _grid.compute(_tick)
-	_apply_batch(batch)
+	# Memory first: visibility is computed, and a death that a vision-event handler reports during
+	# _apply_batch then stays reported instead of being restored from this tick's observations.
 	if _memory_due:
 		team_memory.update(_tick, _grid, _mem_ids, _mem_teams, _mem_kinds, _mem_pos, _mem_permanent)
+	_apply_batch(batch)
 	if _fog_dirty:
 		_paint_fog()
 
