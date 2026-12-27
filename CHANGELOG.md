@@ -61,7 +61,8 @@ The release steps and the rollback path are in [docs/release.md](docs/release.md
   `get_binding`, `rebind`, `conflicts`, `all_conflicts`, `reset`, `reset_all_bindings`) covers the Cohors
   actions the project defines and the game's own; it writes `InputMap` and the file, never `project.godot`,
   refuses an action that is not rebindable, and reports a physical key and a logical key on the same key as a
-  conflict.
+  conflict. `unregister_action()` takes an action the player must not change off the list, and `reserve_key()`
+  keeps a key the game reads itself (Escape by default) out of every binding.
 - **Researched upgrades from GDScript, and production items that are not scenes (#444).** `UpgradeModule` is the
   GDScript face of `UpgradeSystem`: define an upgrade from an `UpgradeData` resource or a Dictionary (cost,
   modifiers with an optional `applies_to` entity kind, repeat policy and cap, exclusive group, requirement,

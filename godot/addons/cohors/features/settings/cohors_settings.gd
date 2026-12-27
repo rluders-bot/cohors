@@ -37,6 +37,8 @@ const COHORS_ACTIONS: Array[StringName] = [
 	&"control_group_save_4", &"control_group_save_5", &"control_group_save_6", &"control_group_save_7",
 	&"control_group_save_8", &"control_group_save_9",
 ]
+## What `conflicts()` lists for a reserved key (`reserve_key()`).
+const RESERVED := &"<reserved>"
 const _MODIFIER_KEYS: Array[int] = [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]
 const _ALL_DEVICES := -1
 
@@ -53,6 +55,8 @@ var _validators: Dictionary = {}
 ## The rebindable actions in registration order, and action -> Array[InputEvent] of their defaults.
 var _actions: Array[StringName] = []
 var _default_events: Dictionary = {}
+## Keys and buttons no action may be rebound to (Escape by default).
+var _reserved: Array[InputEvent] = []
 var _warnings := PackedStringArray()
 
 
@@ -63,6 +67,9 @@ func _init(settings_path: String = DEFAULT_PATH) -> void:
 	for action in COHORS_ACTIONS:
 		if InputMap.has_action(action):
 			register_action(action)
+	var escape := InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	reserve_key(escape)
 
 
 ## Reads the file at `path` and applies every binding and value. Returns OK when there was no file (the
@@ -202,6 +209,56 @@ func register_action(action: StringName, default_events: Array[InputEvent] = [])
 	return true
 
 
+## Takes `action` off the rebindable list, for an action the player must not change (`select`, say). Its
+## `InputMap` events go back to its defaults and its stored binding is dropped, so neither `rebind()` nor a
+## hand-edited file can change it. Refuses an action that is not rebindable.
+func unregister_action(action: StringName) -> bool:
+	if not _known(action):
+		return false
+	_erase(SECTION_INPUT, action)
+	_write_input_map(action, _default_events[action])
+	_actions.erase(action)
+	_default_events.erase(action)
+	binding_changed.emit(action)
+	return true
+
+
+## Reserves a key or mouse button that the game reads itself (Escape is reserved by default, for a pause
+## menu): `rebind()` refuses it, a stored binding on it falls back to the default with a warning, and
+## `conflicts()` lists it as `RESERVED`. Keys the game reads through `ui_*` actions or its own `_input()` are
+## not known otherwise: reserve them. Refuses another kind of event.
+func reserve_key(event: InputEvent) -> bool:
+	var binding := _binding_of(event)
+	if binding == null:
+		push_error("CohorsSettings: only a key or a mouse button can be reserved, not %s" % ("null" if event == null else event.get_class()))
+		return false
+	if not is_reserved(binding):
+		_reserved.append(binding)
+	return true
+
+
+## Frees a reserved key or mouse button (Escape too, for a game that lets the player rebind it). Returns
+## whether it was reserved.
+func release_key(event: InputEvent) -> bool:
+	if event == null:
+		return false
+	var probe := _probe_of(event)
+	var count := _reserved.size()
+	_reserved = _reserved.filter(func(reserved: InputEvent) -> bool: return not _any_match([probe], [reserved]))
+	return _reserved.size() != count
+
+
+func is_reserved(event: InputEvent) -> bool:
+	return event != null and _any_match([_probe_of(event)], _reserved)
+
+
+func get_reserved_keys() -> Array[InputEvent]:
+	var copies: Array[InputEvent] = []
+	for event in _reserved:
+		copies.append(event.duplicate())
+	return copies
+
+
 ## The rebindable actions: the Cohors actions the project defines, then the ones the game registered.
 func get_rebindable_actions() -> Array[StringName]:
 	return _actions.duplicate()
@@ -237,7 +294,7 @@ func get_default_bindings(action: StringName) -> Array[InputEvent]:
 ## Binds `action` to `event` alone, an `InputEventKey` or `InputEventMouseButton` (a captured press works:
 ## the state, position and device are dropped, a key keeps its physical key when it has one, and a modifier
 ## key keeps no modifiers). Writes `InputMap` now and the settings on the next `save_settings()`. Refuses an
-## action that is not rebindable or another kind of event. A rebind that conflicts is not refused: check
+## action that is not rebindable, another kind of event, or a reserved key (`reserve_key()`). A rebind that conflicts is not refused: check
 ## `conflicts()` first.
 func rebind(action: StringName, event: InputEvent) -> bool:
 	if not _known(action):
@@ -245,6 +302,9 @@ func rebind(action: StringName, event: InputEvent) -> bool:
 	var binding := _binding_of(event)
 	if binding == null:
 		push_error("CohorsSettings: '%s' takes a key or a mouse button, not %s" % [action, "null" if event == null else event.get_class()])
+		return false
+	if is_reserved(event):
+		push_error("CohorsSettings: %s is reserved; '%s' keeps its binding" % [binding.as_text(), action])
 		return false
 	var events: Array[InputEvent] = [binding]
 	_write_input_map(action, events)
@@ -254,7 +314,7 @@ func rebind(action: StringName, event: InputEvent) -> bool:
 
 
 ## The other rebindable actions bound to `event`, or to any current event of `action` when `event` is null.
-## Modifiers count: Shift+A does not conflict with A. A physical key and a logical key conflict when the
+## A reserved key is listed as `RESERVED`. Modifiers count: Shift+A does not conflict with A. A physical key and a logical key conflict when the
 ## keyboard layout maps one onto the other (a captured press carries both; a stored binding is mapped through
 ## `DisplayServer.keyboard_get_keycode_from_physical()`). Empty (with an error) when `action` is not rebindable.
 func conflicts(action: StringName, event: InputEvent = null) -> Array[StringName]:
@@ -271,6 +331,8 @@ func conflicts(action: StringName, event: InputEvent = null) -> Array[StringName
 			continue
 		if _any_match(probes, InputMap.action_get_events(other)):
 			found.append(other)
+	if _any_match(probes, _reserved):
+		found.append(RESERVED)
 	return found
 
 
@@ -312,6 +374,8 @@ func _read(file: ConfigFile) -> void:
 					_warn("%s: '%s' is not a rebindable action; ignored" % [path, key])
 				elif _decode_events(value).is_empty():
 					_warn("%s: the binding of '%s' is not valid; using its default" % [path, key])
+				elif _any_match(_decode_events(value), _reserved):
+					_warn("%s: the binding of '%s' is a reserved key; using its default" % [path, key])
 				else:
 					_config.set_value(section, key, value)
 			elif not has_setting(section, key):
@@ -415,7 +479,10 @@ static func _as_press(event: InputEvent) -> InputEvent:
 		return event
 	var press := event.duplicate() as InputEventKey
 	if press.keycode == KEY_NONE and press.physical_keycode != KEY_NONE:
-		var mapped := DisplayServer.keyboard_get_keycode_from_physical(press.physical_keycode)
+		# Special keys (Escape, F1, Shift...) are the same on every layout. The headless display server has
+		# no layout (the call fails there), so its keys map to themselves.
+		var unmapped := (press.physical_keycode & KEY_SPECIAL) != 0 or DisplayServer.get_name() == "headless"
+		var mapped := KEY_NONE if unmapped else DisplayServer.keyboard_get_keycode_from_physical(press.physical_keycode)
 		press.keycode = mapped if mapped != KEY_NONE else press.physical_keycode
 	elif press.physical_keycode == KEY_NONE and press.keycode != KEY_NONE:
 		# No reverse mapping exists; the US layout, where the codes coincide, is the best guess.

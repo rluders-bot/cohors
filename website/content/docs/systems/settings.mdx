@@ -61,5 +61,12 @@ func _input(event: InputEvent) -> void:
   keyboard layout maps it to. `all_conflicts()` lists every clash.
 - `reset(action)` and `reset_all_bindings()` go back to the project's bindings.
 - An action that is not rebindable is refused with an error, and nothing changes.
+- `unregister_action(action)` takes an action the player must not change (`select`, say) off the list: it
+  goes back to its default, and neither `rebind()` nor a hand-edited file can change it. Call it before
+  `load_settings()`.
+- Keys with a fixed meaning are the game's to declare: the settings do not know the keys it reads itself or
+  through `ui_*` actions. `reserve_key(event)` reserves one (Escape is reserved from the start, for a pause
+  menu; `release_key()` frees it). `rebind()` refuses a reserved key, `conflicts()` lists it as
+  `CohorsSettings.RESERVED`, and a stored binding on one falls back to the default with a warning.
 
 The [API reference](../reference/api/core.mdx) lists every method.

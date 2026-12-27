@@ -60,5 +60,11 @@ func _input(event: InputEvent) -> void:
   layout do teclado a transforma. `all_conflicts()` lista todos os conflitos.
 - `reset(action)` e `reset_all_bindings()` voltam às teclas do projeto.
 - Uma ação que não é remapeável é recusada com um erro, e nada muda.
+- `unregister_action(action)` tira da lista uma ação que o jogador não deve mudar (`select`, por exemplo): ela
+  volta ao padrão, e nem `rebind()` nem um arquivo editado à mão a mudam. Chame antes de `load_settings()`.
+- As teclas com significado fixo são o jogo que declara: as configurações não conhecem as teclas que ele lê
+  sozinho ou pelas ações `ui_*`. `reserve_key(event)` reserva uma (Escape vem reservada, para um menu de pausa;
+  `release_key()` a libera). `rebind()` recusa uma tecla reservada, `conflicts()` a lista como
+  `CohorsSettings.RESERVED`, e uma tecla salva sobre ela volta ao padrão com um aviso.
 
 A [referência da API](../reference/api/core.mdx) lista todos os métodos.
