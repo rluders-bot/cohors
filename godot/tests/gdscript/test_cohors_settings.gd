@@ -343,3 +343,58 @@ func test_physical_and_logical_keys_conflict() -> void:
 	assert_dict(settings.all_conflicts()).is_equal({&"attack_move": [&"hold_position"], &"hold_position": [&"attack_move"]})
 	# A different key is still no conflict.
 	assert_array(settings.conflicts(&"attack_move", _logical_key(KEY_J))).is_empty()
+	# Special keys (queue_order is physical Shift) are compared without the layout mapping, which refuses them.
+	assert_error(func() -> void: settings.all_conflicts()).is_success()
+	assert_array(settings.conflicts(&"attack_move", _logical_key(KEY_SHIFT))).contains_exactly([&"queue_order"])
+
+
+func test_an_unregistered_action_cannot_be_rebound_even_by_the_file() -> void:
+	var settings := _settings()
+	settings.rebind(&"select", _key(KEY_S))
+	settings.save_settings()
+	assert_bool(settings.unregister_action(&"select")).is_true()
+	assert_bool(settings.get_rebindable_actions().has(&"select")).is_false()
+	# Back on its default at once, and out of the next save.
+	assert_int((InputMap.action_get_events(&"select")[0] as InputEventMouseButton).button_index).is_equal(MOUSE_BUTTON_LEFT)
+	assert_error(func() -> void: settings.rebind(&"select", _key(KEY_S))).is_push_error("CohorsSettings: 'select' is not a rebindable action")
+	assert_bool(settings.unregister_action(&"select")).is_false()
+	settings.save_settings()
+	var file := ConfigFile.new()
+	file.load(PATH)
+	assert_bool(file.has_section_key(CohorsSettings.SECTION_INPUT, "select")).is_false()
+
+	# A hand-edited file that binds it anyway is ignored with a warning.
+	_write_file("[input]\nselect=[{\"type\": \"key\", \"physical_keycode\": 83, \"keycode\": 0}]\n")
+	var loaded := _settings()
+	loaded.unregister_action(&"select")
+	loaded.load_settings()
+	assert_int((InputMap.action_get_events(&"select")[0] as InputEventMouseButton).button_index).is_equal(MOUSE_BUTTON_LEFT)
+	assert_int(loaded.get_warnings().size()).is_equal(1)
+	assert_str(loaded.get_warnings()[0]).contains("'select' is not a rebindable action")
+
+
+func test_reserved_keys_are_refused_and_reported() -> void:
+	var settings := _settings()
+	# Escape is reserved from the start.
+	assert_bool(settings.is_reserved(_key(KEY_ESCAPE))).is_true()
+	assert_error(func() -> void: settings.rebind(&"attack_move", _key(KEY_ESCAPE))).is_push_error("CohorsSettings: Escape is reserved; 'attack_move' keeps its binding")
+	assert_int((settings.get_binding(&"attack_move") as InputEventKey).physical_keycode).is_equal(KEY_A)
+	assert_array(settings.conflicts(&"attack_move", _key(KEY_ESCAPE))).contains_exactly([CohorsSettings.RESERVED])
+	# A key the game reads itself (here F1, with ui_* or _input()).
+	assert_bool(settings.reserve_key(_key(KEY_F1))).is_true()
+	assert_bool(settings.rebind(&"attack_move", _key(KEY_F1))).is_false()
+	assert_array(settings.conflicts(&"attack_move", _logical_key(KEY_F1))).contains_exactly([CohorsSettings.RESERVED])
+	assert_int(settings.get_reserved_keys().size()).is_equal(2)
+	assert_error(func() -> void: settings.reserve_key(InputEventJoypadButton.new())).is_push_error("CohorsSettings: only a key or a mouse button can be reserved, not InputEventJoypadButton")
+	# A game that lets the player rebind Escape releases it.
+	assert_bool(settings.release_key(_key(KEY_ESCAPE))).is_true()
+	assert_bool(settings.release_key(_key(KEY_ESCAPE))).is_false()
+	assert_bool(settings.rebind(&"attack_move", _key(KEY_ESCAPE))).is_true()
+	settings.save_settings()
+
+	# A stored binding on a reserved key falls back to the default with a warning.
+	var loaded := _settings()
+	loaded.load_settings()
+	assert_int((loaded.get_binding(&"attack_move") as InputEventKey).physical_keycode).is_equal(KEY_A)
+	assert_int(loaded.get_warnings().size()).is_equal(1)
+	assert_str(loaded.get_warnings()[0]).contains("reserved key")
