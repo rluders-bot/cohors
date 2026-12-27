@@ -80,6 +80,7 @@ Tests: `tests/gdscript/test_editor_main_screen.gd`.
 | `gizmos` | Viewport gizmos (#397) for the selected entity: attack range, acquisition radius and leash coloured by stance; vision radius, cone and (3D) eye height; building footprint cells, exit cell and rally point; formation slots of the scene's `CommandManager.formation`; projectile blast radius. 3D: one `EditorNode3DGizmoPlugin` per kind, each toggled in *View > Gizmos*; 2D: drawn over the viewport, toggled from the *Cohors Gizmos* toolbar menu. Dragging the range handle sets `attack_range` and the rally handle `ProductionComponent.rally_offset`, one undoable action each, also with a component selected: Godot gives 3D handles only to the selected node, so then the gizmo draws markers and the module drags them through `forward_3d_gui_input` (#477). Shapes come from `CohorsGizmoGeometry` (plain functions, tested in `tests/gdscript/test_editor_gizmos.gd`). |
 | `damage_matrix` | The damage matrix grid in the inspector of every `DamageTypeMatrixResource` (#409); see [combat.md](combat.md#the-damage-matrix-grid-in-the-inspector-409). |
 | `overview` | The **Overview** page of the Cohors main screen: the module rows above plus every problem `validate_project.gd` reports, read when the page is first shown and on **Refresh**. |
+| `data_table` | The **Data** page of the Cohors main screen (#411): one table of every `CatalogEntry`, `BuildingDefinition` or `AbilityDefinition` in the project; see [The Data table](#the-data-table-411). |
 
 The inspector, the panel, and the headless command all call `CohorsValidation` and read the same
 Resources the runtime uses; only the headless command instantiates scenes, for their node warnings. Problems are the registry's own
@@ -113,6 +114,48 @@ Setup rules: an action that exists is never touched, whatever its keys; a settin
 still has the engine default (a different value is listed as *keep*); a folder or template file that
 exists is left alone; `apply` re-checks each item, so nothing that appeared after the plan is
 overwritten, and nothing is ever removed.
+
+### The Data table (#411)
+
+`DataTableModel` (`editor/data_table_model.gd`) is the table without the UI; `editor/modules/data_table_page.gd`
+draws it. Decisions:
+
+- **Rows.** The scan is `validate_project.gd`'s walk (`CohorsValidation.find_files`, skipping the same
+  directories) over every `.tres`/`.res`. A row is the file's resource or a built-in sub-resource of it (the
+  entries inside a `Catalog`); external resources are rows of their own file, so nothing is listed twice.
+- **Columns.** `CatalogEntry`: id, name, kind, one `Cost: <type>` column per resource type any entry names
+  (an empty cell removes the type), time, population, requires, hotkey, then read-only scene stats.
+  `BuildingDefinition`: key, size, required work, passive work. `AbilityDefinition`: id, cooldown, range,
+  target rule, amount, damage type, target layers. Every table ends with a read-only **File** column
+  (`file_label`: the owner file's name, plus `(in <catalog>.tres)` when a catalog in another file lists the
+  entry; the tooltip has the full `resource_path`), which sorts and filters like the others. Enum and flag
+  names come from the property's hint. The page gives each column a minimum width that fits its title and
+  widest cell, capped at 240 px times the editor scale.
+- **Refresh and redraw.** Any change to the undo history (`version_changed` and `history_changed`: a
+  table edit, an inspector edit, undo, redo) queues one `refresh()` and redraw. `refresh()` walks the
+  scanned resources again without reloading them, so the rows, the catalogs that list each entry, the
+  cost columns, and the cached problems and scene stats follow the resources: an entry removed from a
+  `Catalog` leaves the table (so it cannot be edited unreachable), and one added to it appears. Filtering
+  and sorting only redraw from that data. A redraw keeps the selected cell when its resource and column
+  are still shown, and cells take keyboard focus one by one (`Tree.SELECT_SINGLE`).
+- **No second data format (M7-01).** `set_cell` sets the resource's own property as one undo action. The
+  page passes the editor's `EditorUndoRedoManager`, which marks the resource unsaved; the editor's save
+  writes the owner `.tres` (a sub-resource's file). The model never saves.
+- **Scene stats are read-only (v1).** `DamageableComponent` (health, armor class) and `AttackComponent`
+  (damage, range, cooldown, damage type) are read from the entry's `PackedScene` `SceneState` (the first
+  node whose script extends the component, over the script's defaults; instanced scenes too), never by
+  instancing it. Overrides on editable children of an instanced scene are not read.
+- **Problems per row.** An entry row shows its share of `Catalog.get_warnings()` for every scanned `Catalog`
+  that lists it, at the index it has there now (looked up by identity, so a reordered catalog stays right).
+  One `CohorsValidation.validate_catalog_entries` pass per catalog serves every row until the next
+  `refresh()`. Every entry on a `requires` cycle is flagged: the cycles `get_warnings()` reports through it,
+  or else the shortest cycle through it (the walk reports one back edge per cycle: with `a` requiring `b`
+  and `c`, `b` requiring `a` and `c` requiring `b`, it reports only `a -> b -> a`, and `c` gets
+  `c -> b -> a -> c`). `requires` naming the empty id matches an entry without an id, as `has_entry(&"")` does. Other rows show
+  `CohorsValidation.validate_resource`, which has no rules for the definitions yet.
+- **Clean install (#370, #371).** The C# definitions are detected by script path and read with `get`/`set`.
+
+Tests: `tests/gdscript/test_data_table_model.gd`.
 
 ### Manual inspector check
 

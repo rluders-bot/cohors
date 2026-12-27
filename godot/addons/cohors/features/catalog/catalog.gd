@@ -45,27 +45,44 @@ func get_entries_for_producer(producer_kind: StringName) -> Array[CatalogEntry]:
 ## Every problem of the catalog, in entry order. Empty when it is valid.
 func get_warnings() -> PackedStringArray:
 	var warnings := PackedStringArray()
-	var seen := {}
+	var index_of := _index_of()
 	for i in entries.size():
-		var entry := entries[i]
-		if entry == null:
-			warnings.append("entry %d is empty" % i)
-			continue
-		if entry.id.is_empty():
-			warnings.append("entry %d has no id" % i)
-		elif seen.has(entry.id):
-			warnings.append("duplicate id '%s' (entries %d and %d)" % [entry.id, seen[entry.id], i])
-		else:
-			seen[entry.id] = i
-			if requirements.has(entry.id):
-				warnings.append("'%s' is both an entry and a custom requirement" % entry.id)
-		for required in entry.requires:
-			if not has_entry(required) and not requirements.has(required):
-				warnings.append("'%s' requires unknown id '%s'" % [_name(entry, i), required])
-		if (entry.kind == CatalogEntry.Kind.UNIT or entry.kind == CatalogEntry.Kind.BUILDING) and entry.scene == null:
-			warnings.append("'%s' is a %s without a scene" % [_name(entry, i), "unit" if entry.kind == CatalogEntry.Kind.UNIT else "building"])
+		warnings.append_array(_entry_warnings(i, index_of))
 	warnings.append_array(_cycle_warnings())
 	return warnings
+
+
+## The problems get_warnings() reports for entries[index]: its own (empty, no id, duplicate id, unknown
+## `requires`, no scene) and the cycles through it. The editor data table (#411) shows them on the
+## entry's row. For every entry at once, use get_all_entry_warnings().
+func get_entry_warnings(index: int) -> PackedStringArray:
+	if index < 0 or index >= entries.size():
+		return PackedStringArray()
+	return get_all_entry_warnings()[index]
+
+
+## get_entry_warnings() of every entry, in entry order, from one pass over the catalog. An entry on a
+## cycle gets every cycle get_warnings() reports through it; an entry that is on a cycle none of those
+## reported messages passes through (the walk reports one back edge per cycle) gets the shortest cycle
+## through it, in the same "requires cycle: a -> b -> a" form.
+func get_all_entry_warnings() -> Array[PackedStringArray]:
+	var index_of := _index_of()
+	var cycles := _cycles(index_of)
+	var on_cycle := _on_cycle(index_of)
+	var all: Array[PackedStringArray] = []
+	for i in entries.size():
+		var warnings := _entry_warnings(i, index_of)
+		var entry := entries[i]
+		if entry != null and not entry.id.is_empty() and index_of.get(entry.id, -1) == i and on_cycle.has(entry.id):
+			var found := false
+			for cycle in cycles:
+				if String(entry.id) in cycle:
+					warnings.append(_cycle_message(cycle))
+					found = true
+			if not found:
+				warnings.append(_cycle_message(_shortest_cycle(entry.id, index_of)))
+		all.append(warnings)
+	return all
 
 
 ## The RequirementModule definition of `entry`: {"type": "all", "children": [...]}, one child per
@@ -103,33 +120,143 @@ func register_requirements(requirement_module: RefCounted) -> bool:
 	return ok
 
 
-## One warning per cycle through entries' `requires`: "requires cycle: a -> b -> a".
-func _cycle_warnings() -> PackedStringArray:
+func _entry_warnings(i: int, index_of: Dictionary) -> PackedStringArray:
 	var warnings := PackedStringArray()
-	var state := {}  # id -> 1 while on the path, 2 when done
-	for entry in entries:
-		if entry != null and not entry.id.is_empty() and not state.has(entry.id):
-			_visit(entry.id, [], state, warnings)
+	var entry := entries[i]
+	if entry == null:
+		warnings.append("entry %d is empty" % i)
+		return warnings
+	if entry.id.is_empty():
+		warnings.append("entry %d has no id" % i)
+	else:
+		var first: int = index_of[entry.id]
+		if first < i:
+			warnings.append("duplicate id '%s' (entries %d and %d)" % [entry.id, first, i])
+		elif requirements.has(entry.id):
+			warnings.append("'%s' is both an entry and a custom requirement" % entry.id)
+	for required in entry.requires:
+		# An empty id is never indexed, but has_entry(&"") is true when an entry has no id: keep that.
+		if not index_of.has(required) and not requirements.has(required) and not (required.is_empty() and has_entry(required)):
+			warnings.append("'%s' requires unknown id '%s'" % [_name(entry, i), required])
+	if (entry.kind == CatalogEntry.Kind.UNIT or entry.kind == CatalogEntry.Kind.BUILDING) and entry.scene == null:
+		warnings.append("'%s' is a %s without a scene" % [_name(entry, i), "unit" if entry.kind == CatalogEntry.Kind.UNIT else "building"])
 	return warnings
 
 
-func _visit(id: StringName, path: Array[StringName], state: Dictionary, warnings: PackedStringArray) -> void:
+## Entry id -> the index of the first entry with it (the one lookups return).
+func _index_of() -> Dictionary:
+	var index_of := {}
+	for i in entries.size():
+		var entry := entries[i]
+		if entry != null and not entry.id.is_empty() and not index_of.has(entry.id):
+			index_of[entry.id] = i
+	return index_of
+
+
+## One warning per cycle through entries' `requires`: "requires cycle: a -> b -> a".
+func _cycle_warnings() -> PackedStringArray:
+	var warnings := PackedStringArray()
+	for cycle in _cycles(_index_of()):
+		warnings.append(_cycle_message(cycle))
+	return warnings
+
+
+## The cycles a depth-first walk over entries' `requires` finds, one per back edge, as the ids along it
+## (the first id repeated last).
+func _cycles(index_of: Dictionary) -> Array[PackedStringArray]:
+	var cycles: Array[PackedStringArray] = []
+	var state := {}  # id -> 1 while on the path, 2 when done
+	for entry in entries:
+		if entry != null and not entry.id.is_empty() and not state.has(entry.id):
+			_visit(entry.id, [], state, cycles, index_of)
+	return cycles
+
+
+func _visit(id: StringName, path: Array[StringName], state: Dictionary, cycles: Array[PackedStringArray], index_of: Dictionary) -> void:
 	state[id] = 1
 	path.append(id)
-	var entry := get_entry(id)
-	for required in entry.requires:
-		if not has_entry(required):
+	for required in entries[index_of[id]].requires:
+		if not index_of.has(required):
 			continue
 		if state.get(required, 0) == 1:
 			var names := PackedStringArray()
 			for step in path.slice(path.find(required)):
 				names.append(String(step))
 			names.append(String(required))
-			warnings.append("requires cycle: %s" % " -> ".join(names))
+			cycles.append(names)
 		elif not state.has(required):
-			_visit(required, path, state, warnings)
+			_visit(required, path, state, cycles, index_of)
 	path.pop_back()
 	state[id] = 2
+
+
+## The ids that lie on some cycle through `requires`: members of a strongly connected component with
+## more than one id, or an id that requires itself (Tarjan, one pass).
+func _on_cycle(index_of: Dictionary) -> Dictionary:
+	var walk := {"next": 0, "index": {}, "low": {}, "stack": [], "on_stack": {}, "found": {}}
+	for id: StringName in index_of:
+		if not walk["index"].has(id):
+			_strong_connect(id, walk, index_of)
+	return walk["found"]
+
+
+func _strong_connect(id: StringName, walk: Dictionary, index_of: Dictionary) -> void:
+	walk["index"][id] = walk["next"]
+	walk["low"][id] = walk["next"]
+	walk["next"] += 1
+	walk["stack"].append(id)
+	walk["on_stack"][id] = true
+	for required in entries[index_of[id]].requires:
+		if not index_of.has(required):
+			continue
+		if required == id:
+			walk["found"][id] = true
+		elif not walk["index"].has(required):
+			_strong_connect(required, walk, index_of)
+			walk["low"][id] = mini(walk["low"][id], walk["low"][required])
+		elif walk["on_stack"].has(required):
+			walk["low"][id] = mini(walk["low"][id], walk["index"][required])
+	if walk["low"][id] == walk["index"][id]:
+		var component: Array[StringName] = []
+		while true:
+			var member: StringName = walk["stack"].pop_back()
+			walk["on_stack"].erase(member)
+			component.append(member)
+			if member == id:
+				break
+		if component.size() > 1:
+			for member in component:
+				walk["found"][member] = true
+
+
+## The shortest cycle from `id` back to itself through `requires` (breadth first), as ids.
+func _shortest_cycle(id: StringName, index_of: Dictionary) -> PackedStringArray:
+	var came_from := {}
+	var queue: Array[StringName] = [id]
+	while not queue.is_empty():
+		var current: StringName = queue.pop_front()
+		for required in entries[index_of[current]].requires:
+			if not index_of.has(required):
+				continue
+			if required == id:
+				var names := PackedStringArray([String(id)])
+				var step := current
+				var back := PackedStringArray()
+				while step != id:
+					back.append(String(step))
+					step = came_from[step]
+				back.reverse()
+				names.append_array(back)
+				names.append(String(id))
+				return names
+			if not came_from.has(required) and required != id:
+				came_from[required] = current
+				queue.append(required)
+	return PackedStringArray([String(id), String(id)])
+
+
+static func _cycle_message(cycle: PackedStringArray) -> String:
+	return "requires cycle: %s" % " -> ".join(cycle)
 
 
 static func _name(entry: CatalogEntry, index: int) -> String:
