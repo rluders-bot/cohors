@@ -3,6 +3,7 @@ namespace Cohors.Combat;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using Cohors.Core;
 using Cohors.Movement;
 using Cohors.Simulation;
@@ -81,7 +82,8 @@ public readonly record struct ProjectileState(
 /// area sink measures to the nearest point of each target's extent (#447), so a shell that lands beside a building
 /// reaches its wall.
 /// A projectile with <see cref="ProjectileSpec.Suppression"/> reports its end to <see cref="Suppression"/> (#453): a
-/// hit is a shot at its target, any other ending an impact where it stopped; both after the damage.
+/// hit is a shot at its target, any other ending an impact where it stopped; both after the damage, once every
+/// projectile of the step has advanced.
 /// </summary>
 public sealed class ProjectileSimulation
 {
@@ -98,17 +100,23 @@ public sealed class ProjectileSimulation
 		public float Facing;
 		public float Age;
 		public float Travelled;
-		public bool Cancelled;
+		public bool Ended;  // cancelled, or retired by a step
+		public bool Resolving;  // its hit is in the damage sink
 	}
 
 	private readonly EntityIdAllocator _ids = new();
 	private readonly List<Live> _live = new();
 	private readonly List<Live> _batch = new();
+	// Each report with the sink that was set when its projectile ended: it goes there, even if the sink changes before
+	// the reports are sent.
+	private readonly List<(ISuppressionSink Sink, FireReport Report)> _reports = new();
 	private readonly List<ProjectileEvent> _events = new();
 	private readonly List<ProjectileState> _states = new();
 	private readonly IProjectileTargetView _targets;
 	private readonly IProjectileDamageSink _damage;
 	private readonly IAreaDamageSink? _area;
+	private bool _advancing;
+	private bool _reporting;
 
 	/// <param name="area">Where blasts go (#341), usually an <see cref="AreaDamage"/> over the same damage sink; null refuses blast specs.</param>
 	public ProjectileSimulation(IProjectileTargetView targets, IProjectileDamageSink damage, IAreaDamageSink? area = null)
@@ -183,7 +191,7 @@ public sealed class ProjectileSimulation
 		{
 			if (_live[i].Id == id)
 			{
-				_live[i].Cancelled = true;
+				_live[i].Ended = true;
 				_live.RemoveAt(i);
 				_ids.Free(id);
 				RebuildStates();
@@ -193,38 +201,117 @@ public sealed class ProjectileSimulation
 		return false;
 	}
 
-	/// <summary>Advances every projectile by <paramref name="dt"/> seconds, in spawn order.</summary>
+	/// <summary>
+	/// Advances every projectile by <paramref name="dt"/> seconds, in spawn order. Suppression reports are sent after
+	/// every projectile has advanced, in the order the projectiles ended. A sink may call back into the simulation
+	/// (<see cref="Spawn"/>, <see cref="Cancel"/>, even <see cref="Step"/>): a nested step advances the projectiles live
+	/// at that moment and the outer one skips any that ended meanwhile; the reports of a step started from a sink are
+	/// sent after the ones already waiting. Each report goes to the <see cref="Suppression"/> sink that was set when its
+	/// projectile ended. No report of a projectile that ended is lost: <see cref="States"/> is rebuilt even when a sink
+	/// throws, and when the damage sink throws, the reports already waiting stay queued and go out with the next send
+	/// (the enclosing step's, when a caller catches the failure of a nested step; otherwise the next
+	/// <see cref="Step"/>'s). When a suppression sink throws, the other reports are still sent and the exception is
+	/// thrown after them (an <see cref="AggregateException"/> when several throw).
+	/// </summary>
 	public void Step(float dt)
 	{
-		// Iterate a snapshot: the damage sink may cancel projectiles (this one or others) mid-step, which
-		// would shift list indexes. Cancelled ones are flagged and skipped; none is advanced twice or skipped.
-		_batch.Clear();
-		_batch.AddRange(_live);
-		foreach (var p in _batch)
+		// Iterate a snapshot: the damage sink may cancel projectiles (this one or others), spawn them or step again
+		// mid-step, which would shift list indexes. Ended ones are flagged and skipped; none is advanced twice by one
+		// step or skipped. A step nested in the loop (from the damage sink) gets its own snapshot.
+		bool nested = _advancing;
+		var batch = nested ? new List<Live>(_live) : _batch;
+		if (!nested)
 		{
-			if (p.Cancelled)
+			_batch.Clear();
+			_batch.AddRange(_live);
+			_advancing = true;
+		}
+		try
+		{
+			try
+			{
+				AdvanceAll(batch, dt);
+			}
+			finally
+			{
+				if (!nested)
+				{
+					_advancing = false;
+					_batch.Clear();
+				}
+			}
+			SendReports();
+		}
+		finally
+		{
+			RebuildStates();
+		}
+	}
+
+	private void AdvanceAll(List<Live> batch, float dt)
+	{
+		foreach (var p in batch)
+		{
+			if (p.Ended || p.Resolving)
 			{
 				continue;
 			}
 			if (Advance(p, dt, out var outcome, out int applied))
 			{
+				p.Ended = true;
 				_events.Add(new ProjectileEvent(outcome, p.Id, p.Source, p.Target, p.Position, applied));
-				if (!p.Cancelled)
+				if (_live.Remove(p))  // false when the sink cancelled it
 				{
-					_live.Remove(p);
 					_ids.Free(p.Id);
 				}
-				// Retired first: a suppression callback that fails cannot leave a finished projectile live to hit again.
-				if (p.Spec.Suppression > 0f && Suppression != null)
+				if (p.Spec.Suppression > 0f && Suppression is { } sink)
 				{
-					Suppression.Report(new FireReport(p.Source, p.SourceTeam,
+					_reports.Add((sink, new FireReport(p.Source, p.SourceTeam,
 						outcome == ProjectileOutcome.Hit ? p.Target : EntityId.Invalid, p.Position, p.Spec.Suppression,
-						p.Spec.SuppressionRadius));
+						p.Spec.SuppressionRadius)));
 				}
 			}
 		}
-		_batch.Clear();
-		RebuildStates();
+	}
+
+	// Sends the reports once no loop is running: a suppression handler may step again, and the running send reaches
+	// the reports that step adds. A sink that throws does not stop the others; its exception is thrown at the end.
+	private void SendReports()
+	{
+		if (_advancing || _reporting)
+		{
+			return;
+		}
+		_reporting = true;
+		List<Exception>? failures = null;
+		try
+		{
+			for (int i = 0; i < _reports.Count; i++)
+			{
+				var (sink, report) = _reports[i];
+				try
+				{
+					sink.Report(report);
+				}
+				catch (Exception e)
+				{
+					(failures ??= new List<Exception>()).Add(e);
+				}
+			}
+		}
+		finally
+		{
+			_reports.Clear();
+			_reporting = false;
+		}
+		if (failures is { Count: 1 })
+		{
+			ExceptionDispatchInfo.Capture(failures[0]).Throw();
+		}
+		if (failures != null)
+		{
+			throw new AggregateException("suppression sinks failed", failures);
+		}
 	}
 
 	// Returns true when the projectile ended this step.
@@ -270,12 +357,21 @@ public sealed class ProjectileSimulation
 		float r = p.Spec.HitRadius;
 		if (arrived || DistanceSquaredToSegment(target, p.Position, next) <= r * r)
 		{
-			// The path reached the target this step: snap onto it, so a fast projectile cannot tunnel.
+			// The path reached the target this step: snap onto it, so a fast projectile cannot tunnel. A step the
+			// sink starts skips it, so it cannot hit twice.
 			p.Position = target;
-			applied = p.Spec.Blast.IsArea
-				? _area!.Apply(new AreaDamageRequest(p.Source, p.SourceTeam, new Vec2(target.X, target.Z), p.Spec.Damage,
-					p.Spec.DamageType, p.Spec.Blast, target.Y)).Applied
-				: _damage.Apply(new DamageRequest(p.Source, p.Target, p.Spec.Damage, p.Spec.DamageType, DamageSourceKind.Projectile));
+			p.Resolving = true;
+			try
+			{
+				applied = p.Spec.Blast.IsArea
+					? _area!.Apply(new AreaDamageRequest(p.Source, p.SourceTeam, new Vec2(target.X, target.Z), p.Spec.Damage,
+						p.Spec.DamageType, p.Spec.Blast, target.Y)).Applied
+					: _damage.Apply(new DamageRequest(p.Source, p.Target, p.Spec.Damage, p.Spec.DamageType, DamageSourceKind.Projectile));
+			}
+			finally
+			{
+				p.Resolving = false;
+			}
 			outcome = ProjectileOutcome.Hit;
 			return true;
 		}
