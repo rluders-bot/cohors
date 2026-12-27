@@ -25,7 +25,13 @@ public sealed class UpgradeSystem
 {
 	private sealed class Installation
 	{
-		public ModifierId[] Modifiers = Array.Empty<ModifierId>();
+		/// <summary>The modifiers installed on the request's targets at the commit.</summary>
+		public readonly List<ModifierId> Modifiers = new();
+		/// <summary>
+		/// Entities that joined after the commit (<see cref="ApplyToNewEntity"/>), each with the modifiers it got from this
+		/// application; <see cref="ForgetEntity"/> drops an entry, so this holds only entities the game still has.
+		/// </summary>
+		public readonly Dictionary<EntityId, ModifierId[]> Joined = new();
 		public bool Production;
 		public UpgradeInstall Context;
 		public int CapabilitiesInstalled;
@@ -46,6 +52,7 @@ public sealed class UpgradeSystem
 	private readonly UnlockState? _unlocks;
 	private readonly IRequirementGate? _requirements;
 	private readonly Func<TeamId, RequirementContext?>? _requirementContext;
+	private readonly Func<EntityId, string>? _kindOf;
 	private ulong _eventSeq;
 
 	/// <param name="definitions">The upgrades. Validated and indexed; a duplicate or invalid one throws.</param>
@@ -55,6 +62,7 @@ public sealed class UpgradeSystem
 	/// <param name="requirements">Required when any definition names a <see cref="UpgradeDefinition.RequirementId"/>.</param>
 	/// <param name="requirementContext">The team's requirement context at the tick boundary; null result = missing context, which fails the check.</param>
 	/// <param name="isValidTarget">Whether the team may target the entity (alive, owned...). Default: a valid ID.</param>
+	/// <param name="kindOf">The kind of an entity, matched against <see cref="UpgradeModifier.AppliesTo"/>; required when any modifier names one.</param>
 	public UpgradeSystem(
 		IEnumerable<UpgradeDefinition> definitions,
 		AttributeSet attributes,
@@ -63,7 +71,8 @@ public sealed class UpgradeSystem
 		UpgradeEventSink? sink = null,
 		UnlockState? unlocks = null,
 		IRequirementGate? requirements = null,
-		Func<TeamId, RequirementContext?>? requirementContext = null)
+		Func<TeamId, RequirementContext?>? requirementContext = null,
+		Func<EntityId, string>? kindOf = null)
 	{
 		ArgumentNullException.ThrowIfNull(definitions);
 		_attributes = attributes ?? throw new ArgumentNullException(nameof(attributes));
@@ -73,6 +82,7 @@ public sealed class UpgradeSystem
 		_unlocks = unlocks;
 		_requirements = requirements;
 		_requirementContext = requirementContext;
+		_kindOf = kindOf;
 		foreach (var definition in definitions)
 		{
 			ArgumentNullException.ThrowIfNull(definition);
@@ -85,6 +95,13 @@ public sealed class UpgradeSystem
 			if (definition.RequirementId.Length > 0 && (_requirements == null || _requirementContext == null))
 			{
 				throw new ArgumentException($"{definition.Id} names a requirement but no gate and context provider were given.", nameof(requirements));
+			}
+			foreach (var m in definition.Modifiers)
+			{
+				if (!string.IsNullOrEmpty(m.AppliesTo) && _kindOf == null)
+				{
+					throw new ArgumentException($"{definition.Id} has a modifier for '{m.AppliesTo}' but no kindOf adapter was given.", nameof(kindOf));
+				}
 			}
 			if (!_definitions.TryAdd(definition.Id, definition))
 			{
@@ -105,6 +122,115 @@ public sealed class UpgradeSystem
 		_applied.TryGetValue((team, upgrade), out var a) ? a.Installations.Count : 0;
 
 	public bool IsApplied(TeamId team, UpgradeId upgrade) => ApplicationCount(team, upgrade) > 0;
+
+	/// <summary>The upgrades the team holds (committed state), in no particular order.</summary>
+	public IEnumerable<UpgradeId> AppliedUpgrades(TeamId team)
+	{
+		foreach (var ((t, upgrade), applied) in _applied)
+		{
+			if (t == team && applied.Installations.Count > 0) { yield return upgrade; }
+		}
+	}
+
+	/// <summary>
+	/// Installs the modifiers of everything the team holds on <paramref name="entity"/>, an entity created after
+	/// those upgrades were committed (a produced unit): once per application, filtered by
+	/// <see cref="UpgradeModifier.AppliesTo"/>, whatever scope each application was requested with. Applications
+	/// the entity already has (it was a target, or joined before) are skipped, so a second call adds nothing.
+	/// The modifiers belong to their application: a revoke removes them. Capability effects and production
+	/// policies are team-wide and are not run again. All or nothing: on an error nothing is installed.
+	/// Not a staged request: it takes effect at once and fires no event.
+	/// </summary>
+	/// <returns><see cref="AttributeError.None"/>, or <see cref="AttributeError.InvalidEntity"/> when the entity is
+	/// invalid or <c>isValidTarget</c> refuses it for the team, or the attribute set's error.</returns>
+	public AttributeError ApplyToNewEntity(TeamId team, EntityId entity, out int added)
+	{
+		added = 0;
+		if (!entity.IsValid || !_isValidTarget(team, entity))
+		{
+			return AttributeError.InvalidEntity;
+		}
+		var specs = new List<ModifierSpec>();
+		var owners = new List<Installation>();
+		var joining = new List<Installation>();
+		try
+		{
+			foreach (var ((t, upgrade), applied) in _applied)
+			{
+				if (t != team) { continue; }
+				var def = _definitions[upgrade];
+				var source = ModifierSource.FromOwner(def.SourceKey);
+				foreach (var install in applied.Installations)
+				{
+					if (install.Joined.ContainsKey(entity) || Contains(install.Context.Targets, entity)) { continue; }
+					joining.Add(install);
+					foreach (var m in def.Modifiers)
+					{
+						if (Fits(m, entity))
+						{
+							specs.Add(new ModifierSpec(entity, m.Attribute, m.Op, m.Value, source, m.Priority));
+							owners.Add(install);
+						}
+					}
+				}
+			}
+		}
+		catch (Exception)
+		{
+			return AttributeError.InvalidEntity;  // the game's kindOf adapter threw: nothing was installed
+		}
+		var ids = new ModifierId[specs.Count];
+		if (specs.Count > 0)
+		{
+			var error = _attributes.AddModifiers(specs.ToArray(), ids, out _);
+			if (error != AttributeError.None)
+			{
+				return error;
+			}
+		}
+		foreach (var install in joining)
+		{
+			var own = new List<ModifierId>();
+			for (var i = 0; i < ids.Length; i++)
+			{
+				if (owners[i] == install) { own.Add(ids[i]); }
+			}
+			install.Joined[entity] = own.ToArray();
+		}
+		added = ids.Length;
+		return AttributeError.None;
+	}
+
+	/// <summary>
+	/// Forgets an entity that joined after a commit (<see cref="ApplyToNewEntity"/>) and is gone now, so the
+	/// bookkeeping holds only entities the game still has. Its modifiers stay in the attribute set: remove the
+	/// entity there (<see cref="AttributeSet.RemoveEntity"/>). An entity that was a request's target is kept in that
+	/// application's record, which is bounded by the request. Returns how many applications it had joined.
+	/// </summary>
+	public int ForgetEntity(EntityId entity)
+	{
+		var forgotten = 0;
+		foreach (var applied in _applied.Values)
+		{
+			foreach (var install in applied.Installations)
+			{
+				if (install.Joined.Remove(entity)) { forgotten++; }
+			}
+		}
+		return forgotten;
+	}
+
+	private static bool Contains(IReadOnlyList<EntityId> targets, EntityId entity)
+	{
+		foreach (var t in targets)
+		{
+			if (t == entity) { return true; }
+		}
+		return false;
+	}
+
+	private bool Fits(in UpgradeModifier modifier, EntityId entity) =>
+		string.IsNullOrEmpty(modifier.AppliesTo) || _kindOf!(entity) == modifier.AppliesTo;
 
 	/// <summary>Stages a request for the next <see cref="Step"/>.</summary>
 	public void Submit(UpgradeRequest request)
@@ -282,22 +408,32 @@ public sealed class UpgradeSystem
 		if ((request.Scope & UpgradeScope.ExistingEntities) != 0 && def.Modifiers.Count > 0)
 		{
 			var source = ModifierSource.FromOwner(def.SourceKey);
-			var specs = new ModifierSpec[request.Targets.Count * def.Modifiers.Count];
-			var n = 0;
-			foreach (var target in request.Targets)
+			var specs = new List<ModifierSpec>(request.Targets.Count * def.Modifiers.Count);
+			try
 			{
-				foreach (var m in def.Modifiers)
+				foreach (var target in request.Targets)
 				{
-					specs[n++] = new ModifierSpec(target, m.Attribute, m.Op, m.Value, source, m.Priority);
+					foreach (var m in def.Modifiers)
+					{
+						if (Fits(m, target))
+						{
+							specs.Add(new ModifierSpec(target, m.Attribute, m.Op, m.Value, source, m.Priority));
+						}
+					}
 				}
 			}
-			var ids = new ModifierId[specs.Length];
-			var error = _attributes.AddModifiers(specs, ids, out var failedIndex);
+			catch (Exception e)
+			{
+				// The game's kindOf adapter threw: fail this request; the caller releases the held cost.
+				return $"kindOf threw {e.GetType().Name}: {e.Message}";
+			}
+			var ids = new ModifierId[specs.Count];
+			var error = _attributes.AddModifiers(specs.ToArray(), ids, out var failedIndex);
 			if (error != AttributeError.None)
 			{
 				return $"modifier {failedIndex}: {error}";
 			}
-			install.Modifiers = ids;
+			install.Modifiers.AddRange(ids);
 		}
 		if ((request.Scope & UpgradeScope.FutureProduction) != 0 && def.Production.Count > 0)
 		{
@@ -339,9 +475,13 @@ public sealed class UpgradeSystem
 		{
 			Production.RemoveApplication(install.Context.Team, install.Context.Upgrade, install.Context.Application);
 		}
-		if (install.Modifiers.Length > 0)
+		if (install.Modifiers.Count > 0)
 		{
-			_attributes.RemoveModifiers(install.Modifiers);
+			_attributes.RemoveModifiers(install.Modifiers.ToArray());
+		}
+		foreach (var joined in install.Joined.Values)
+		{
+			_attributes.RemoveModifiers(joined);
 		}
 		return problems;
 	}

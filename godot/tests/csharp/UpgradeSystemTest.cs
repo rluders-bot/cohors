@@ -92,7 +92,8 @@ public class UpgradeSystemTest
 		public UpgradeSystem System = null!;
 
 		public Rig(IEnumerable<UpgradeDefinition> defs, Func<TeamId, EntityId, bool>? valid = null,
-			UnlockState? unlocks = null, IRequirementGate? gate = null, Func<TeamId, RequirementContext?>? context = null)
+			UnlockState? unlocks = null, IRequirementGate? gate = null, Func<TeamId, RequirementContext?>? context = null,
+			Func<EntityId, string>? kindOf = null)
 		{
 			AssertThat(AttributeRegistry.TryCreate(
 				new[] { new AttributeDefinition(Damage, "damage", "hp", 10f, 0f, 500f) }, out var registry, out _))
@@ -100,7 +101,7 @@ public class UpgradeSystemTest
 			Attributes = new AttributeSet(registry!);
 			Economy.Balance[Red] = 100;
 			Economy.Balance[Blue] = 100;
-			System = new UpgradeSystem(defs, Attributes, Economy, valid, (in UpgradeEvent e) => Events.Add(e), unlocks, gate, context);
+			System = new UpgradeSystem(defs, Attributes, Economy, valid, (in UpgradeEvent e) => Events.Add(e), unlocks, gate, context, kindOf);
 			Attributes.SetBase(A, Damage, 10f);
 			Attributes.SetBase(B, Damage, 10f);
 		}
@@ -621,5 +622,155 @@ public class UpgradeSystemTest
 	{
 		AssertThrown(() => new Rig(new[] { Sharpen(unlock: ForgeUnlock) })).IsInstanceOf<ArgumentException>();
 		AssertThrown(() => new Rig(new[] { Sharpen(requirement: "x") })).IsInstanceOf<ArgumentException>();
+	}
+
+	// ---- entities created later and modifiers for one kind (#444) ----------------------------------
+
+	private static readonly EntityId C = new(3, 1);
+	private static readonly EntityId D = new(4, 1);
+
+	[TestCase]
+	public void NewEntityGetsEveryApplicationOnceAndRevokeRemovesIt()
+	{
+		var rig = new Rig(new[] { Sharpen(repeat: UpgradeRepeatPolicy.Repeatable, revocable: true, cost: 10) });
+		rig.Attributes.SetBase(C, Damage, 10f);
+		rig.Attributes.SetBase(D, Damage, 10f);
+		AssertThat(rig.Run(Apply(Sharp, Red, A), 1).Status).IsEqual(UpgradeStatus.Applied);
+		AssertThat(rig.Run(Apply(Sharp, Red, A), 2).Status).IsEqual(UpgradeStatus.Applied);
+
+		AssertThat(rig.System.ApplyToNewEntity(Red, C, out var added)).IsEqual(AttributeError.None);
+		AssertThat(added).IsEqual(2);
+		AssertThat(rig.DamageOf(C)).IsEqual(20f);
+		// Again, or for an entity that was a target: nothing more.
+		AssertThat(rig.System.ApplyToNewEntity(Red, C, out added)).IsEqual(AttributeError.None);
+		AssertThat(added).IsEqual(0);
+		AssertThat(rig.System.ApplyToNewEntity(Red, A, out added)).IsEqual(AttributeError.None);
+		AssertThat(added).IsEqual(0);
+		AssertThat(rig.DamageOf(A)).IsEqual(20f);
+		// Another team owns nothing; no event and no payment for a joining entity.
+		AssertThat(rig.System.ApplyToNewEntity(Blue, D, out added)).IsEqual(AttributeError.None);
+		AssertThat(added).IsEqual(0);
+		AssertThat(rig.DamageOf(D)).IsEqual(10f);
+		AssertThat(rig.Events.Count).IsEqual(2);
+		AssertThat(rig.Economy.Balance[Red]).IsEqual(80);
+
+		AssertThat(rig.Run(UpgradeRequest.Revoking(Red, Sharp), 3).Status).IsEqual(UpgradeStatus.Revoked);
+		AssertThat(rig.DamageOf(C)).IsEqual(10f);
+		AssertThat(rig.DamageOf(A)).IsEqual(10f);
+		AssertThat(rig.Attributes.ModifierCount).IsEqual(0);
+	}
+
+	[TestCase]
+	public void NewEntityTheTeamMayNotTargetGetsNothing()
+	{
+		var rig = new Rig(new[] { Sharpen() }, (team, e) => e != B);
+		AssertThat(rig.Run(Apply(Sharp, Red, A)).Status).IsEqual(UpgradeStatus.Applied);
+		AssertThat(rig.System.ApplyToNewEntity(Red, B, out var added)).IsEqual(AttributeError.InvalidEntity);
+		AssertThat(rig.System.ApplyToNewEntity(Red, EntityId.Invalid, out _)).IsEqual(AttributeError.InvalidEntity);
+		AssertThat(added).IsEqual(0);
+		AssertThat(rig.DamageOf(B)).IsEqual(10f);
+	}
+
+	[TestCase]
+	public void ModifierForOneKindLandsOnlyOnThatKindNowAndLater()
+	{
+		var archers = new UpgradeDefinition(Sharp, 1, 7, UpgradeScope.ExistingEntities,
+			modifiers: new[] { new UpgradeModifier(Damage, ModifierOp.Add, 5f, 0, "archer") });
+		var kinds = new Dictionary<EntityId, string> { [A] = "archer", [B] = "footman", [C] = "archer", [D] = "footman" };
+		var rig = new Rig(new[] { archers }, kindOf: e => kinds[e]);
+		rig.Attributes.SetBase(C, Damage, 10f);
+		rig.Attributes.SetBase(D, Damage, 10f);
+
+		AssertThat(rig.Run(Apply(Sharp, Red, A, B)).Status).IsEqual(UpgradeStatus.Applied);
+		AssertThat(rig.DamageOf(A)).IsEqual(15f);
+		AssertThat(rig.DamageOf(B)).IsEqual(10f);
+		AssertThat(rig.System.ApplyToNewEntity(Red, C, out var added)).IsEqual(AttributeError.None);
+		AssertThat(added).IsEqual(1);
+		AssertThat(rig.System.ApplyToNewEntity(Red, D, out added)).IsEqual(AttributeError.None);
+		AssertThat(added).IsEqual(0);
+		AssertThat(rig.DamageOf(C)).IsEqual(15f);
+		AssertThat(rig.DamageOf(D)).IsEqual(10f);
+	}
+
+	[TestCase]
+	public void ModifierForOneKindWithoutAKindAdapterIsRejectedAtConstruction()
+	{
+		var archers = new UpgradeDefinition(Sharp, 1, 7, UpgradeScope.ExistingEntities,
+			modifiers: new[] { new UpgradeModifier(Damage, ModifierOp.Add, 5f, 0, "archer") });
+		AssertThrown(() => new Rig(new[] { archers })).IsInstanceOf<ArgumentException>();
+	}
+
+	[TestCase]
+	public void KindLookupThatThrowsFailsTheRequestReleasesTheCostAndTheStepGoesOn()
+	{
+		var archers = new UpgradeDefinition(Sharp, 1, 7, UpgradeScope.ExistingEntities, cost: new[] { new UpgradeCostLine("any", 30) },
+			modifiers: new[] { new UpgradeModifier(Damage, ModifierOp.Add, 5f, 0, "archer") });
+		var kinds = new Dictionary<EntityId, string> { [A] = "archer" };
+		var rig = new Rig(new[] { archers, Sharpen(id: Rapid) }, kindOf: e => kinds[e]);  // B has no kind: throws
+
+		rig.System.Submit(Apply(Sharp, Red, A, B));
+		rig.System.Submit(Apply(Rapid, Red, A));
+		var results = rig.System.Step(1);
+
+		AssertThat(results[0].Status).IsEqual(UpgradeStatus.EffectFailed);
+		AssertThat(results[0].Detail).Contains("kindOf threw");
+		AssertThat(results[1].Status).IsEqual(UpgradeStatus.Applied);
+		AssertThat(rig.Economy.Balance[Red]).IsEqual(70);  // only Rapid paid
+		AssertThat(rig.Economy.Holds.Count).IsEqual(0);
+		AssertThat(rig.System.IsApplied(Red, Sharp)).IsFalse();
+
+		// Applied on A alone, the archer modifier asks B's kind when B joins: the throw installs nothing.
+		AssertThat(rig.Run(Apply(Sharp, Red, A), 2).Status).IsEqual(UpgradeStatus.Applied);
+		var modifiers = rig.Attributes.ModifierCount;
+		AssertThat(rig.System.ApplyToNewEntity(Red, B, out var added)).IsEqual(AttributeError.InvalidEntity);
+		AssertThat(added).IsEqual(0);
+		AssertThat(rig.Attributes.ModifierCount).IsEqual(modifiers);
+	}
+
+	[TestCase]
+	public void ForgottenEntityLeavesNoRecordAndRevokeStillCleansTheOthers()
+	{
+		var rig = new Rig(new[] { Sharpen(revocable: true) });
+		rig.Attributes.SetBase(C, Damage, 10f);
+		rig.Attributes.SetBase(D, Damage, 10f);
+		AssertThat(rig.Run(Apply(Sharp, Red, A)).Status).IsEqual(UpgradeStatus.Applied);
+		AssertThat(rig.System.ApplyToNewEntity(Red, C, out _)).IsEqual(AttributeError.None);
+		AssertThat(rig.System.ApplyToNewEntity(Red, D, out _)).IsEqual(AttributeError.None);
+
+		AssertThat(rig.System.ForgetEntity(C)).IsEqual(1);
+		AssertThat(rig.System.ForgetEntity(C)).IsEqual(0);
+		rig.Attributes.RemoveEntity(C);
+		AssertThat(rig.Attributes.ModifierCount).IsEqual(2);
+
+		AssertThat(rig.Run(UpgradeRequest.Revoking(Red, Sharp), 2).Status).IsEqual(UpgradeStatus.Revoked);
+		AssertThat(rig.Attributes.ModifierCount).IsEqual(0);
+		AssertThat(rig.DamageOf(D)).IsEqual(10f);
+	}
+
+	private sealed class AlwaysPasses : IRequirementEvaluator
+	{
+		public string TypeId => "always";
+
+		public PredicateOutcome Evaluate(RequirementPredicate predicate, RequirementContext context) => PredicateOutcome.Pass;
+	}
+
+	/// <summary>Binding the RequirementModule to an UpgradeModule must not snapshot its registry before the first define.</summary>
+	[TestCase]
+	public void UpgradeModuleSeesAnEvaluatorRegisteredAfterBinding()
+	{
+		var attributes = new AttributeBridge();
+		AssertThat(attributes.configure(new Godot.Collections.Array<Godot.Collections.Dictionary>
+			{ new() { ["id"] = 0, ["key"] = "damage", ["default"] = 0f, ["min"] = 0f, ["max"] = 100f } })).IsEqual("");
+		var requirements = new RequirementModule();
+		var upgrades = new UpgradeModule();
+		AssertThat(upgrades.configure(attributes, null!)).IsEqual("");
+		AssertThat(upgrades.use_requirements(requirements)).IsEqual("");
+		AssertThat(requirements.Registry.Register(new AlwaysPasses())).IsTrue();
+		AssertThat(requirements.define("ready", new Godot.Collections.Dictionary { ["type"] = "always" })).IsTrue();
+		AssertThat(upgrades.define(new Godot.Collections.Dictionary { ["id"] = "drill", ["requirement"] = "ready" })).IsEqual("");
+		upgrades.set_requirement_context(0, new Godot.Collections.Dictionary());
+		upgrades.submit(0, "drill");
+		var results = upgrades.step(1);
+		AssertThat(results[0]["status"].AsString()).IsEqual("applied");
 	}
 }
