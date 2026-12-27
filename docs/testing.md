@@ -66,5 +66,15 @@ on a script error or when the two report different `AreaScatter3D` instance coun
 GODOT=/path/to/Godot_v4.8-stable_mono tools/ci/check-area-scatter-editor.sh godot
 ```
 
+`tools/ci/check-editor-scenes.sh` does the same for the debug dock (#476): it opens
+`tests/editor/debug_dock_check.tscn` in a headless editor and as a game and checks every panel: the
+editor must report the placeholder sources as "runs only in the game", the game must read them, and
+both must read the tool-script sources. Then it opens the sandbox, movement and combat demo scenes in
+a headless editor. Any script error or nonzero Godot exit fails it:
+
+```sh
+GODOT=/path/to/Godot_v4.8-stable_mono tools/ci/check-editor-scenes.sh godot
+```
+
 Reports: GDScript writes `godot/reports/` (JUnit XML and HTML), C# writes `godot/TestResults/` (TRX).
 Both are ignored by git.
