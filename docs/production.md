@@ -107,9 +107,11 @@ Positions are on the ground plane in the owner's space: `(x, y)` of a `Node2D`, 
 
 ## Events (E-06)
 
-`GameEvents.PRODUCTION_QUEUED/STARTED/PROGRESS/COMPLETED`, subject = the producer's `EntityId`
+`GameEvents.PRODUCTION_QUEUED/STARTED/PROGRESS/COMPLETED/BLOCKED/CANCELLED`, subject = the producer's `EntityId`
 (see [events.md](events.md)). `ProductionComponent` emits them to its optional `channel` while the building
-has an `EntityId`. `PRODUCTION_COMPLETED` carries `scene`, `exit_position` and `rally` (a copy of `get_rally()`).
+has an `EntityId`. `PRODUCTION_COMPLETED` carries `scene`, `exit_position` and `rally` (a copy of `get_rally()`);
+`PRODUCTION_CANCELLED` carries the cancelled item's `index` (#412); a component freed while its head item is
+held for population sends one for that item (index 0), with the EntityId it was configured with.
 
 ## Not here
 
