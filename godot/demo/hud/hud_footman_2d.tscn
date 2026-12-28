@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://demo/hud/hud_unit.gd" id="1_unit"]
+[ext_resource type="Resource" path="res://demo/hud/hud_combat_events.tres" id="2_combat"]
+
+[node name="Footman" type="Node2D"]
+script = ExtResource("1_unit")
+sight_range = 144.0
+combat_channel = ExtResource("2_combat")
