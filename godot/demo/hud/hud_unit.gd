@@ -7,6 +7,10 @@ extends Node
 ## the demo that holds it (its parent's `on_unit_order`).
 
 const MAX_HEALTH := 60
+## Loaded when a unit is made, not named as a type: hud_catalog_*.tres reaches this script, and the editor
+## plugin loads every .tres of a fresh project before the C# classes DamageableComponent needs are registered
+## (tools/ci/clean-import-check.sh).
+const DAMAGEABLE_SCRIPT := "res://addons/cohors/features/combat/damageable_component.gd"
 
 var entity_id := EntityId.INVALID
 @export var team := 0
@@ -15,14 +19,15 @@ var entity_id := EntityId.INVALID
 ## The E-04 channel its DamageableComponent publishes on.
 @export var combat_channel: EventChannel
 
-var health: DamageableComponent
+## The unit's DamageableComponent.
+var health: Node
 
 
 func _init() -> void:
 	var components := Node.new()
 	components.name = "Components"
 	add_child(components)
-	health = DamageableComponent.new()
+	health = (load(DAMAGEABLE_SCRIPT) as Script).new()
 	health.max_health = MAX_HEALTH
 	health.is_repairable = false
 	components.add_child(health)
