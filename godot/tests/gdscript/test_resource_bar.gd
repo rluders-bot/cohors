@@ -89,13 +89,61 @@ func test_a_type_the_stock_gains_joins_the_end_and_capacity_shows_with_the_amoun
 	assert_int(model.item_count()).is_equal(2)
 	assert_int(model.index_of("stone")).is_equal(1)
 	assert_int(model.get_amount(1)).is_equal(5)
-	# The capacity has no signal: it is read with the next change and shown on every item.
+	# The capacity is shown on every item.
 	economy.set_stock_capacity(stock, 200)
 	economy.deposit(stock, "gold", 1)
 	assert_int(model.get_capacity()).is_equal(200)
 	assert_str(model.get_amount_text(0)).is_equal("51 / 200")
 	assert_str(model.get_amount_text(1)).is_equal("5 / 200")
 	assert_int(rebuilt[0]).is_equal(2)
+
+
+func test_a_capacity_change_shows_at_once_before_any_delivery() -> void:
+	# #493: a Depot finished, the limit went from 1000 to 2000 and the bar still read "50 / 1000".
+	economy.set_stock_capacity(stock, 1000)
+	var model := _model()
+	var rebuilt := [0]
+	model.items_changed.connect(func() -> void: rebuilt[0] += 1)
+	assert_str(model.get_amount_text(0)).is_equal("50 / 1000")
+	economy.set_stock_capacity(stock, 2000)
+	assert_int(model.get_capacity()).is_equal(2000)
+	assert_str(model.get_amount_text(0)).is_equal("50 / 2000")
+	assert_str(model.get_amount_text(1)).is_equal("0 / 2000")
+	assert_int(rebuilt[0]).is_equal(1)
+	# The same value, another team's stock and removing the limit.
+	economy.set_stock_capacity(stock, 2000)
+	economy.set_stock_capacity(economy.create_team_stock(TEAM + 1, 10), 20)
+	assert_int(rebuilt[0]).is_equal(1)
+	economy.set_stock_capacity(stock, 2147483647)
+	assert_int(model.get_capacity()).is_equal(-1)
+	assert_str(model.get_amount_text(0)).is_equal("50")
+	assert_int(rebuilt[0]).is_equal(2)
+	# After release() the model is disconnected and keeps the last capacity it showed.
+	economy.set_stock_capacity(stock, 300)
+	assert_int(rebuilt[0]).is_equal(3)
+	var connected := economy.stock_capacity_changed.get_connections().size()
+	model.release()
+	assert_int(economy.stock_capacity_changed.get_connections().size()).is_equal(connected - 1)
+	economy.set_stock_capacity(stock, 500)
+	assert_int(model.get_capacity()).is_equal(300)
+	assert_int(rebuilt[0]).is_equal(3)
+
+
+func test_a_capacity_set_again_while_the_signal_is_delivered_shows_the_last_value() -> void:
+	var model := _model()
+	# Connected after the model: it changes the capacity again while the first change is delivered, so the
+	# model sees 300 (nested) before the outer 200 reaches it.
+	var once := [true]
+	economy.stock_capacity_changed.connect(func(s: int, capacity: int) -> void:
+		if once[0] and capacity == 200:
+			once[0] = false
+			economy.set_stock_capacity(s, 300))
+	# Disconnect and reconnect the model so it is delivered after the nesting listener.
+	model.release()
+	assert_bool(model.bind(_context(), PackedStringArray(["gold", "wood"]))).is_true()
+	economy.set_stock_capacity(stock, 200)
+	assert_int(economy.stock_capacity(stock)).is_equal(300)
+	assert_int(model.get_capacity()).is_equal(300)
 
 
 func test_population_changed_follows_the_local_team_only() -> void:
