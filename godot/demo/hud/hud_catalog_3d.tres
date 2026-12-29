@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://addons/cohors/features/catalog/catalog.gd" id="1_catalog"]
 [ext_resource type="Script" path="res://addons/cohors/features/catalog/catalog_entry.gd" id="2_entry"]
-[ext_resource type="PackedScene" path="res://demo/hud/hud_footman_3d.tscn" id="3_footman"]
+[ext_resource type="PackedScene" path="res://demo/base_builder/footman_3d.tscn" id="3_footman"]
 [ext_resource type="Texture2D" path="res://addons/cohors/icons/unit.svg" id="4_icon"]
 
 [sub_resource type="Resource" id="Resource_footman"]

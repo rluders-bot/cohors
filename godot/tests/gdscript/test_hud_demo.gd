@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
-## #416: the HUD demo runs the base-builder scenario with the resource bar, the selection panel and the
-## minimap frame below one HudContext, in 2D and 3D. The minimap maps the whole world, a right click on it
-## orders the selected footman there, a raid pings the minimap, and Y swaps the theme without changing state.
+## #416: the HUD demo runs the base-builder scenario with the resource bar, the selection panel, the control
+## group bar, the production queue and the minimap frame below one HudContext, in 2D and 3D. The minimap maps
+## the whole world, a right click on it orders the selected footman there, a raid pings the minimap, and Y swaps the theme without changing state.
 
 const SCENES := {2: "res://demo/hud/hud_2d.tscn", 3: "res://demo/hud/hud_3d.tscn"}
 const MAX_STEPS := 1500
@@ -38,7 +38,7 @@ func test_every_hud_piece_is_on_screen_and_bound(dimension: int, _name: String, 
 	var demo := _boot(dimension)
 	await get_tree().process_frame
 	var hud: HudContext = demo.hud
-	for piece: Control in [demo.resource_bar, demo.selection_panel, demo.minimap_frame, demo.theme_button]:
+	for piece: Control in [demo.resource_bar, demo.selection_panel, demo.control_group_bar, demo.production_queue, demo.minimap_frame, demo.theme_button]:
 		assert_object(piece.get_parent()).is_same(hud)
 	assert_array(Array(hud.warnings)).is_empty()
 	assert_object(demo.minimap_frame.context).is_same(hud)

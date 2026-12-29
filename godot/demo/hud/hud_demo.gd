@@ -1,32 +1,31 @@
 extends "res://demo/base_builder/base_builder_demo.gd"
-## HUD demo (#416): the base-builder scenario (#412's resource bar included) with every HUD piece of #401
-## that exists on screen, in 2D and 3D: the ResourceBar (top right), the SelectionPanel (bottom left) and
-## the MinimapFrame (bottom right), all below one HudContext. Y swaps the HUD theme between the neutral
-## hud_theme.tres and hud_theme_alt.tres: the look changes, nothing else.
+## HUD demo (#416): the base-builder scenario with every HUD piece of #401 that exists on screen, in 2D and
+## 3D, below one HudContext: the ResourceBar (top right), the SelectionPanel (bottom left), the ControlGroupBar
+## (bottom centre), the ProductionQueue (right) and the MinimapFrame (bottom right). Y swaps the HUD theme
+## between the neutral hud_theme.tres and hud_theme_alt.tres: the look changes, nothing else.
 ##
-## What it adds to the base builder:
-## - An EntityRegistry gives every host and unit its EntityId, so the SelectionManager, the CommandManager,
-##   the VisionManager and the Minimap resolve them. The footmen are hud_footman_2d/3d.tscn (hud_unit.gd):
-##   health on the combat channel, selectable, and a sight range that reveals the fog on the minimap.
-## - A SelectionManager (no world clicks: units have no colliders): Space selects every footman, the
-##   selection panel's cards narrow it.
-## - A CommandManager over a ground collider (group `surface`): right click on the ground orders the
-##   selection (Shift appends a waypoint, A held makes it an attack-move), M starts MOVE targeting (#408):
-##   a left click on the ground or a right click on the minimap ends it. With nothing selected a right click
-##   rallies the building, as in the base builder.
-## - A camera rig (CameraController / CameraController2D) the minimap pans (left click or drag) and outlines.
-## - Raids: every RAID_EVERY seconds (and on T) something hits one of your entities on the combat channel
-##   (E-04); the minimap pings it, throttled per place.
+## The base builder already registers its hosts in an EntityRegistry and has a SelectionManager (box select,
+## control groups) and a CommandManager (the production queue's Set rally). This demo adds:
+## - A DamageableComponent on every host, on `combat_channel` (E-04): the selection panel's bars, the minimap's
+##   attack alerts and the control groups (SelectionManager.combat_events) follow it.
+## - Footmen that see (`sight_range`, so they reveal the fog on the minimap) and take CommandManager MOVE and
+##   ATTACK_MOVE orders (Shift appends a waypoint). Space selects every footman.
+## - A ground collider (group `surface`): a right click on the ground orders the selection, and the selected
+##   building rallies there; M starts MOVE targeting (#408): a left click on the ground or a right click on the
+##   minimap ends it. With nothing selected a right click rallies the building, as in the base builder.
+## - A camera rig (CameraController / CameraController2D) the minimap pans (left click or drag) and outlines,
+##   and that a double-clicked control group centres.
+## - Raids: every RAID_EVERY seconds (and on T) something hits one of your entities on the combat channel;
+##   the minimap pings it, throttled per place.
 ##
 ## The Minimap and the VisionManager map the world from (0, 0) to `fog_size`. The 2D world is in pixels
 ## from (0, 0) already; in 3D the scene root (a Node3D) sits at OFFSET_3D, so the base builder's world
 ## around its origin lands inside the map. Local ground points (the base builder's) and global ones (the
-## picking's, the minimap's) differ by that offset, which ground_of_world() takes off.
+## picking's, the minimap's, the orders') differ by that offset, which ground_of_world() takes off.
 
 const SELECTION_PANEL_SCENE := "res://addons/cohors/ui/selection_panel/selection_panel.tscn"
 const MINIMAP_FRAME_SCENE := "res://addons/cohors/ui/minimap_frame/minimap_frame.tscn"
 const CAMERA_RIG_SCENE := "res://addons/cohors/features/camera/camera_controller.tscn"
-const COMBAT_CHANNEL := "res://demo/hud/hud_combat_events.tres"
 const ALT_THEME := "res://demo/hud/hud_theme_alt.tres"
 ## Where the 3D root sits: the base builder's world around its origin, inside the map.
 const OFFSET_3D := Vector3(12, 0, 7)
@@ -36,15 +35,15 @@ const MAP_2D := Vector2i(1152, 648)
 const CELL_2D := 16.0
 const RAID_EVERY := 4.0
 const RAID_DAMAGE := 5
+const UNIT_HEALTH := 60
+const HOST_HEALTH := 500
+## World units a footman sees (pixels in 2D: times GenreDemoView.SCALE_2D).
+const SIGHT := 6.0
 ## The minimap's colours: the ground below the fog.
 const MINIMAP_GROUND := Color(0.16, 0.26, 0.16)
 
-## Blue's selection; the panel and Space change it through select_ids.
-var selection: SelectionManager
-var commands: CommandManager
-var combat_channel: EventChannel
+var combat_channel := EventChannel.new()
 var orders_channel := EventChannel.new()
-var selection_channel := EventChannel.new()
 var selection_panel: SelectionPanel
 var minimap_frame: MinimapFrame
 ## The CameraController (3D) or CameraController2D the minimap pans.
@@ -59,13 +58,10 @@ var _alt_theme: Theme
 
 
 func _ready() -> void:
-	registry = EntityRegistry.new()
-	add_child(registry)
-	combat_channel = load(COMBAT_CHANNEL)
+	combat_channel.domain = &"combat"
+	combat_channel.warn_without_listeners = false
 	orders_channel.domain = &"orders"
 	orders_channel.warn_without_listeners = false
-	selection_channel.domain = &"selection"
-	selection_channel.warn_without_listeners = false
 	_alt_theme = load(ALT_THEME)
 	if dimension == 3:
 		set(&"position", OFFSET_3D)  # the root is a Node3D in hud_3d.tscn
@@ -115,7 +111,7 @@ func swap_theme() -> Theme:
 func raid() -> bool:
 	var targets: Array[Node] = []
 	for unit in units:
-		if (unit.health as DamageableComponent).current_health > RAID_DAMAGE:
+		if _health_of(unit).current_health > RAID_DAMAGE:
 			targets.append(unit)
 	if building != null:
 		targets.append(building)
@@ -123,11 +119,11 @@ func raid() -> bool:
 		return false
 	var target: Node = targets[raids % targets.size()]
 	raids += 1
-	var health := BaseComponent.find_on(target, DamageableComponent) as DamageableComponent
+	var health := _health_of(target)
 	return health != null and health.apply_damage(RAID_DAMAGE) > 0
 
 
-## A footman's order (hud_unit.gd): walk to the point, or append it to the unit's route with Shift.
+## A footman's order (its host's `on_command`): walk to the point, or append it to the unit's route with Shift.
 func on_unit_order(unit: Node, command: StringName, target: Variant, policy: int) -> void:
 	if not command in [Command.MOVE, Command.ATTACK_MOVE] or target == null:
 		return
@@ -178,20 +174,43 @@ func remove_unit() -> bool:
 	return super()
 
 
-# Every host (the building, the mine) can be hit: a DamageableComponent on the combat channel, set up before
-# the host enters the tree.
-func _make_host(ground: Vector2) -> Node:
-	var host := super(ground)
-	var components := Node.new()
-	components.name = "Components"
-	host.add_child(components)
+## A footman that sees and takes orders: the base builder's unit, a viewer of the VisionManager whose
+## CommandManager orders reach on_unit_order.
+func spawn_unit(entry: CatalogEntry, team: int, ground: Vector2) -> Node:
+	var unit := super(entry, team, ground)
+	if unit == null:
+		return null
+	unit.sight_range = SIGHT if dimension == 3 else SIGHT * GenreDemoView.SCALE_2D
+	_health_of(unit).set_max_health(UNIT_HEALTH, DamageableComponent.MaxHealthPolicy.KEEP_RATIO)
+	unit.on_command = func(command: String, target: Variant, context: Dictionary) -> void:
+		on_unit_order(unit, StringName(command), target, int(context.get("policy", Command.POLICY_REPLACE)))
+	return unit
+
+
+# Every host (the building, the mine, each footman) can be hit: a DamageableComponent on the combat channel,
+# set up before the host enters the tree.
+func _make_host(ground: Vector2, selectable := true) -> Node:
+	var host := super(ground, selectable)
 	var health := DamageableComponent.new()
-	health.max_health = 500
+	health.max_health = HOST_HEALTH
 	health.is_repairable = false
 	health.event_channel = combat_channel
-	components.add_child(health)
+	host.get_node(^"Components").add_child(health)
 	health.owner = host
 	return host
+
+
+# The building's command (a right click with it selected, the production queue's Set rally): the order's point
+# is global, the base builder's rally is on its own ground, so the 3D offset comes off first.
+func _on_building_command(command: String, target: Variant, context: Dictionary) -> void:
+	if command == "move" and target != null:
+		rally_at(ground_of_world(target))
+		return
+	super(command, target, context)
+
+
+func _health_of(host: Node) -> DamageableComponent:
+	return BaseComponent.find_on(host, DamageableComponent) as DamageableComponent
 
 
 func _make_camera() -> void:
@@ -223,21 +242,24 @@ func _make_vision() -> void:
 
 func _make_hud() -> void:
 	super()
-	selection = SelectionManager.new()
-	selection.team = TEAM
-	selection.selection_events = selection_channel
-	add_child(selection)
-	selection.set_process_input(false)
-	selection.set_process_unhandled_input(false)
-	commands = CommandManager.new()
-	commands.team = TEAM
-	commands.selection_events = selection_channel
+	# The base builder's managers: orders on a channel the selection panel reads, the rig as the control groups'
+	# camera, destroyed members out of the groups.
+	selection.camera = camera_rig
+	selection.combat_events = combat_channel
 	commands.order_events = orders_channel
 	var layout := FormationLayout.new()
 	layout.kind = FormationLayout.Kind.GRID
 	layout.spacing = 1.2 if dimension == 3 else 1.2 * GenreDemoView.SCALE_2D
 	commands.formation = layout
-	add_child(commands)
+	# The context is bound and in the tree already: the widgets added below bind as they enter, so the channels
+	# they need go on the context first.
+	hud.combat_channel = combat_channel
+	hud.orders_channel = orders_channel
+	# The base builder's bottom corners hold the selection panel and the minimap here.
+	control_group_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 8)
+	control_group_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	production_queue.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 8)
+	production_queue.grow_vertical = Control.GROW_DIRECTION_BOTH
 	selection_panel = (load(SELECTION_PANEL_SCENE) as PackedScene).instantiate()
 	selection_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 8)
 	selection_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -255,15 +277,13 @@ func _make_hud() -> void:
 	hud.add_child(minimap_frame)
 	theme_button = Button.new()
 	theme_button.text = "Swap theme (Y)"
-	theme_button.tooltip_text = "Space: select every footman  right click: order (Shift: waypoint)  M: move targeting  T: raid"
+	theme_button.tooltip_text = "Space: select every footman  right click: order (Shift: waypoint)  M: move targeting  T: raid  Y: swap theme"
 	theme_button.focus_mode = Control.FOCUS_NONE
 	theme_button.pressed.connect(swap_theme)
 	theme_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 8)
 	theme_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	theme_button.position.y += 44
 	hud.add_child(theme_button)
-	hud.bind({"selection": selection, "commands": commands, "combat_channel": combat_channel,
-		"orders_channel": orders_channel, "selection_channel": selection_channel, "catalog": catalog})
 
 
 # The ground the CommandManager picks (group `surface`): right click orders to it, targeting ends on it.
