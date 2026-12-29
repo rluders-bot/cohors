@@ -129,7 +129,11 @@ func rebind() -> void:
 ## (`Minimap.ground_height`) when the world is 3D (a CameraController, or a Camera3D in this viewport),
 ## else the Vector2 itself.
 func map_point(plane_position: Vector2) -> Variant:
-	var three_d := minimap.camera is CameraController if minimap.camera != null else get_viewport().get_camera_3d() != null
+	var three_d: bool
+	if minimap.camera != null:
+		three_d = minimap.camera is CameraController
+	else:  # the picking seam's dimension, as the CommandManager picks (C-03)
+		three_d = Picking.for_viewport(get_viewport()).get_dimension() == SpatialDimension.DIM_3D
 	if three_d:
 		return Vector3(plane_position.x, minimap.ground_height, plane_position.y)
 	return plane_position
