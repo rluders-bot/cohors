@@ -84,6 +84,9 @@ signal rally_changed(rally: Dictionary)
 signal item_completed(key: StringName, paid: Dictionary)
 ## A request_item() item was cancelled; `refund` as for production_cancelled.
 signal item_cancelled(key: StringName, refund: int)
+## The queue was dropped without a per-item signal (use_population(), or the queue configured again): it is
+## empty now, and what its items were charged went back to the stock (#414: the HUD queue reads it again).
+signal queue_reset
 
 ## Rally kinds (get_rally()["kind"]).
 const RALLY_NONE := &"none"
@@ -187,6 +190,7 @@ func use_population(population: RefCounted, team: int) -> void:
 	_model.use_population(_population, _team)
 	_entries.clear()
 	_return_charges()
+	queue_reset.emit()
 
 
 ## request_entry() charges entry costs, and request_item() its `charge`, from `stock` of `economy` (an
@@ -397,6 +401,15 @@ func get_entry(index: int) -> CatalogEntry:
 	return _entries.get(_model.get_handle(index)) as CatalogEntry
 
 
+## What the item at `index` (0 = in progress) was charged from the economy stock ({type: amount}, a copy):
+## the entry's cost for request_entry(), the `charge` for request_item(). Empty for an item charged nothing
+## (no use_economy(), a request() item, or no such item). A cancel refunds floor(amount *
+## cancel_refund_fraction) of each type of it to the stock (#414: the HUD's cancel tooltip reads it).
+func get_charge(index: int) -> Dictionary:
+	var charged: Dictionary = _charged.get(_model.get_handle(index), {})
+	return (charged["cost"] as Dictionary).duplicate() if not charged.is_empty() else {}
+
+
 ## The rally point: {"kind": RALLY_NONE / RALLY_POINT / RALLY_ENTITY, "position": Vector2 (the point, or
 ## where the entity was when set; Vector2.INF for none), "target": the entity's EntityId (INVALID
 ## unless RALLY_ENTITY)}. A copy.
@@ -541,6 +554,7 @@ func _configure() -> void:
 	_model.configure(producer, max_queue_size, cancel_refund_fraction)
 	if _population != null:
 		_model.use_population(_population, _team)
+	queue_reset.emit()
 	_model.connect(&"queued", _on_queued)
 	_model.connect(&"started", _on_started)
 	_model.connect(&"progress", _on_progress)

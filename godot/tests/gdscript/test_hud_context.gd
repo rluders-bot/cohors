@@ -31,6 +31,8 @@ func test_bind_sets_the_modules_and_emits_bound_once() -> void:
 	assert_object(hud.economy).is_null()
 	assert_object(hud.population).is_same(population)
 	assert_int(emitted[0]).is_equal(2)
+	assert_bool(hud.bind({"team_of": null})).is_true()  # a callable module clears with null too
+	assert_bool(hud.has_module(&"team_of")).is_false()
 
 
 ## #413: the selection panel's catalog (names and icons) and kind_of (the kind of an entity).
@@ -44,6 +46,40 @@ func test_bind_sets_the_catalog_and_kind_of() -> void:
 	assert_bool(hud.bind({"catalog": EconomyModule.new(), "kind_of": 3})).is_false()
 	assert_object(hud.catalog).is_same(catalog)
 	assert_int(hud.warnings.size()).is_equal(2)
+
+
+## #414: kind_for() takes kind_of, else the catalog entry whose scene made the node, else the scene's name,
+## else the fallback; kind_name() and entry_for() read the catalog.
+func test_kind_for_and_kind_name() -> void:
+	var hud := _context()
+	var entry := CatalogEntry.new()
+	entry.id = &"knight"
+	entry.display_name = "Sir Knight"
+	entry.scene = PackedScene.new()
+	entry.scene.take_over_path("res://tests/fixtures/hud_knight.tscn")
+	var catalog := Catalog.new()
+	catalog.entries = [entry]
+	var made: Node = auto_free(Node.new())
+	made.scene_file_path = "res://tests/fixtures/hud_knight.tscn"
+	var other: Node = auto_free(Node.new())
+	other.scene_file_path = "res://units/war_horse.tscn"
+	assert_str(String(hud.kind_for(1, made))).is_equal("hud_knight")
+	hud.bind({"catalog": catalog})
+	assert_str(String(hud.kind_for(1, made))).is_equal("knight")
+	assert_str(String(hud.kind_for(1, other))).is_equal("war_horse")
+	assert_str(String(hud.kind_for(1, null))).is_equal("unit")
+	assert_str(String(hud.kind_for(1, null, &"item"))).is_equal("item")
+	hud.bind({"kind_of": func(id: int) -> StringName: return &"archer" if id == 2 else &""})
+	assert_str(String(hud.kind_for(2, made))).is_equal("archer")
+	assert_str(String(hud.kind_for(1, made))).is_equal("knight")
+	# null clears kind_of: kind_for() falls back to the catalog again.
+	assert_bool(hud.bind({"kind_of": null})).is_true()
+	assert_bool(hud.has_module(&"kind_of")).is_false()
+	assert_str(String(hud.kind_for(2, made))).is_equal("knight")
+	assert_object(hud.entry_for(&"knight")).is_same(entry)
+	assert_object(hud.entry_for(&"archer")).is_null()
+	assert_str(hud.kind_name(&"knight")).is_equal("Sir Knight")
+	assert_str(hud.kind_name(&"war_horse")).is_equal("War Horse")
 
 
 func test_bind_skips_unknown_keys_and_wrong_types_with_a_warning() -> void:

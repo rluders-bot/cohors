@@ -2,14 +2,17 @@
 
 The HUD kit is a set of unstyled, data-bound `Control` scenes under `godot/addons/cohors/ui/` that a game
 themes. #412 sets the structure every piece follows and ships the first one, the resource bar; #413 adds
-the selection panel. The control groups and production queue (#414), command card (#415) and minimap frame
-(#416) follow the same rules.
+the selection panel and #414 the control group bar and the production queue. The command card (#415) and
+minimap frame (#416) follow the same rules.
 
 Code: `ui/hud_context.gd` (`HudContext`), `ui/resource_bar/` (`ResourceBarModel`, `ResourceBar`,
 `resource_bar.tscn`, `resource_bar_item.tscn`), `ui/selection_panel/` (`SelectionPanelModel`,
-`SelectionPanel`, `selection_panel.tscn`, `selection_card.tscn`), `ui/theme/hud_theme.tres`. Tests:
-`godot/tests/gdscript/test_hud_context.gd`, `test_resource_bar.gd`, `test_selection_panel.gd`, the
-base-builder acceptance in `test_genre_demos.gd` and the combat demo's in `test_combat_demo.gd`. User guide: [website/content/docs/systems/hud.mdx](../website/content/docs/systems/hud.mdx).
+`SelectionPanel`, `selection_panel.tscn`, `selection_card.tscn`), `ui/control_group_bar/` (`ControlGroupBarModel`,
+`ControlGroupBar`, `control_group_bar.tscn`, `control_group_slot.tscn`), `ui/production_queue/`
+(`ProductionQueueModel`, `ProductionQueue`, `production_queue.tscn`, `production_queue_item.tscn`),
+`ui/theme/hud_theme.tres`. Tests: `godot/tests/gdscript/test_hud_context.gd`, `test_resource_bar.gd`,
+`test_selection_panel.gd`, `test_control_group_bar.gd`, `test_production_queue.gd`, the base-builder acceptance
+in `test_genre_demos.gd` and the combat demo's in `test_combat_demo.gd`. User guide: [website/content/docs/systems/hud.mdx](../website/content/docs/systems/hud.mdx).
 
 ## The structure every widget follows
 
@@ -17,7 +20,9 @@ base-builder acceptance in `test_genre_demos.gd` and the combat demo's in `test_
   `commands` (`CommandManager`), `economy` (`EconomyModule`), `population` (`PopulationModule`), `abilities`
   (`AbilityRuntimeBridge`), the `selection`, `orders`, `combat`, `economy` and `production` channels, the
   `local_team`, the `catalog` (#405, names and icons), and optional `team_of(entity_id) -> int` and
-  `kind_of(entity_id) -> StringName` callables. The nodes and channels are exports. The C#
+  `kind_of(entity_id) -> StringName` callables. `kind_for(id, node)` is the kind the control group bar and the
+  production queue show: `kind_of`, else the catalog entry whose scene made the node, else the scene's name;
+  `kind_name(kind)` and `entry_for(kind)` read the catalog. The nodes and channels are exports. The C#
   modules are `RefCounted`, so they cannot be exported; one `bind({...})` call sets any of them. An unknown
   key or a value of the wrong type is skipped with a warning, and `bound` tells the widgets to rebind.
 - **Model plus scene.** Each widget is a `RefCounted` model plus a `Control` scene. The model connects to
@@ -97,7 +102,61 @@ at bind.
   a left press from the card's `gui_input`, or the single-unit view's as card 0, with Cmd counted as Ctrl.
 - **Theme.** Cards use `HudCard` and `HudCardLabel`, bars `HudHealthBar` and `HudShieldBar`.
 
+## Control group bar (#414)
+
+`ControlGroupBarModel` follows `SelectionManager.control_groups_changed(digit)` (#407) and nothing else. It
+reads the ten groups once at bind, then reads one group again (`get_control_group`) each time its signal
+fires. That covers a save or clear, a Node member leaving the tree (died, despawned, freed), a member that
+changed team, a member destroyed while its Node stays in the tree (the SelectionManager's `combat_events`
+ENTITY_DESTROYED; a member whose `DamageableComponent` is not alive is never live either, #541 review), and a
+simulated unit pruned on a read. A read can prune and signal again; the model skips that
+nested signal for the digit it is reading. It keeps counts and kinds per digit, never a connection per member,
+so a member that goes away leaves nothing to release.
+
+- **Kind.** The kind most members have (`HudContext.kind_for`); a tie goes to the kind the group lists first.
+  The icon is that kind's catalog entry icon. Without one, the slot's `Kind` label shows the kind name in its
+  place, cut with an ellipsis to fit; `Count` holds only the number, so neither leaves the slot (#541 review).
+- **Clicks.** A click calls `recall_control_group`, a double click `center_on_control_group` (the first click
+  of the pair already recalled), and Ctrl+click `save_control_group`. The bar only calls the SelectionManager.
+- **Slots.** Ten `slot_scene` instances in keyboard order (1 to 9, then 0), `HudSlot` or `HudSlotEmpty`;
+  `hide_empty` hides the empty ones.
+
+## Production queue (#414)
+
+`ProductionQueueModel` shows the first entity of the selection whose `Components` hold a
+`ProductionComponent`. It connects to that component's own signals while it shows it, and only to that one:
+
+- `production_queued`, `production_started`, `production_completed`, `production_cancelled`,
+  `item_completed`, `item_cancelled`, `queue_reset` (the queue dropped by `use_population`) read the queue again (`get_count`, `get_entry`, `get_item`,
+  `get_scene`, `get_progress`, `is_population_blocked`); `production_progress` sets the head's progress;
+  `production_blocked` marks it held (#343); `rally_changed` the rally (#344).
+- **Leaving.** The component's `tree_exiting` (the building was destroyed, despawned or freed; children leave
+  with it) and `ENTITY_DESTROYED` of the producer on the context's `combat_channel` (a building that stays in
+  the tree while it dies) both disconnect every signal at once. This is the #491 lesson: the resource bar's
+  highlight stayed on after its producer was destroyed. A producer whose `DamageableComponent` is no longer
+  alive is skipped when the model looks for one (at bind, on every selection change, and right after the shown
+  producer's `ENTITY_DESTROYED`), so a wreck that stays selected is never shown again and the next selected
+  producer shows at once.
+- **Items.** A `request_entry` item is its entry; a `request_item` key is the catalog entry of that id when
+  there is one, else the key; a `request` scene is the entry that makes it (matched by
+  the resource, so a scene built in memory counts), else the scene's name.
+- **Cancel.** A click calls `ProductionComponent.cancel(index)` and returns what it reports: 0 for an item it
+  charged (it already refunded the stock), the policy refund for an uncharged one, -1 for no item. The tooltip
+  says what the cancel gives back to the stock: floor(amount * `cancel_refund_fraction`) per type of what the
+  queue charged for the item (`ProductionComponent.get_charge`: an entry's cost or a `request_item` charge).
+- **Rally.** The button calls `CommandManager.begin_targeting(Command.MOVE)` (#408): the next world click is a
+  MOVE for the selection, which reaches the producer's `_on_command_issued` (`BuildingEntity` forwards it to
+  `apply_command`, a point rally). It is disabled while the context has no `commands`. A MOVE goes to the whole
+  selection, so with units selected too they move as well.
+- **Names.** An item without an icon shows its name on up to two wrapped lines, ending in an ellipsis when it
+  is longer, so the name stays inside the item (#541 review).
+- **Per frame.** Items are pooled: a queue that shrinks hides the extra items, so a cancel and a new request
+  create no node. A progress step only sets the bar's value.
+
 ## Not here
 
-The other widgets (#414 to #416), a finished art style, and the HUD demo (#416). The base-builder demo
-shows the resource bar in 2D and 3D; the combat demo shows the selection panel in 2D and 3D.
+The other widgets (#415, #416), a finished art style, and the HUD demo (#416). The base-builder demo
+shows the resource bar, the control group bar and the production queue in 2D and 3D; the combat demo shows the
+selection panel in 2D and 3D. The base-builder hosts are registered with an `EntityRegistry` and carry a
+`SelectableComponent`, so a `SelectionManager` box-selects them (they have no colliders, so a single click
+selects nothing), and a `CommandManager` takes the rally button's targeting click.
